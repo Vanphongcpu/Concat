@@ -1366,15 +1366,16 @@ pub fn render_on(
 }
 
 /// The containers an export of the sound alone is written to, by the
-/// extension of its `output`: 16-bit PCM in a `.wav`, AAC in a `.m4a`.
-pub const AUDIO_ONLY_CONTAINERS: [&str; 2] = ["wav", "m4a"];
+/// extension of its `output`: MP3, AAC in a `.m4a`, 16-bit PCM in a `.wav`.
+pub const AUDIO_ONLY_CONTAINERS: [&str; 3] = ["mp3", "m4a", "wav"];
 
 /// Mixes the timeline's sound to `request.output` and nothing else: no
 /// picture is drawn and no video encoder opened, so an edit whose sound is
 /// all that changed is written in the time its mix takes. The file is a
-/// `.wav` (16-bit PCM) or an `.m4a` (AAC), 48 kHz stereo, by the output's
-/// extension; see [`AUDIO_ONLY_CONTAINERS`]. The frame size, codec and
-/// bitrate in the request are not read. The mix is the one a full export
+/// `.mp3`, an `.m4a` (AAC) or a `.wav` (16-bit PCM), 48 kHz stereo, by the
+/// output's extension; see [`AUDIO_ONLY_CONTAINERS`]. The request's bitrate
+/// is the sound's, in kbps, nought for the usual one, and nothing to a
+/// `.wav`; its frame size and codec are not read. The mix is the one a full export
 /// muxes under its picture: the same clips, buses, fades and transitions.
 pub fn render_audio(request: &ExportRequest, mut reporter: Reporter<'_>) -> Result<String, Halt> {
     if request.clips.is_empty() {
@@ -1393,7 +1394,7 @@ pub fn render_audio(request: &ExportRequest, mut reporter: Reporter<'_>) -> Resu
         .unwrap_or_default();
     if !AUDIO_ONLY_CONTAINERS.contains(&extension.as_str()) {
         return Err(format!(
-            "the sound alone is written to a .wav or a .m4a file, and {} is not one",
+            "the sound alone is written to a .mp3, .m4a or .wav file, and {} is not one",
             output.display()
         )
         .into());
@@ -1437,7 +1438,11 @@ pub fn render_audio(request: &ExportRequest, mut reporter: Reporter<'_>) -> Resu
     let shown = std::cell::Cell::new(-1i64);
     let cancel = reporter.cancel;
     let progress = std::cell::RefCell::new(&mut reporter.progress);
-    let mixing = audio::mix_to_file_until(&mix, &buses, timeline_end.as_f64(), &mixed, &|| {
+    let kbps = match request.bitrate_kbps {
+        0 => audio::MIX_KBPS,
+        kbps => kbps,
+    };
+    let mixing = audio::mix_to_file_at(&mix, &buses, timeline_end.as_f64(), &mixed, kbps, &|| {
         let n = asked.get() + 1;
         asked.set(n);
         let frame = ((n as f64 / sound_frames).min(1.0) * total_frames as f64) as i64;
@@ -5092,16 +5097,20 @@ mod tests {
             render_audio(request, reporter)
         };
 
-        for (extension, heard) in [("wav", "pcm_s16le"), ("m4a", "aac")] {
+        for (extension, heard) in [("wav", "pcm_s16le"), ("m4a", "aac"), ("mp3", "mp3")] {
             let output = dir.join(format!("sound.{extension}"));
             let written = render(&request(vec![sound.clone()], &output))
                 .unwrap_or_else(|error| panic!("{extension}: {error}"));
             assert_eq!(Path::new(&written), output);
             let info = concat_media::probe(&output).expect("probes");
-            assert!(info.video.is_none(), "a {extension} of the sound has no picture");
+            assert!(
+                info.video.is_none(),
+                "a {extension} of the sound has no picture"
+            );
             assert_eq!(info.audio.expect("a sound").codec, heard);
             assert!(
-                info.duration.is_some_and(|length| (length.as_f64() - 1.0).abs() < 0.1),
+                info.duration
+                    .is_some_and(|length| (length.as_f64() - 1.0).abs() < 0.1),
                 "the {extension} runs as long as the timeline, not {:?}",
                 info.duration
             );
@@ -5115,7 +5124,11 @@ mod tests {
         muted.muted = true;
         let silent = dir.join("silent.wav");
         let error = render(&request(vec![muted], &silent)).expect_err("nothing to hear");
-        assert!(error.failure().is_some_and(|message| message.contains("sound")));
+        assert!(
+            error
+                .failure()
+                .is_some_and(|message| message.contains("sound"))
+        );
         assert!(!silent.exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -5722,11 +5735,30 @@ mod tests {
             return;
         };
         assert!(
-            matches!(recovered(DEVICE_LOSSES, Delivery { hdr: false, deep_sdr: false }, dead, false), Drawer::Cpu(_)),
+            matches!(
+                recovered(
+                    DEVICE_LOSSES,
+                    Delivery {
+                        hdr: false,
+                        deep_sdr: false
+                    },
+                    dead,
+                    false
+                ),
+                Drawer::Cpu(_)
+            ),
             "a third loss goes on on the CPU"
         );
         let dead = WgpuCompositor::new().expect("it opened a moment ago");
-        let fresh = on_gpu(recovered(1, Delivery { hdr: true, deep_sdr: false }, dead, false));
+        let fresh = on_gpu(recovered(
+            1,
+            Delivery {
+                hdr: true,
+                deep_sdr: false,
+            },
+            dead,
+            false,
+        ));
         assert!(!fresh.lost(), "a machine that draws opens another device");
     }
 
@@ -5956,12 +5988,28 @@ mod tests {
             eprintln!("no adapter here; skipped");
             return;
         };
-        let again = on_gpu(recovered(1, Delivery { hdr: false, deep_sdr: false }, window.sibling(), true));
+        let again = on_gpu(recovered(
+            1,
+            Delivery {
+                hdr: false,
+                deep_sdr: false,
+            },
+            window.sibling(),
+            true,
+        ));
         assert!(!again.lost(), "a sibling opens on a live device");
         let (was, now) = (window.adapter_info(), again.adapter_info());
         assert_eq!((was.name, was.backend), (now.name, now.backend));
         if WgpuCompositor::software().is_some() {
-            let slow = on_gpu(recovered(2, Delivery { hdr: false, deep_sdr: false }, window.sibling(), true));
+            let slow = on_gpu(recovered(
+                2,
+                Delivery {
+                    hdr: false,
+                    deep_sdr: false,
+                },
+                window.sibling(),
+                true,
+            ));
             assert!(slow.on_software_adapter(), "the software adapter opens");
         }
     }
@@ -5978,7 +6026,15 @@ mod tests {
             return;
         };
         first.lose_device();
-        let next = on_gpu(recovered(1, Delivery { hdr: false, deep_sdr: false }, first, false));
+        let next = on_gpu(recovered(
+            1,
+            Delivery {
+                hdr: false,
+                deep_sdr: false,
+            },
+            first,
+            false,
+        ));
         assert!(!next.lost(), "the export draws on a live device");
         let plan = concat_render::FramePlan::empty(32, 18);
         assert!(

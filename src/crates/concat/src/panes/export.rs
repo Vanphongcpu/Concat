@@ -56,7 +56,7 @@ pub enum ExportMsg {
     /// The target bitrate field, in Mbps: the bitrate becomes a custom one.
     BitrateChanged(f32),
     /// What is written: 0 the video with its sound, 1 the sound alone as
-    /// a WAV, 2 the sound alone as an M4A.
+    /// an MP3, 2 as an M4A, 3 as a WAV.
     AudioModeChanged(i32),
     /// Back to the form after a finished or failed render.
     Again,
@@ -113,6 +113,9 @@ pub struct ExportPane {
     /// H.264 would give each pixel of a frame to match it: the most of any
     /// one file. Read as the sheet opens; nothing when none can be read.
     footage_bpp: Option<f32>,
+    /// The rate the timeline's sound was recorded at, in kbps, the most of
+    /// any one file. Read when the sound alone is to be written.
+    sound_kbps: Option<u32>,
     /// When the render started, for a real ETA.
     started_at: Option<std::time::Instant>,
 }
@@ -138,6 +141,7 @@ impl Default for ExportPane {
             written: String::new(),
             written_bytes: 0,
             footage_bpp: None,
+            sound_kbps: None,
             started_at: None,
         }
     }
@@ -161,6 +165,9 @@ impl ExportPane {
                 self.resolution = Self::own_rung(studio);
                 self.rate = 0;
                 self.footage_bpp = footage_bpp(studio);
+                if self.audio.is_audio_only() {
+                    self.sound_kbps = sound_kbps(studio);
+                }
                 self.follow_canvas(studio);
             }
             ExportMsg::Close => self.open = false,
@@ -184,7 +191,12 @@ impl ExportPane {
                     self.custom = true;
                 }
             }
-            ExportMsg::AudioModeChanged(index) => self.audio = AudioMode::from_index(index),
+            ExportMsg::AudioModeChanged(index) => {
+                self.audio = AudioMode::from_index(index);
+                if self.audio.is_audio_only() {
+                    self.sound_kbps = sound_kbps(studio);
+                }
+            }
             ExportMsg::Again => {
                 self.phase = ExportPhase::Idle;
                 self.progress = 0.0;
@@ -391,7 +403,7 @@ impl ExportPane {
     /// average the encoder holds to, and comes in under on footage too
     /// calm to need it, so this is the most it should come to, about.
     pub fn size_bytes(&self, studio: &Studio) -> f32 {
-        if let Some(bps) = self.audio.bits_per_second() {
+        if let Some(bps) = self.audio.bits_per_second(self.sound_kbps) {
             return bps * studio.duration().max(1.0) / 8.0;
         }
         let video = self.target_kbps(studio) as f32 * 1000.0;
@@ -561,6 +573,7 @@ impl ExportPane {
         // GPU, so no helper process either - the mix runs on the export's
         // thread here, and is done in the time the mix takes.
         if self.audio.is_audio_only() {
+            let kbps = self.audio.kbps(self.sound_kbps).unwrap_or(0);
             spawn_export(
                 move || {
                     let job = job;
@@ -583,6 +596,7 @@ impl ExportPane {
                         export::request_for(&project, &project_dir, &spec, Vec::new());
                     request.rate_num = num;
                     request.rate_den = den;
+                    request.bitrate_kbps = kbps;
                     export::run_audio(&request, cancel, &mut report)
                 },
                 |studio, _, _, result| studio.handle(Msg::Export(ExportMsg::Finished(result))),
@@ -776,7 +790,12 @@ impl ExportPane {
             target: self.target_kbps(studio) as f32 / 1000.0,
             encoding: match self.audio {
                 AudioMode::Wav => "WAV · PCM 16-bit".into(),
-                AudioMode::M4a => "AAC 192 kbps".into(),
+                AudioMode::Mp3 | AudioMode::M4a => format!(
+                    "{} {} kbps",
+                    if self.audio == AudioMode::Mp3 { "MP3" } else { "AAC" },
+                    self.audio.kbps(self.sound_kbps).unwrap_or(0)
+                )
+                .into(),
                 AudioMode::Video => {
                 // "HEVC 10-bit · hardware": the standard, the depth when it
                 // is the deeper one, and whether the platform's own encoder
@@ -836,17 +855,19 @@ impl ExportPane {
 }
 
 /// What the export sheet writes: the video with its sound, or the sound
-/// alone in one of two containers.
+/// alone in one of three containers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AudioMode {
     /// The picture and its sound, as the codec picked is written.
     #[default]
     Video = 0,
-    /// The sound alone, 16-bit PCM in a `.wav`: nothing lost, for an
-    /// editor or a mastering tool to take on from.
-    Wav = 1,
-    /// The sound alone, AAC in an `.m4a`: small, and plays everywhere.
+    /// The sound alone as an `.mp3`, about as big as what came in.
+    Mp3 = 1,
+    /// The sound alone, AAC in an `.m4a`, as small.
     M4a = 2,
+    /// The sound alone, 16-bit PCM in a `.wav`: nothing lost and some
+    /// 11.5 MB a minute, for a mastering tool to take on from.
+    Wav = 3,
 }
 
 impl AudioMode {
@@ -854,8 +875,9 @@ impl AudioMode {
     /// else.
     pub fn from_index(index: i32) -> Self {
         match index {
-            1 => Self::Wav,
+            1 => Self::Mp3,
             2 => Self::M4a,
+            3 => Self::Wav,
             _ => Self::Video,
         }
     }
@@ -869,18 +891,31 @@ impl AudioMode {
     pub fn container(self) -> Option<&'static str> {
         match self {
             Self::Video => None,
-            Self::Wav => Some("wav"),
+            Self::Mp3 => Some("mp3"),
             Self::M4a => Some("m4a"),
+            Self::Wav => Some("wav"),
         }
     }
 
-    /// What the sound alone is written at: 48 kHz, two channels of 16
-    /// bits for a WAV, the mix's AAC rate for an M4A.
-    fn bits_per_second(self) -> Option<f32> {
+    /// The rate the sound alone is coded at, for a timeline whose sound
+    /// came in at `source` kbps; nothing for a video or a WAV.
+    fn kbps(self, source: Option<u32>) -> Option<u32> {
+        match self {
+            Self::Video | Self::Wav => None,
+            Self::Mp3 | Self::M4a => Some(concat_media::audio::matching_kbps(
+                source,
+                self.container().unwrap_or_default(),
+            )),
+        }
+    }
+
+    /// What the sound alone comes to: 48 kHz, two channels of 16 bits for
+    /// a WAV, the rate it is coded at for the others.
+    fn bits_per_second(self, source: Option<u32>) -> Option<f32> {
         match self {
             Self::Video => None,
             Self::Wav => Some(48_000.0 * 2.0 * 16.0),
-            Self::M4a => Some(AUDIO_BPS),
+            Self::Mp3 | Self::M4a => self.kbps(source).map(|kbps| kbps as f32 * 1000.0),
         }
     }
 }
@@ -926,6 +961,23 @@ fn codec_factor(codec: &str) -> Option<f32> {
     } else {
         None
     }
+}
+
+/// The highest rate any sound on the showing timeline is coded at, in
+/// kbps; `None` when no file on it says.
+fn sound_kbps(studio: &Studio) -> Option<u32> {
+    let doc = studio.doc();
+    let mut seen = std::collections::HashSet::new();
+    doc_view::items(doc)
+        .into_iter()
+        .filter(|(_, item)| doc_view::has_sound(doc, item))
+        .filter_map(|(_, item)| doc_view::media_id(item))
+        .filter(|id| seen.insert(*id))
+        .filter_map(|id| {
+            let media = doc_view::media(doc, id)?;
+            concat_media::audio::source_kbps(std::path::Path::new(&media.path))
+        })
+        .max()
 }
 
 /// The richest footage on the showing timeline, in H.264 bits per pixel
@@ -1028,11 +1080,12 @@ mod tests {
     #[test]
     fn the_sound_alone_is_written_to_its_own_container() {
         assert_eq!(AudioMode::from_index(0), AudioMode::Video);
-        assert_eq!(AudioMode::from_index(1).container(), Some("wav"));
+        assert_eq!(AudioMode::from_index(1).container(), Some("mp3"));
         assert_eq!(AudioMode::from_index(2).container(), Some("m4a"));
+        assert_eq!(AudioMode::from_index(3).container(), Some("wav"));
         assert_eq!(AudioMode::from_index(7), AudioMode::Video);
         assert!(!AudioMode::Video.is_audio_only());
-        for mode in [AudioMode::Wav, AudioMode::M4a] {
+        for mode in [AudioMode::Mp3, AudioMode::M4a, AudioMode::Wav] {
             let extension = mode.container().expect("a container");
             assert!(concat_host::export::AUDIO_ONLY_CONTAINERS.contains(&extension));
         }

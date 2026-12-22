@@ -757,7 +757,7 @@ thread_local! {
 }
 
 /// Mixes `clips` into one audio file at `destination`: 16-bit PCM for a
-/// `.wav` destination (case-insensitive), Opus for a `.webm`, `.opus`,
+/// `.wav` destination (case-insensitive), MP3 for a `.mp3`, Opus for a `.webm`, `.opus`,
 /// `.ogg` or `.mka` one, AAC otherwise, at 48 kHz stereo.
 ///
 /// Every clip's file must contain an audio stream; see [`mix_graph`].
@@ -788,7 +788,86 @@ pub fn mix_to_file_until(
     destination: &Path,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<()> {
-    let mixed = mix_into(clips, buses, duration, destination, cancelled);
+    mix_to_file_at(clips, buses, duration, destination, MIX_KBPS, cancelled)
+}
+
+/// What a mix is coded at where nothing says otherwise, in kbps.
+pub const MIX_KBPS: u32 = 192;
+
+/// The rates an MP3 of a mix is written at, in kbps. The format has lower
+/// ones; at 48 kHz stereo they lose the top of a voice.
+const MP3_KBPS: [u32; 8] = [96, 112, 128, 160, 192, 224, 256, 320];
+
+/// The rates an AAC mix is written at, in kbps: the four Windows' own
+/// encoder opens at, on every platform.
+const AAC_KBPS: [u32; 4] = [96, 128, 160, 192];
+
+/// The rate a sound recorded at `source` kbps is written at in a file of
+/// `extension`: the first its codec has that is no lower, so what is
+/// written comes to about the size of what was brought in. A source of
+/// more than 330 kbps is uncompressed or lossless, and its size nothing to
+/// match: that, and a source nothing is known of, get [`MIX_KBPS`].
+pub fn matching_kbps(source: Option<u32>, extension: &str) -> u32 {
+    let ladder: &[u32] = if extension.eq_ignore_ascii_case("mp3") {
+        &MP3_KBPS
+    } else {
+        &AAC_KBPS
+    };
+    // A file's stated rate runs a little over its nominal one, and a
+    // 129 kbps AAC is a 128.
+    let wanted = source
+        .filter(|kbps| (1..=330).contains(kbps))
+        .map_or(MIX_KBPS, |kbps| kbps - kbps / 25);
+    ladder
+        .iter()
+        .copied()
+        .find(|kbps| *kbps >= wanted)
+        .unwrap_or_else(|| ladder.last().copied().unwrap_or(MIX_KBPS))
+}
+
+/// The rate `path`'s first sound is coded at, in kbps: what the stream
+/// says, or the whole file's where it holds nothing but that sound.
+pub fn source_kbps(path: &Path) -> Option<u32> {
+    ffi::init();
+    let input = ffmpeg::format::input(path).ok()?;
+    let mut sounds = 0;
+    let mut stated = 0i64;
+    let mut pictures = false;
+    for stream in input.streams() {
+        let parameters = stream.parameters();
+        match parameters.medium() {
+            ffmpeg::media::Type::Audio => {
+                if sounds == 0 {
+                    // SAFETY: the parameters belong to `input`, open here;
+                    // a plain integer field is read.
+                    stated = unsafe { (*parameters.as_ptr()).bit_rate };
+                }
+                sounds += 1;
+            }
+            ffmpeg::media::Type::Video => pictures = true,
+            _ => {}
+        }
+    }
+    if sounds == 0 {
+        return None;
+    }
+    if stated <= 0 && sounds == 1 && !pictures {
+        stated = input.bit_rate();
+    }
+    u32::try_from(stated / 1000).ok().filter(|kbps| *kbps > 0)
+}
+
+/// [`mix_to_file_until`] coded at `kbps`, which should be one of
+/// [`matching_kbps`]'s; a `.wav` has no rate to set and reads none.
+pub fn mix_to_file_at(
+    clips: &[AudioClip],
+    buses: &[AudioBus],
+    duration: f64,
+    destination: &Path,
+    kbps: u32,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<()> {
+    let mixed = mix_into(clips, buses, duration, destination, kbps, cancelled);
     if matches!(mixed, Err(Error::Cancelled)) {
         let _ = std::fs::remove_file(destination);
     }
@@ -800,7 +879,7 @@ pub fn mix_to_file_until(
 fn open_mix_encoder(
     codec_name: &'static str,
     mix_format: Sample,
-    wav: bool,
+    kbps: Option<u32>,
     global_header: bool,
     destination: &Path,
 ) -> Result<(ffmpeg::Codec, encoder::audio::Encoder)> {
@@ -815,8 +894,8 @@ fn open_mix_encoder(
     audio.set_rate(MIX_RATE as i32);
     audio.set_format(mix_format);
     audio.set_ch_layout(ChannelLayout::STEREO);
-    if !wav {
-        audio.set_bit_rate(192_000);
+    if let Some(kbps) = kbps {
+        audio.set_bit_rate(kbps as usize * 1000);
     }
     audio.set_time_base(ffmpeg::Rational::new(1, MIX_RATE as i32));
     if global_header {
@@ -849,16 +928,18 @@ fn mix_into(
     buses: &[AudioBus],
     duration: f64,
     destination: &Path,
+    kbps: u32,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<()> {
     let extension = destination
         .extension()
         .map(|extension| extension.to_string_lossy().to_ascii_lowercase());
     let wav = extension.as_deref() == Some("wav");
+    let mp3 = extension.as_deref() == Some("mp3");
     let opus = matches!(extension.as_deref(), Some("webm" | "opus" | "ogg" | "mka"));
     ffi::init();
     #[cfg(target_os = "android")]
-    if !wav && !opus {
+    if !wav && !opus && !mp3 {
         for chain in clips
             .iter()
             .map(|clip| &clip.filter_chain)
@@ -875,6 +956,10 @@ fn mix_into(
         )]
     } else if opus {
         vec![opus_encoder()?]
+    } else if mp3 {
+        // LAME, which every desktop build of FFmpeg here links; without
+        // it `open_mix_encoder` says which encoder is missing.
+        vec![("libmp3lame", MIX_FORMAT)]
     } else {
         aac_encoders()?
     };
@@ -898,7 +983,13 @@ fn mix_into(
     let mut failure = None;
     let mut opened = None;
     for (codec_name, mix_format) in candidates {
-        match open_mix_encoder(codec_name, mix_format, wav, global_header, destination) {
+        match open_mix_encoder(
+            codec_name,
+            mix_format,
+            (!wav).then_some(kbps),
+            global_header,
+            destination,
+        ) {
             Ok((codec, encoder)) => {
                 opened = Some((codec_name, mix_format, codec, encoder));
                 break;
@@ -2568,5 +2659,19 @@ mod tests {
         ] {
             assert!(validate_chain(good).is_ok(), "{good:?} should be fine");
         }
+    }
+
+    /// A sound is written at about the rate it came in at: that is what
+    /// keeps a 10 MB recording a 10 MB export.
+    #[test]
+    fn a_sound_is_written_at_about_the_rate_it_came_in() {
+        assert_eq!(matching_kbps(Some(128), "mp3"), 128);
+        assert_eq!(matching_kbps(Some(130), "m4a"), 128);
+        assert_eq!(matching_kbps(Some(48), "mp3"), 96);
+        assert_eq!(matching_kbps(Some(320), "mp3"), 320);
+        assert_eq!(matching_kbps(Some(320), "m4a"), 192);
+        // A WAV or a FLAC has no size to match, nor a file unread.
+        assert_eq!(matching_kbps(Some(1536), "mp3"), 192);
+        assert_eq!(matching_kbps(None, "m4a"), 192);
     }
 }

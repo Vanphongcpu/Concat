@@ -95,7 +95,7 @@ export struct ExportData {
     /// nothing on the timeline to export
     empty: bool,
     /// What is written: 0 the video with its sound, 1 the sound alone as
-    /// a WAV, 2 the sound alone as an M4A (AAC).
+    /// an MP3, 2 as an M4A (AAC), 3 as a WAV.
     audio-mode: int,
     /// The sound alone: every picture setting is hidden.
     audio-only: bool,
@@ -319,13 +319,15 @@ component OutputSection inherits DialogSection {
             current: root.data.audio-mode;
             options: [
                 I18n.t("export.videoAndAudio"),
-                I18n.t("export.audioOnlyWav"),
+                I18n.t("export.audioOnlyMp3"),
                 I18n.t("export.audioOnlyM4a"),
+                I18n.t("export.audioOnlyWav"),
             ];
             details: [
                 "",
-                I18n.t("export.audioLossless"),
                 I18n.t("export.audioSmall"),
+                I18n.t("export.audioSmall"),
+                I18n.t("export.audioLossless"),
             ];
             changed(index) => { root.audio-mode-changed(index); }
         }
