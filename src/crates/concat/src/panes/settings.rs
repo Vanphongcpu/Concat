@@ -1302,7 +1302,7 @@ impl SettingsPane {
                 )
                 .into()
             },
-            version: env!("CARGO_PKG_VERSION").into(),
+            version: Version::current().to_string().into(),
             update_status: self.update_status.as_str().into(),
             checking: self.checking,
             version_choice: self.version_choice as i32,

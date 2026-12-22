@@ -35,18 +35,25 @@ use concat_core::Halt;
 use crate::dirs::AppDirs;
 use crate::models;
 
-/// The repository the releases are read from.
-pub const REPO: &str = "jub0t/Concat";
+/// The repository the releases are read from: this copy's own. The
+/// original's builds carry neither what was added here nor what was made
+/// quicker, and one installed from there would take both away.
+pub const REPO: &str = "Vanphongcpu/Concat";
 
-/// The first release with a Version page: the earliest one a person can
-/// come back from, so the earliest one offered.
-pub const FIRST_SWITCHABLE: Version = Version::new(0, 2, 5);
+/// The first release whose Version page looks in this repository: the
+/// earliest one a person can come back from, so the earliest one offered.
+/// It is also the first with a manifest to install from.
+pub const FIRST_SWITCHABLE: Version = Version::new(0, 2, 14).build(6);
 
 /// GitHub's list of the repository's releases, newest first. A hundred
 /// covers years of releases at this pace.
-const RELEASES_URL: &str = "https://api.github.com/repos/jub0t/Concat/releases?per_page=100";
+const RELEASES_URL: &str = "https://api.github.com/repos/Vanphongcpu/Concat/releases?per_page=100";
 
-/// A release's number: `0.2.5`. A tag carries a `v` in front of it.
+/// What stands between the original's number and this copy's build in a tag.
+const BUILD_MARK: &str = "-audio-";
+
+/// A release's number: the original's it is made from, `0.2.14`, and which
+/// build of this copy it is. A tag has both: `v0.2.14-audio-6`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Version {
     /// The first number.
@@ -55,6 +62,9 @@ pub struct Version {
     pub minor: u64,
     /// The third.
     pub patch: u64,
+    /// This copy's build, counted up by every one; nought for a build that
+    /// is none of its releases. Last, so a newer original comes first.
+    pub build: u64,
 }
 
 impl Version {
@@ -64,15 +74,26 @@ impl Version {
             major,
             minor,
             patch,
+            build: 0,
         }
     }
 
-    /// `0.2.5` or `v0.2.5`. Anything else - a pre-release such as
+    /// The same version as this copy's build `build`.
+    pub const fn build(mut self, build: u64) -> Version {
+        self.build = build;
+        self
+    }
+
+    /// `0.2.5`, `v0.2.5` or `v0.2.14-audio-6`. Anything else - a pre-release such as
     /// `v0.3.0-beta.1`, the `nightly` tag, two numbers - is `None`: not a
     /// release a person is offered.
     pub fn parse(text: &str) -> Option<Version> {
         let text = text.trim();
         let text = text.strip_prefix('v').unwrap_or(text);
+        let (text, build) = match text.split_once(BUILD_MARK) {
+            Some((text, build)) => (text, build.parse().ok()?),
+            None => (text, 0),
+        };
         let mut parts = text.split('.');
         let major = parts.next()?.parse().ok()?;
         let minor = parts.next()?.parse().ok()?;
@@ -80,23 +101,40 @@ impl Version {
         if parts.next().is_some() {
             return None;
         }
-        Some(Version::new(major, minor, patch))
+        Some(Version::new(major, minor, patch).build(build))
     }
 
-    /// The version this binary was built as: the workspace's.
+    /// The version this binary was built as: the workspace's, and the build
+    /// the workflow that made it says it is (`CONCAT_BUILD`).
     pub fn current() -> Version {
-        Version::parse(env!("CARGO_PKG_VERSION")).unwrap_or(Version::new(0, 0, 0))
+        let build = option_env!("CONCAT_BUILD").and_then(|build| build.parse().ok());
+        Version::parse(env!("CARGO_PKG_VERSION"))
+            .unwrap_or(Version::new(0, 0, 0))
+            .build(build.unwrap_or(0))
     }
 
-    /// The release's tag: `v0.2.5`.
+    /// The release's tag: `v0.2.14-audio-6`.
     pub fn tag(self) -> String {
-        format!("v{self}")
+        let Version {
+            major,
+            minor,
+            patch,
+            build,
+        } = self;
+        match build {
+            0 => format!("v{major}.{minor}.{patch}"),
+            build => format!("v{major}.{minor}.{patch}{BUILD_MARK}{build}"),
+        }
     }
 }
 
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
+        match self.build {
+            0 => Ok(()),
+            build => write!(f, " (bản {build})"),
+        }
     }
 }
 
@@ -703,7 +741,7 @@ fn detach(command: &mut Command) -> Result<(), String> {
 /// One GET, read whole as text. GitHub wants a user agent and says so with
 /// a 403 otherwise.
 fn get_text(url: &str) -> Result<String, String> {
-    let agent = format!("Concat/{}", Version::current());
+    let agent = concat!("Concat/", env!("CARGO_PKG_VERSION"));
     let response = crate::net::get(
         url,
         std::time::Duration::from_secs(20),
@@ -711,7 +749,7 @@ fn get_text(url: &str) -> Result<String, String> {
         crate::net::Trust::Shipped,
         &|request| {
             request
-                .set("User-Agent", &agent)
+                .set("User-Agent", agent)
                 .set("Accept", "application/vnd.github+json")
         },
     )
@@ -763,30 +801,37 @@ mod tests {
         assert!(Version::new(1, 0, 0) > Version::new(0, 9, 9));
         assert_eq!(Version::new(0, 2, 5).to_string(), "0.2.5");
         assert_eq!(Version::new(0, 2, 5).tag(), "v0.2.5");
+        // This copy's builds: by the original's number, then by their own.
+        let sixth = Version::new(0, 2, 14).build(6);
+        assert_eq!(Version::parse("v0.2.14-audio-6"), Some(sixth));
+        assert_eq!(sixth.tag(), "v0.2.14-audio-6");
+        assert_eq!(sixth.to_string(), "0.2.14 (bản 6)");
+        assert_eq!(Version::parse("v0.2.14-audio-x"), None);
+        assert!(sixth > Version::new(0, 2, 14));
+        assert!(sixth.build(10) > sixth.build(9));
+        assert!(Version::new(0, 2, 15).build(7) > sixth.build(99));
         assert!(Version::current() >= Version::new(0, 2, 4));
     }
 
     const RELEASES: &str = r#"[
-        {"tag_name": "nightly", "draft": false, "prerelease": true, "published_at": "2026-10-03T01:00:00Z"},
-        {"tag_name": "v0.2.7", "draft": true, "prerelease": false, "published_at": null},
-        {"tag_name": "v0.3.0-beta.1", "draft": false, "prerelease": true, "published_at": "2026-10-02T12:00:00Z"},
-        {"tag_name": "v0.2.5", "draft": false, "prerelease": false, "published_at": "2026-09-28T09:30:00Z"},
-        {"tag_name": "v0.2.6", "draft": false, "prerelease": false, "published_at": "2026-10-01T17:34:02Z"},
-        {"tag_name": "v0.2.4", "draft": false, "prerelease": false, "published_at": "2026-09-24T17:34:02Z"},
-        {"tag_name": "v0.2.6", "draft": false, "prerelease": false, "published_at": "2026-10-01T17:34:02Z"}
+        {"tag_name": "nightly", "draft": false, "prerelease": true, "published_at": "2026-12-30T01:00:00Z"},
+        {"tag_name": "v0.2.15-audio-9", "draft": true, "prerelease": false, "published_at": null},
+        {"tag_name": "v0.2.14-audio-6", "draft": false, "prerelease": false, "published_at": "2026-12-22T16:30:00Z"},
+        {"tag_name": "v0.2.14-audio-10", "draft": false, "prerelease": false, "published_at": "2026-12-25T17:34:02Z"},
+        {"tag_name": "v0.2.14-audio-5", "draft": false, "prerelease": false, "published_at": "2026-12-22T14:37:52Z"},
+        {"tag_name": "v0.2.14", "draft": false, "prerelease": false, "published_at": "2026-12-01T17:34:02Z"},
+        {"tag_name": "v0.2.14-audio-10", "draft": false, "prerelease": false, "published_at": "2026-12-25T17:34:02Z"}
     ]"#;
 
     #[test]
-    fn the_list_keeps_stable_releases_from_the_first_switchable_newest_first() {
+    fn the_list_keeps_this_copys_releases_from_the_first_switchable_newest_first() {
         let releases = releases_from_json(RELEASES).expect("reads");
-        let versions: Vec<String> = releases
+        let tags: Vec<&str> = releases
             .iter()
-            .map(|release| release.version.to_string())
+            .map(|release| release.tag.as_str())
             .collect();
-        assert_eq!(versions, ["0.2.6", "0.2.5"]);
-        assert_eq!(releases[0].tag, "v0.2.6");
-        assert_eq!(releases[0].published, "2026-10-01");
-        assert_eq!(releases[1].published, "2026-09-28");
+        assert_eq!(tags, ["v0.2.14-audio-10", "v0.2.14-audio-6"]);
+        assert_eq!(releases[0].published, "2026-12-25");
         assert!(releases_from_json("[]").expect("reads").is_empty());
     }
 
@@ -801,13 +846,11 @@ mod tests {
     #[test]
     fn standing_says_where_this_build_sits() {
         let releases = releases_from_json(RELEASES).expect("reads");
-        assert_eq!(
-            standing(Version::new(0, 2, 5), &releases),
-            Standing::Behind(Version::new(0, 2, 6))
-        );
-        assert_eq!(standing(Version::new(0, 2, 6), &releases), Standing::Latest);
-        assert_eq!(standing(Version::new(0, 2, 7), &releases), Standing::Ahead);
-        assert_eq!(standing(Version::new(0, 2, 6), &[]), Standing::NoReleases);
+        let build = |build| Version::new(0, 2, 14).build(build);
+        assert_eq!(standing(build(6), &releases), Standing::Behind(build(10)));
+        assert_eq!(standing(build(10), &releases), Standing::Latest);
+        assert_eq!(standing(build(11), &releases), Standing::Ahead);
+        assert_eq!(standing(build(6), &[]), Standing::NoReleases);
     }
 
     const MANIFEST: &str = r#"{
@@ -902,7 +945,7 @@ mod tests {
         }
         assert_eq!(
             manifest_url("v0.2.6"),
-            "https://github.com/jub0t/Concat/releases/download/v0.2.6/manifest.json"
+            "https://github.com/Vanphongcpu/Concat/releases/download/v0.2.6/manifest.json"
         );
     }
 

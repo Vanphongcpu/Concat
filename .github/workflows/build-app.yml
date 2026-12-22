@@ -90,6 +90,9 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Which build of this copy it is, read by the Version page: the number in
+  # the release's tag (concat-host's updates.rs).
+  CONCAT_BUILD: ${{ github.run_number }}
   # The prebuilt dependencies - BtbN's FFmpeg 8.1 (LGPL, shared, one per
   # arch), ONNX Runtime, nfpm, appimagetool, LLVM for Windows
   # and Intel's emulator - are each pinned to one file and its digest in
@@ -1205,8 +1208,11 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           tag="v${VERSION}-audio-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" stage/*-setup.exe stage/*.msi \
+          # The build's number in the files' names, which are otherwise the
+          # same for every build; and the manifest the Version page installs
+          # from. Without it that page has nothing to offer.
+          python scripts/ci/release-files.py stage "$VERSION" "$GITHUB_RUN_NUMBER" "$tag" "$GITHUB_REPOSITORY"
+          gh release create "$tag" stage/*-setup.exe stage/*.msi stage/manifest.json \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Concat ${VERSION} + xuất chỉ âm thanh (bản ${GITHUB_RUN_NUMBER})" \
-            --notes "Bản gốc Concat ${VERSION} thêm chức năng xuất chỉ âm thanh (MP3 / M4A / WAV) trong bảng Export; MP3 và M4A nặng ngang file gốc; hiệu ứng âm thanh chạy đa nhân; video dài từ 2 phút dựng 2 luồng song song."
-
+            --title "Concat ${VERSION} (bản ${GITHUB_RUN_NUMBER})" \
+            --notes "Bản gốc Concat ${VERSION}, thêm xuất chỉ âm thanh (MP3 / M4A / WAV) và tăng tốc xuất hình, xuất tiếng. Từ bản 6, trang Version trong Cài đặt chỉ cập nhật từ kho này."

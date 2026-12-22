@@ -446,7 +446,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     let app = App::new()?;
     app.set_macos(platform::MACOS);
     // The launch screen's version line.
-    app.set_app_version(env!("CARGO_PKG_VERSION").into());
+    app.set_app_version(concat_host::updates::Version::current().to_string().into());
     app.set_capcut(concat_host::capcut::drafts_folder().is_some());
 
     // The user's own packages - imported looks, and any effect folder they
