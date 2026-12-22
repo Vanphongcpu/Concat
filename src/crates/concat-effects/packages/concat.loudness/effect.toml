@@ -17,4 +17,6 @@ step = 1
 unit = "dB"
 
 [ffmpeg]
-chain = "loudnorm=I={fixed(target, 1)}:TP=-1.5:LRA=11"
+# loudnorm hands its sound on at 192 kHz, and every effect after it would
+# run on four times the samples: brought back to the rate of the mix.
+chain = "loudnorm=I={fixed(target, 1)}:TP=-1.5:LRA=11,aresample=48000"

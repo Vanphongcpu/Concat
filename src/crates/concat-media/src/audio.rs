@@ -32,6 +32,7 @@ pub const MIX_RATE: u32 = 48_000;
 #[cfg(target_os = "android")]
 mod android_aac;
 mod lead;
+mod stages;
 
 /// The playback rates the engine supports, as source-seconds per
 /// timeline-second. One definition, shared by preview and export - the two
@@ -460,6 +461,42 @@ fn bus_stage(index: usize, bus: &AudioBus, origin: f64) -> String {
     )
 }
 
+/// What a clip's sound goes through before its own chain: the cut to its
+/// in-point, its speed, and its clock.
+fn clip_head(clip: &AudioClip, heard: Heard, index: usize) -> String {
+    // The cut is by `lead`, not by the source's own timestamps:
+    // `mix_to_file` stamps every frame it feeds from a running sample
+    // count, so a source whose timestamp series jumps (edit lists,
+    // paused recordings) cannot park frames outside the mix, and the
+    // out-point is a sample count too - it stops feeding the input at
+    // `duration * speed` source seconds; see `MixInput::clip_samples`.
+    let lead = heard.lead;
+    let mut stage = if lead > 0.0 {
+        format!("atrim=start={lead:.6},asetpts=PTS-STARTPTS")
+    } else if lead < -0.0005 {
+        format!("adelay=delays={:.3}:all=1", -lead * 1000.0)
+    } else {
+        "anull".to_owned()
+    };
+
+    // A stretched clip's input comes stretched already (`run_mix`).
+    if !clip.stretched() {
+        for filter in clip.retime_filters(heard.from, &format!("c{index}")) {
+            stage.push(',');
+            stage.push_str(&filter);
+        }
+    }
+
+    // A clip a window cuts into is shaped on its own clock still: its
+    // gain ride and its fades are read from where the clip starts, so
+    // what is heard of it here is what the whole clip has at that
+    // moment. The stamps are moved on by what was cut, and back after.
+    if heard.from > 0.0 {
+        stage.push_str(&format!(",asetpts=PTS-STARTPTS+{:.6}/TB", heard.from));
+    }
+    stage
+}
+
 /// The graph for `clips`, each heard as `heard` says, on a clock that
 /// starts at the timeline's `origin` second, with `buses` over the sum.
 fn mix_graph_from(
@@ -483,38 +520,8 @@ fn mix_graph_from(
         // to where it sits on the timeline. `all=1` applies the delay to
         // every channel; without it only the left channel moves, which is a
         // memorable way to discover the flag exists.
-        //
-        // The cut is by `lead`, not by the source's own timestamps:
-        // `mix_to_file` stamps every frame it feeds from a running sample
-        // count, so a source whose timestamp series jumps (edit lists,
-        // paused recordings) cannot park frames outside the mix, and the
-        // out-point is a sample count too - it stops feeding the input at
-        // `duration * speed` source seconds; see `MixInput::clip_samples`.
-        let lead = heard.lead;
-        let mut stage = if lead > 0.0 {
-            format!("[{index}:a]atrim=start={lead:.6},asetpts=PTS-STARTPTS")
-        } else if lead < -0.0005 {
-            format!("[{index}:a]adelay=delays={:.3}:all=1", -lead * 1000.0)
-        } else {
-            format!("[{index}:a]anull")
-        };
-
-        // A stretched clip's input comes stretched already (`run_mix`).
-        if !clip.stretched() {
-            for filter in clip.retime_filters(heard.from, &format!("c{index}")) {
-                stage.push(',');
-                stage.push_str(&filter);
-            }
-        }
-
-        // A clip a window cuts into is shaped on its own clock still: its
-        // gain ride and its fades are read from where the clip starts, so
-        // what is heard of it here is what the whole clip has at that
-        // moment. The stamps are moved on by what was cut, and back after.
+        let mut stage = format!("[{index}:a]{}", clip_head(clip, heard, index));
         let cut = heard.from > 0.0;
-        if cut {
-            stage.push_str(&format!(",asetpts=PTS-STARTPTS+{:.6}/TB", heard.from));
-        }
 
         // Filters first: they are what the clip *is* now, and gain and fades
         // are adjustments applied to that result. Reversing the order would
@@ -655,6 +662,9 @@ enum MixSource {
     /// A stretched clip's sound, cut and stretched already, at
     /// [`MIX_RATE`]; see [`AudioClip::stretched`].
     Stretched(Box<crate::samples::AudioDecoder>),
+    /// A clip's sound with its chain run over it already, on threads of
+    /// its own; see [`stages`].
+    Staged(stages::Staged),
 }
 
 impl MixInput {
@@ -681,11 +691,69 @@ impl MixInput {
                 }
             }
             MixSource::Stretched(decoder) => decoder.next_frame()?,
+            MixSource::Staged(staged) => staged.next()?,
         };
         if next.is_none() {
             self.done = true;
         }
         Ok(next)
+    }
+
+    /// This input, whose first frame is `first`, with everything up to the
+    /// end of `clip`'s chain run on threads of its own, and the first frame
+    /// that gives. What is left of the clip for the mix's own graph is its
+    /// gain, its fades and its place.
+    fn staged(
+        mut self,
+        first: Audio,
+        clip: &AudioClip,
+        heard: Heard,
+        index: usize,
+    ) -> Result<(Self, Audio)> {
+        let mut specs = stages::split(&clip.filter_chain);
+        if let Some(head) = specs.first_mut() {
+            *head = format!("{},{head}", clip_head(clip, heard, index));
+        }
+        let (path, label) = (self.path.clone(), self.label.clone());
+        let mut first = Some(first);
+        // As `run_mix` feeds its graph: by the count of the samples, and no
+        // further than the clip's worth of them.
+        let source = move || {
+            if let Some(first) = first.take() {
+                return Ok(Some(first));
+            }
+            let Some(mut frame) = self.next()? else {
+                return Ok(None);
+            };
+            if self.samples_sent >= self.clip_samples {
+                self.done = true;
+                return Ok(None);
+            }
+            frame.set_pts(Some(self.samples_sent));
+            self.samples_sent += frame.samples() as i64;
+            Ok(Some(frame))
+        };
+        let mut staged = stages::Staged::start(&path, source, specs, heard.from)?;
+        // A chain that gives nothing back is a silent clip.
+        let mut first = match staged.next()? {
+            Some(first) => first,
+            None => lead::frame(MIX_FORMAT, &[0.0; lead::FRAME as usize]).ok_or_else(|| {
+                Error::Missing {
+                    what: "sample format",
+                    name: MIX_FORMAT.name().to_owned(),
+                }
+            })?,
+        };
+        first.set_pts(Some(0));
+        let input = MixInput {
+            path,
+            samples_sent: first.samples() as i64,
+            source: MixSource::Staged(staged),
+            label,
+            done: false,
+            clip_samples: i64::MAX,
+        };
+        Ok((input, first))
     }
 }
 
@@ -1115,14 +1183,35 @@ fn mix_into(
             .map_err(|error| ffi::fail("encode", destination, error))?;
         drain(&mut encoder, &mut output, false)?;
     }
-    run_mix(
-        clips,
-        buses,
-        (0.0, duration),
-        mix_format.name(),
-        Some(frame_size),
-        destination,
-        |mixed| {
+    // The mix on a thread of its own and the encoder here: an MP3's costs
+    // as much as an effect does. The encoder stays on the thread it was
+    // opened on, as Media Foundation's would rather.
+    std::thread::scope(|scope| -> Result<()> {
+        let (sender, frames) = std::sync::mpsc::sync_channel::<Audio>(64);
+        let mixing = std::thread::Builder::new()
+            .name("audio mix".to_owned())
+            .spawn_scoped(scope, move || {
+                run_mix(
+                    clips,
+                    buses,
+                    (0.0, duration),
+                    mix_format.name(),
+                    Some(frame_size),
+                    destination,
+                    |mixed| {
+                        // Refused only when the encoder has stopped, and
+                        // then it is the encoder's error that is told.
+                        sender
+                            .send(std::mem::replace(mixed, Audio::empty()))
+                            .map_err(|_| Error::Cancelled)
+                    },
+                )
+            })
+            .map_err(|source| Error::Io {
+                path: destination.to_path_buf(),
+                source,
+            })?;
+        for mut mixed in frames {
             if cancelled() {
                 return Err(Error::Cancelled);
             }
@@ -1132,11 +1221,14 @@ fn mix_into(
                 mixed.set_pts(stamp);
             }
             encoder
-                .send_frame(mixed)
+                .send_frame(&mixed)
                 .map_err(|error| ffi::fail("encode", destination, error))?;
-            drain(&mut encoder, &mut output, false)
-        },
-    )?;
+            drain(&mut encoder, &mut output, false)?;
+        }
+        mixing
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })?;
 
     // Flushed and closed whichever way the mix ended: an m4a without its
     // trailer cannot be opened by the muxer.
@@ -1219,6 +1311,15 @@ fn run_mix(
         }
     }
 
+    // A chain worth a thread gets its own, where there are cores for it and
+    // not so many clips that the threads would crowd them.
+    let treated = members
+        .iter()
+        .filter(|clip| !clip.filter_chain.is_empty())
+        .count();
+    let threaded = treated <= stages::CLIPS
+        && std::thread::available_parallelism().is_ok_and(|cores| cores.get() > 1);
+
     // Open every input first, and read one frame from each: the graph's
     // sources are described by what actually comes out of the decoders.
     let mut inputs: Vec<MixInput> = Vec::with_capacity(members.len());
@@ -1249,7 +1350,7 @@ fn run_mix(
             })?;
             heard[index].lead = 0.0;
             first.set_pts(Some(0));
-            let mix_input = MixInput {
+            let mut mix_input = MixInput {
                 path: path.to_path_buf(),
                 source: MixSource::Stretched(Box::new(decoder)),
                 label: format!("{index}:a"),
@@ -1257,8 +1358,13 @@ fn run_mix(
                 samples_sent: first.samples() as i64,
                 clip_samples: (length.max(0.0) * f64::from(MIX_RATE)).round() as i64,
             };
+            if threaded && !clip.filter_chain.is_empty() {
+                (mix_input, first) = mix_input.staged(first, clip, heard[index], index)?;
+            }
             let args = format!(
-                "time_base=1/{MIX_RATE}:sample_rate={MIX_RATE}:sample_fmt={}:channel_layout={}",
+                "time_base=1/{}:sample_rate={}:sample_fmt={}:channel_layout={}",
+                first.rate(),
+                first.rate(),
                 first.format().name(),
                 first.ch_layout().description()
             );
@@ -1334,6 +1440,10 @@ fn run_mix(
         let span = clip.source_at(heard[index].to) - clip.source_at(heard[index].from);
         mix_input.samples_sent = first.samples() as i64;
         mix_input.clip_samples = ((span + lead).max(0.0) * f64::from(first.rate())).round() as i64;
+        if threaded && !clip.filter_chain.is_empty() {
+            (mix_input, first) = mix_input.staged(first, clip, heard[index], index)?;
+            heard[index].lead = 0.0;
+        }
         // One sample per time-base tick: the PTS we stamp is a plain
         // running sample count, so the graph's clock is the sample clock.
         let args = format!(
@@ -1360,6 +1470,18 @@ fn run_mix(
             "",
         )
         .map_err(|error| ffi::fail_said("buffer sink", destination, error))?;
+
+    // What the stages have done is not for the graph to do again.
+    if threaded {
+        for clip in members
+            .iter_mut()
+            .filter(|clip| !clip.filter_chain.is_empty())
+        {
+            clip.filter_chain.clear();
+            clip.tempo.clear();
+            clip.speed = 1.0;
+        }
+    }
 
     // The plan's `[out]` lands on the reader's own format before the sink.
     let graph_spec = mix_graph_from(&members, &heard, from, buses)?;
@@ -2673,5 +2795,59 @@ mod tests {
         // A WAV or a FLAC has no size to match, nor a file unread.
         assert_eq!(matching_kbps(Some(1536), "mp3"), 192);
         assert_eq!(matching_kbps(None, "m4a"), 192);
+    }
+
+    /// A clip's chain run on threads gives the mix what it gives in the
+    /// mix's own graph, sample for sample, for a clip cut into and retimed.
+    #[test]
+    fn a_chain_run_in_stages_sounds_as_it_does_in_one_graph() {
+        let folder = std::env::temp_dir().join(format!("concat-stages-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let path = folder.join("tone.wav");
+        tone_wav(&path, 6.0);
+        let chain = "afftdn=nf=-35:nr=20,afftdn=nf=-30:nr=10,highpass=f=80,\
+                     afftdn=nf=-37:nr=17,acompressor,volume=0.5";
+        for speed in [1.0, 1.25] {
+            let mut treated = clip(path.to_str().expect("utf-8"));
+            treated.source_start = 0.51;
+            treated.duration = 3.0;
+            treated.start = 0.5;
+            treated.speed = speed;
+            treated.preserve_pitch = false;
+            treated.fade_in = 0.5;
+            treated.filter_chain = chain.replace(' ', "");
+            // More treated clips than get threads: silent ones, so the one
+            // that is heard goes through the mix's own graph.
+            let mut crowd = vec![treated.clone()];
+            for _ in 0..stages::CLIPS {
+                let mut quiet = treated.clone();
+                quiet.volume = 0.0;
+                quiet.filter_chain = "anull".to_owned();
+                crowd.push(quiet);
+            }
+            let read = |clips: &[AudioClip]| {
+                let mut samples: Vec<i16> = Vec::new();
+                mix_pcm(clips, &[], 0.9, 3.0, |bytes| {
+                    samples.extend(
+                        bytes
+                            .chunks_exact(2)
+                            .map(|pair| i16::from_le_bytes([pair[0], pair[1]])),
+                    );
+                    Ok(())
+                })
+                .expect("mixes");
+                samples
+            };
+            let (staged, whole) = (read(&[treated]), read(&crowd));
+            assert_eq!(staged.len(), whole.len());
+            assert!(staged.iter().any(|sample| sample.abs() > 1_000));
+            let most = staged
+                .iter()
+                .zip(&whole)
+                .map(|(a, b)| (i32::from(*a) - i32::from(*b)).abs())
+                .max();
+            assert!(most <= Some(2), "{most:?} apart at speed {speed}");
+        }
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

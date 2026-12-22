@@ -1208,5 +1208,5 @@ jobs:
           gh release create "$tag" stage/*-setup.exe stage/*.msi \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Concat ${VERSION} + xuất chỉ âm thanh (bản ${GITHUB_RUN_NUMBER})" \
-            --notes "Bản gốc Concat ${VERSION} thêm chức năng xuất chỉ âm thanh (MP3 / M4A / WAV) trong bảng Export; MP3 và M4A nặng ngang file gốc."
+            --notes "Bản gốc Concat ${VERSION} thêm chức năng xuất chỉ âm thanh (MP3 / M4A / WAV) trong bảng Export; MP3 và M4A nặng ngang file gốc; hiệu ứng âm thanh chạy đa nhân, xuất nhanh hơn."
 
