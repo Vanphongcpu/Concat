@@ -494,6 +494,22 @@ fn kvazaar_preset(preset: &str) -> &'static str {
         .unwrap_or("medium")
 }
 
+/// NVENC's preset for an x264 one, p1 the quickest and p7 the finest. The
+/// chip's speed is what a plain export waits for, and p4 - what every
+/// export was given - is about half as quick as p1 and p2; `medium`, what
+/// one gets that says nothing, is p4 still.
+fn nvenc_preset(preset: &str) -> &'static str {
+    match preset {
+        "ultrafast" => "p1",
+        "superfast" | "veryfast" => "p2",
+        "faster" | "fast" => "p3",
+        "slow" => "p5",
+        "slower" => "p6",
+        "veryslow" | "placebo" => "p7",
+        _ => "p4",
+    }
+}
+
 /// libvpx's `cpu-used` for an x264 preset, at its `good` deadline: 0 is
 /// its slowest and 5 its fastest there, and x264's medium lands on 3.
 fn vpx_speed(preset: &str) -> u8 {
@@ -1335,21 +1351,21 @@ fn open_video(
         // in VBR - NVENC's CQ, Quick Sync's ICQ and AMF's QP all run on
         // the same 0-51 scale as x264's CRF - and the target in CBR.
         _ if family == Family::Nvenc && cbr => ffmpeg::dict! {
-            "preset" => "p4",
+            "preset" => nvenc_preset(&options.preset),
             "rc" => "cbr",
             "b" => bitrate.as_str(),
             "maxrate" => bitrate.as_str(),
             "bufsize" => bufsize.as_str(),
         },
         _ if family == Family::Nvenc && average => ffmpeg::dict! {
-            "preset" => "p4",
+            "preset" => nvenc_preset(&options.preset),
             "rc" => "vbr",
             "b" => bitrate.as_str(),
             "maxrate" => peak.as_str(),
             "bufsize" => window.as_str(),
         },
         _ if family == Family::Nvenc => ffmpeg::dict! {
-            "preset" => "p4",
+            "preset" => nvenc_preset(&options.preset),
             "rc" => "vbr",
             "cq" => &options.crf.min(51).to_string(),
             // No ceiling but the quality's.
@@ -2792,6 +2808,9 @@ mod tests {
         assert_eq!(svt_preset("medium"), 6);
         assert_eq!(svt_preset("veryfast"), 10);
         assert_eq!(svt_preset("nonsense"), 6);
+        assert_eq!(nvenc_preset("veryfast"), "p2");
+        assert_eq!(nvenc_preset("medium"), "p4");
+        assert_eq!(nvenc_preset("nonsense"), "p4");
         assert_eq!(videotoolbox_quality(16), 80);
         assert_eq!(videotoolbox_quality(18), 76);
         assert_eq!(videotoolbox_quality(26), 61);
@@ -3336,8 +3355,12 @@ mod tests {
         };
         if let Some((mut encoder, path)) = open(true, "ten") {
             if encoder.takes_deep() {
-                encoder.write_frame(&deep_frame(Signal::Sdr)).expect("takes sixteen bits");
-                encoder.write_frame(&Frame::black(64, 64)).expect("widens eight bits");
+                encoder
+                    .write_frame(&deep_frame(Signal::Sdr))
+                    .expect("takes sixteen bits");
+                encoder
+                    .write_frame(&Frame::black(64, 64))
+                    .expect("widens eight bits");
                 assert!(
                     encoder.write_frame(&deep_frame(Signal::Hlg)).is_err(),
                     "an HDR frame is not an SDR file's"
@@ -3347,7 +3370,10 @@ mod tests {
                 let (_, _, _, _, _, format, _) = tags_of(&path);
                 assert_eq!(format, Pixel::YUV420P10LE, "a ten-bit file");
             } else {
-                eprintln!("{} writes HEVC in eight bits here; skipped", encoder.encoder_name());
+                eprintln!(
+                    "{} writes HEVC in eight bits here; skipped",
+                    encoder.encoder_name()
+                );
             }
             let _ = std::fs::remove_file(&path);
         } else {
@@ -3355,8 +3381,12 @@ mod tests {
         }
         let (mut encoder, path) = open(false, "eight").expect("an eight-bit HEVC encoder opens");
         assert!(!encoder.takes_deep());
-        encoder.write_frame(&deep_frame(Signal::Sdr)).expect("narrows sixteen bits");
-        encoder.write_frame(&Frame::black(64, 64)).expect("takes eight bits");
+        encoder
+            .write_frame(&deep_frame(Signal::Sdr))
+            .expect("narrows sixteen bits");
+        encoder
+            .write_frame(&Frame::black(64, 64))
+            .expect("takes eight bits");
         encoder.finish().expect("finishes");
         let _ = std::fs::remove_file(&path);
     }

@@ -32,6 +32,7 @@ pub const MIX_RATE: u32 = 48_000;
 #[cfg(target_os = "android")]
 mod android_aac;
 mod lead;
+mod loudness;
 mod stages;
 
 /// The playback rates the engine supports, as source-seconds per
@@ -709,6 +710,7 @@ impl MixInput {
         clip: &AudioClip,
         heard: Heard,
         index: usize,
+        crowd: usize,
     ) -> Result<(Self, Audio)> {
         let mut specs = stages::split(&clip.filter_chain);
         if let Some(head) = specs.first_mut() {
@@ -733,7 +735,7 @@ impl MixInput {
             self.samples_sent += frame.samples() as i64;
             Ok(Some(frame))
         };
-        let mut staged = stages::Staged::start(&path, source, specs, heard.from)?;
+        let mut staged = stages::Staged::start(&path, source, specs, heard.from, crowd)?;
         // A chain that gives nothing back is a silent clip.
         let mut first = match staged.next()? {
             Some(first) => first,
@@ -1359,7 +1361,7 @@ fn run_mix(
                 clip_samples: (length.max(0.0) * f64::from(MIX_RATE)).round() as i64,
             };
             if threaded && !clip.filter_chain.is_empty() {
-                (mix_input, first) = mix_input.staged(first, clip, heard[index], index)?;
+                (mix_input, first) = mix_input.staged(first, clip, heard[index], index, treated)?;
             }
             let args = format!(
                 "time_base=1/{}:sample_rate={}:sample_fmt={}:channel_layout={}",
@@ -1441,7 +1443,7 @@ fn run_mix(
         mix_input.samples_sent = first.samples() as i64;
         mix_input.clip_samples = ((span + lead).max(0.0) * f64::from(first.rate())).round() as i64;
         if threaded && !clip.filter_chain.is_empty() {
-            (mix_input, first) = mix_input.staged(first, clip, heard[index], index)?;
+            (mix_input, first) = mix_input.staged(first, clip, heard[index], index, treated)?;
             heard[index].lead = 0.0;
         }
         // One sample per time-base tick: the PTS we stamp is a plain

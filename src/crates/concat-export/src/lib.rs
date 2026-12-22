@@ -29,6 +29,9 @@ mod resolve;
 pub mod rgba;
 #[cfg(test)]
 mod speed_curve_tests;
+mod straight;
+#[cfg(test)]
+mod straight_tests;
 #[cfg(test)]
 mod test_doc;
 
@@ -1329,6 +1332,8 @@ pub fn render_on(
         Ok(())
     })();
     spent.note(&mut op);
+    #[cfg(test)]
+    straight::SENT.with(|sent| sent.set(spent.straight));
     match &result {
         Ok(()) => {
             let fps = spent.drawn() as f64 / op.elapsed().as_secs_f64().max(1e-9);
@@ -2140,6 +2145,22 @@ fn render_picture(
         highlight: _,
         backdrops,
     } = build_timeline(request, rate, visible, transitions);
+    let timeline = Arc::new(timeline);
+    // The clips whose frames may go to the encoder undrawn; see `straight`.
+    let plain: std::collections::HashSet<ClipId> = decode_sizes
+        .iter()
+        .filter(|(clip, size)| {
+            **size == (request.width, request.height)
+                && !stills.contains(clip)
+                && !geometry.contains_key(clip)
+                && !shapes.contains_key(clip)
+                && !cutouts.contains_key(clip)
+                && !stabilized.contains_key(clip)
+                && !reveal_maps.contains_key(clip)
+                && chains.get(clip).is_none_or(Vec::is_empty)
+        })
+        .map(|(clip, _)| *clip)
+        .collect();
 
     let mut options = EncodeOptions {
         crf: request.crf,
@@ -2232,7 +2253,23 @@ fn render_picture(
         // times without any seeking - including retimed clips. Each reads on
         // a thread of its own, ahead of the drawing, and is opened a moment
         // before its run begins; see `ahead`.
-        let mut feeds = ahead::Feeds::new(read_lead(rate), spent.decoding.clone()).from(first);
+        let straight = planar
+            .filter(|_| signal == Signal::Sdr && !hdr && !deep_sdr)
+            .filter(|_| !plain.is_empty() && straight::Straight::allowed())
+            .map(|layout| {
+                Arc::new(straight::Straight {
+                    timeline: Arc::clone(&timeline),
+                    rate,
+                    layout,
+                    plain: plain.clone(),
+                    drawn: (treatments.iter().map(|over| (over.start, over.end)))
+                        .chain(transitions.iter().map(|span| (span.start, span.end)))
+                        .collect(),
+                })
+            });
+        let mut feeds = ahead::Feeds::new(read_lead(rate), spent.decoding.clone())
+            .from(first)
+            .straight(straight.clone());
         let paced = |layer: &PlannedLayer| {
             // Aspect-correct: decode at the source's fitted size and let
             // the compositor place it, rather than stretching to the frame
@@ -2285,6 +2322,43 @@ fn render_picture(
             std::collections::VecDeque::new();
         while compositor.compositor().collect().is_some() {}
 
+        // What follows every frame, drawn or not: whether the encoder took
+        // what it was handed, and what the pass has to say.
+        macro_rules! written {
+            ($taken:expr) => {
+                if !$taken {
+                    // The stopped encoder is closed before the file is opened
+                    // again, so the chip has its session back.
+                    let (written, error) = match writer.finish() {
+                        Err(stopped) => stopped,
+                        Ok(_) => unreachable!("an encoder that refused a frame finished"),
+                    };
+                    in_lane(lane, &error)?;
+                    again_in_software(&error, &mut options, written, total_frames)?;
+                    reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
+                    continue 'pass;
+                }
+                if let Some(why) = writer.halt() {
+                    return Err(Halt::Failed(why));
+                }
+            };
+        }
+        macro_rules! counted {
+            ($index:expr) => {
+                spent.frames = $index + 1;
+                spent.picture = begun.elapsed();
+                spent.encoding = writer.encoding();
+                if $index % PROGRESS_FRAMES == 0 {
+                    spent.sought_decoded = sought.stats().decoded;
+                    spent.sought_ways = sought.readers_opened();
+                }
+                if progress_due($index, said.elapsed()) {
+                    reporter.emit($index, total_frames, stage);
+                    said = std::time::Instant::now();
+                }
+            };
+        }
+
         for index in first..end {
             reporter.cancelled()?;
 
@@ -2298,9 +2372,16 @@ fn render_picture(
                 paced,
             )?;
 
+            // The one picture this frame is, where it is one: what lies
+            // beneath is hidden, and a layer read by seeking is not read.
+            let whole = straight.as_ref().and_then(|straight| straight.clip(&plan));
+            let mut undrawn = None;
             let mut layers: Vec<PlannedLayer> = Vec::with_capacity(plan.layers.len());
             for layer in &plan.layers {
                 if !layer.paced {
+                    if whole.is_some() {
+                        continue;
+                    }
                     let (decode_width, decode_height) = decode_sizes
                         .get(&layer.clip)
                         .copied()
@@ -2350,8 +2431,16 @@ fn render_picture(
                 // own, and reads it as the seeking path does: the pool answers
                 // a time past the media's end with its last frame (#790).
                 let waiting = std::time::Instant::now();
-                let mut next = feeds.next(index, layer, paced)?;
+                let read = feeds.next(index, layer, paced)?;
                 spent.footage += waiting.elapsed();
+                let mut next = match read {
+                    Some(ahead::Read::Rgba(frame)) => Some(frame),
+                    Some(ahead::Read::Yuv(picture)) => {
+                        undrawn = Some(picture);
+                        continue;
+                    }
+                    None => None,
+                };
                 if next.is_none() {
                     let (decode_width, decode_height) = decode_sizes
                         .get(&layer.clip)
@@ -2395,6 +2484,36 @@ fn render_picture(
                         stabilized.get(&layer.clip),
                     ));
                 }
+            }
+
+            if let Some(picture) = undrawn {
+                spent.reading += reading.elapsed();
+                let drawing = std::time::Instant::now();
+                let mut device = Device {
+                    compositor: &mut compositor,
+                    offset: effect_offset,
+                    losses: &mut spent.losses,
+                    on_cpu: &mut spent.on_cpu,
+                    delivery,
+                    lent,
+                    total_frames,
+                    planar,
+                };
+                // The frames drawn before it are written before it.
+                let mut ready = Vec::new();
+                while !in_flight.is_empty() {
+                    ready.extend(device.collect(&mut in_flight)?);
+                }
+                ready.push(Drawn::Yuv(picture));
+                spent.drawing += drawing.elapsed();
+                spent.straight += 1;
+                let queueing = std::time::Instant::now();
+                let taken = ready.into_iter().all(|frame| writer.write(frame));
+                spent.waiting += queueing.elapsed();
+                written!(taken);
+                feeds.retire(index, &plan);
+                counted!(index);
+                continue;
             }
 
             let seeking = std::time::Instant::now();
@@ -2472,37 +2591,12 @@ fn render_picture(
             spent.drawing += queueing - drawing;
             let taken = drawn.into_iter().all(|frame| writer.write(frame));
             spent.waiting += queueing.elapsed();
-            if !taken {
-                // The stopped encoder is closed before the file is opened
-                // again, so the chip has its session back.
-                let (written, error) = match writer.finish() {
-                    Err(stopped) => stopped,
-                    Ok(_) => unreachable!("an encoder that refused a frame finished"),
-                };
-                in_lane(lane, &error)?;
-                again_in_software(&error, &mut options, written, total_frames)?;
-                reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
-                continue 'pass;
-            }
-            if let Some(why) = writer.halt() {
-                return Err(Halt::Failed(why));
-            }
+            written!(taken);
 
             // Retire decoders whose run has finished, so a long timeline does
             // not hold a decoder open for every clip it has ever passed.
             feeds.retire(index, &plan);
-            spent.frames = index + 1;
-            spent.picture = begun.elapsed();
-            spent.encoding = writer.encoding();
-            if index % PROGRESS_FRAMES == 0 {
-                spent.sought_decoded = sought.stats().decoded;
-                spent.sought_ways = sought.readers_opened();
-            }
-
-            if progress_due(index, said.elapsed()) {
-                reporter.emit(index, total_frames, stage);
-                said = std::time::Instant::now();
-            }
+            counted!(index);
         }
 
         // The last frames, still on their way back.
@@ -2771,6 +2865,8 @@ struct Spent {
     losses: u32,
     /// The CPU drew the rest after the device was lost; see `recovered`.
     on_cpu: bool,
+    /// Frames that went to the encoder undrawn; see [`straight`].
+    straight: i64,
     /// Frames the CPU drew in a software adapter's place, being faster
     /// at them; see [`cpu_draws_instead`].
     cpu_frames: i64,
@@ -2826,6 +2922,8 @@ impl Spent {
             on_cpu: self.on_cpu,
             encoder: encoder.to_owned(),
             passes: self.passes + 1,
+            first: self.first,
+            decoding: std::mem::take(&mut self.decoding),
             ..Spent::default()
         };
     }
@@ -2869,6 +2967,13 @@ impl Spent {
             op.note(format_args!(
                 "{} of {} frames drawn on the CPU, faster than that adapter",
                 self.cpu_frames,
+                self.drawn()
+            ));
+        }
+        if self.straight > 0 {
+            op.note(format_args!(
+                "{} of {} frames sent to the encoder as they were, with nothing to draw",
+                self.straight,
                 self.drawn()
             ));
         }

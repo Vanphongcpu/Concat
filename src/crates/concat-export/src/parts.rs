@@ -27,10 +27,18 @@ use concat_media::{Encoder, Error};
 
 use crate::{Drawn, Writer};
 
-/// How long a part runs. Long enough that opening an encoder for each
-/// costs nothing that shows; short enough that an export that stops loses
-/// at most this much of its work.
+/// How long a part runs at least. Short enough that an export that stops
+/// loses at most this much of its work.
 const PART_SECONDS: i64 = 30;
+
+/// And at most. A longer export has longer parts: opening NVENC took a
+/// third of a second on a laptop, which every thirty seconds of a plain
+/// file is a twentieth of its export. Two minutes of the cut are some ten
+/// seconds of work to do again.
+const PART_SECONDS_MOST: i64 = 120;
+
+/// The parts a longer export is written in, until they are that long.
+const PARTS_USUAL: f64 = 8.0;
 
 /// Under this, an export is written whole: a failure costs little, and
 /// nothing about its file changes.
@@ -43,7 +51,7 @@ pub struct Resume {
     /// reads. With the same key, size, rate and settings, the parts
     /// already written are the parts this export would write.
     pub key: String,
-    /// Frames a part. None: thirty seconds' worth, and an export under two
+    /// Frames a part. None: thirty seconds' worth or more, and an export under two
     /// minutes written whole.
     pub part_frames: Option<i64>,
     /// For tests: after this many parts are written by this run, the
@@ -63,7 +71,9 @@ pub(crate) fn ranges(total: i64, rate: FrameRate, part_frames: Option<i64>) -> V
             if (total as f64) < fps * WHOLE_UNDER_SECONDS as f64 {
                 return std::iter::once(0..total).collect();
             }
-            ((fps * PART_SECONDS as f64).round() as i64).max(1)
+            let seconds = (total as f64 / fps / PARTS_USUAL)
+                .clamp(PART_SECONDS as f64, PART_SECONDS_MOST as f64);
+            ((fps * seconds).round() as i64).max(1)
         }
     };
     (0..total)

@@ -29,7 +29,9 @@ pub mod samples;
 pub mod svg;
 pub mod treat;
 
-pub use decode::{ColorRange, ColorSignal, DecodeOptions, Decoder, FrameSource, SeekableSource};
+pub use decode::{
+    ColorRange, ColorSignal, DecodeOptions, Decoder, FrameSource, Picture, SeekableSource,
+};
 pub use encode::{EncodeOptions, Encoder, FrameSink, KEEP_CRF, RateMode, VideoCodec, jpeg};
 pub use error::{Error, Result};
 pub use ffi::{init, linked_version};

@@ -36,6 +36,15 @@ encoders, MediaCodec). Which build a binary carries:
 
 FFmpeg source code: https://ffmpeg.org/download.html
 
+`src/crates/concat-media/src/audio/loudness.rs` is a port to Rust of
+FFmpeg n8.1's `libavfilter/af_loudnorm.c` (Copyright (c) 2016 Kyle Swanson)
+and part of `libavfilter/ebur128.c` (Copyright (c) 2011 Jan Kokemüller),
+LGPL-2.1-or-later. The latter is based on libebur128
+(https://github.com/jiixyj/libebur128), under the MIT licence: permission is
+granted, free of charge, to deal in the software without restriction, provided
+its copyright and permission notices are kept; it is provided "as is", without
+warranty of any kind.
+
 ## whisper.cpp
 
 Transcription compiles whisper.cpp (https://github.com/ggml-org/whisper.cpp,

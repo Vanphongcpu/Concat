@@ -306,6 +306,7 @@ impl Spent {
             self.losses += run.losses;
             self.on_cpu |= run.on_cpu;
             self.cpu_frames += run.cpu_frames;
+            self.straight += run.straight;
             self.picture = self.picture.max(run.picture);
             self.reading += run.reading;
             self.footage += run.footage;

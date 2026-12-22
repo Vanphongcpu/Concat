@@ -24,9 +24,12 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use concat_core::frame::Frame;
+use concat_core::frame::Yuv420;
 use concat_core::timeline::ClipId;
-use concat_media::{DecodeOptions, Decoder, FrameSource};
+use concat_media::{DecodeOptions, Decoder, Picture};
 use concat_render::{FramePlan, PlannedLayer};
+
+use crate::straight::Straight;
 
 /// How much decoded picture one feed may hold waiting, in bytes: four
 /// 1080p frames, or one 4K frame - the one being decoded is on top.
@@ -69,9 +72,21 @@ impl Decoding {
     }
 }
 
+/// A frame a run hands over.
+pub(crate) enum Read {
+    /// To be drawn.
+    Rgba(Arc<Frame>),
+    /// The whole of the output frame, in the encoder's own YUV; see
+    /// [`Straight`].
+    Yuv(Yuv420),
+}
+
+/// Which way each frame of a run is handed over, by its place in the run.
+type Way = Box<dyn Fn(i64) -> Option<concat_core::frame::YuvLayout> + Send>;
+
 /// One run of one clip, decoded on its own thread.
 pub(crate) struct Feed {
-    frames: Option<Receiver<Result<Option<Frame>, String>>>,
+    frames: Option<Receiver<Result<Option<Picture>, String>>>,
     thread: Option<JoinHandle<()>>,
     /// The last picture the run handed over, shared rather than copied:
     /// what it goes on showing once its file runs out (#790).
@@ -86,6 +101,7 @@ impl Feed {
         options: DecodeOptions,
         bytes: usize,
         decoding: Decoding,
+        way: Way,
     ) -> Result<Self, String> {
         let depth = (QUEUED_BYTES / bytes.max(1)).clamp(1, QUEUED_MOST);
         let (send, frames) = sync_channel(depth);
@@ -103,10 +119,12 @@ impl Feed {
                 // Until the file runs out, fails, or nobody is reading: a
                 // send to a feed that was dropped fails, and that is the
                 // thread's signal to go.
-                let (mut frames, mut took) = (0, Duration::ZERO);
+                let (mut frames, mut took) = (0_u64, Duration::ZERO);
                 loop {
                     let begun = Instant::now();
-                    let next = decoder.next_frame().map_err(|error| error.to_string());
+                    let next = decoder
+                        .next_picture(way(frames as i64))
+                        .map_err(|error| error.to_string());
                     took += begun.elapsed();
                     let last = !matches!(next, Ok(Some(_)));
                     frames += u64::from(!last);
@@ -135,13 +153,19 @@ impl Feed {
     /// pictures - a phone's sound runs a packet past them, and on the frame
     /// grid the overhangs add up to a frame with no picture of its own -
     /// and a held picture is what the monitor shows there, not a gap
-    /// (#790). `None` only for a run that ran out before its first frame.
-    fn next(&mut self) -> Result<Option<Arc<Frame>>, String> {
+    /// (#790). `None` for a run that ran out before its first frame, or
+    /// whose last went straight to the encoder: the caller reads that one
+    /// from the file again.
+    fn next(&mut self) -> Result<Option<Read>, String> {
         match self.frames.as_ref().map(Receiver::recv) {
-            Some(Ok(Ok(Some(frame)))) => {
+            Some(Ok(Ok(Some(Picture::Rgba(frame))))) => {
                 let frame = Arc::new(frame);
                 self.held = Some(Arc::clone(&frame));
-                Ok(Some(frame))
+                Ok(Some(Read::Rgba(frame)))
+            }
+            Some(Ok(Ok(Some(Picture::Yuv(picture))))) => {
+                self.held = None;
+                Ok(Some(Read::Yuv(picture)))
             }
             Some(Ok(Err(error))) => Err(error),
             // The file has run out, or the thread has gone after its last
@@ -149,7 +173,7 @@ impl Feed {
             // a phone's seat on the chip is free for the next clip.
             Some(Ok(Ok(None)) | Err(_)) | None => {
                 self.stop();
-                Ok(self.held.clone())
+                Ok(self.held.clone().map(Read::Rgba))
             }
         }
     }
@@ -184,6 +208,8 @@ pub(crate) struct Feeds {
     lead: i64,
     /// What every run's decoder did; see [`Decoding`].
     decoding: Decoding,
+    /// The frames that go straight to the encoder, if any may.
+    straight: Option<Arc<Straight>>,
 }
 
 impl Feeds {
@@ -196,7 +222,39 @@ impl Feeds {
             on_looked: HashSet::new(),
             lead: lead.max(0),
             decoding,
+            straight: None,
         }
+    }
+
+    /// The same, handing over as the encoder takes them the frames
+    /// `straight` says are whole.
+    pub(crate) fn straight(mut self, straight: Option<Arc<Straight>>) -> Self {
+        self.straight = straight;
+        self
+    }
+
+    /// Opens a run of `layer` that begins at output frame `at`.
+    fn feed(
+        &self,
+        at: i64,
+        layer: &PlannedLayer,
+        open: &impl Fn(&PlannedLayer) -> (DecodeOptions, usize),
+    ) -> Result<Feed, String> {
+        let (options, bytes) = open(layer);
+        let (straight, clip) = (self.straight.clone(), layer.clip);
+        let way: Way = Box::new(move |nth| {
+            straight
+                .as_ref()
+                .filter(|straight| straight.takes(clip, at + nth))
+                .map(|straight| straight.layout)
+        });
+        Feed::open(
+            layer.media.clone(),
+            options,
+            bytes,
+            self.decoding.clone(),
+            way,
+        )
     }
 
     /// The same, for a pass whose first frame is `first`: an export taken
@@ -241,8 +299,7 @@ impl Feeds {
         layer: &PlannedLayer,
         open: &impl Fn(&PlannedLayer) -> (DecodeOptions, usize),
     ) -> Result<(), String> {
-        let (options, bytes) = open(layer);
-        let feed = Feed::open(layer.media.clone(), options, bytes, self.decoding.clone())?;
+        let feed = self.feed(at, layer, open)?;
         self.runs
             .entry(layer.clip)
             .or_default()
@@ -257,15 +314,14 @@ impl Feeds {
         index: i64,
         layer: &PlannedLayer,
         open: impl Fn(&PlannedLayer) -> (DecodeOptions, usize),
-    ) -> Result<Option<Arc<Frame>>, String> {
+    ) -> Result<Option<Read>, String> {
         let ready = self
             .runs
             .get(&layer.clip)
             .and_then(VecDeque::front)
             .is_some_and(|(begins, _)| *begins <= index);
         if !ready {
-            let (options, bytes) = open(layer);
-            let feed = Feed::open(layer.media.clone(), options, bytes, self.decoding.clone())?;
+            let feed = self.feed(index, layer, &open)?;
             self.runs
                 .entry(layer.clip)
                 .or_default()

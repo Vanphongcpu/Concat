@@ -26,7 +26,7 @@
 
 use std::path::{Path, PathBuf};
 
-use concat_core::frame::{Frame, Signal};
+use concat_core::frame::{Chroma, Frame, Signal, Yuv420, YuvLayout};
 use concat_core::time::{FrameRate, Rational};
 use ffmpeg_the_third as ffmpeg;
 use ffmpeg_the_third::codec::decoder;
@@ -48,6 +48,15 @@ fn device_threads(options: &DecodeOptions) -> u16 {
         0 => hardware::DEVICE_FRAME_THREADS,
         asked => asked.min(hardware::DEVICE_FRAME_THREADS),
     }
+}
+
+/// A decoded picture, as [`Decoder::next_picture`] hands it over.
+#[derive(Clone, Debug)]
+pub enum Picture {
+    /// RGBA, as every [`FrameSource`] gives it.
+    Rgba(Frame),
+    /// An encoder's own YUV, never having been RGB.
+    Yuv(Yuv420),
 }
 
 /// How [`Decoder::open_codec`] opens the codec.
@@ -555,12 +564,25 @@ fn deep_output(options: &DecodeOptions, color: Option<&ColorSignal>) -> Option<S
 /// resolution (cheaper than filtering the source size, and parameters mean
 /// the same thing at every export size); then the guard scale that pins the
 /// frame size the caller was promised; then RGBA.
+#[cfg(test)]
 fn video_filter(
     rotation: i64,
     options: &DecodeOptions,
     width: u32,
     height: u32,
     color: Option<&ColorSignal>,
+) -> String {
+    video_filter_to(rotation, options, width, height, color, None)
+}
+
+/// [`video_filter`] ending in an encoder's YUV where `yuv` names one.
+fn video_filter_to(
+    rotation: i64,
+    options: &DecodeOptions,
+    width: u32,
+    height: u32,
+    color: Option<&ColorSignal>,
+    yuv: Option<YuvLayout>,
 ) -> String {
     let mut parts: Vec<String> = Vec::new();
     if let Some(turn) = ffi::rotation_filters(rotation) {
@@ -586,6 +608,22 @@ fn video_filter(
         }
         _ => String::new(),
     };
+    if let Some(layout) = yuv {
+        // The same reading of the source, written in BT.709 as the
+        // compositor writes it: nothing is resampled where nothing differs.
+        parts.push(format!(
+            "scale={width}:{height}:flags=bilinear{convert}:out_color_matrix=bt709:out_range={}",
+            if layout.full_range { "pc" } else { "tv" }
+        ));
+        parts.push(
+            match layout.chroma {
+                Chroma::Nv12 => "format=nv12",
+                Chroma::I420 => "format=yuv420p",
+            }
+            .to_owned(),
+        );
+        return parts.join(",");
+    }
     parts.push(format!("scale={width}:{height}:flags=bilinear{convert}"));
     if let Some(chain) = &options.filter_chain {
         parts.push(chain.clone());
@@ -662,6 +700,9 @@ pub struct Decoder {
     /// Built on the first frame, once its format and size are known;
     /// rebuilt if a later frame differs.
     graph: Option<(Pixel, u32, u32, filter::Graph)>,
+    /// The same for the pictures handed over as an encoder's YUV; see
+    /// [`Decoder::next_picture`].
+    yuv_graph: Option<((Pixel, u32, u32, YuvLayout), filter::Graph)>,
     /// Frames before this instant are decoded and discarded - the exact
     /// half of a seek, after the container landed on a keyframe.
     discard_before: Option<Rational>,
@@ -915,6 +956,7 @@ impl Decoder {
             width,
             height,
             graph: None,
+            yuv_graph: None,
             discard_before: None,
             discard_through: None,
             landing: None,
@@ -1415,6 +1457,76 @@ impl Decoder {
         }
     }
 
+    /// The decoded picture as `yuv` asks for it, or RGBA: where it asks for
+    /// nothing, and where this source is not one that keeps its colour on
+    /// the way (see [`Decoder::keeps_yuv`]).
+    fn picture(&mut self, source: &Video, yuv: Option<YuvLayout>) -> Result<Picture> {
+        match yuv {
+            Some(layout) if self.keeps_yuv(source.format()) => {
+                self.convert_yuv(source, layout).map(Picture::Yuv)
+            }
+            _ => self.convert(source).map(Picture::Rgba),
+        }
+    }
+
+    /// Whether a picture in `format` can go to an encoder without having
+    /// been handed over as RGB: eight-bit 4:2:0 with nothing to see through
+    /// it, no filter that wants RGB, and an even size. In BT.709 already,
+    /// what is left between the two is a range and a chroma layout; a
+    /// BT.601 one, or one that does not say - which swscale reads as
+    /// BT.601 - is converted by the same swscale, to the same picture.
+    fn keeps_yuv(&self, format: Pixel) -> bool {
+        matches!(format, Pixel::YUV420P | Pixel::YUVJ420P | Pixel::NV12)
+            && matches!(
+                self.color.matrix,
+                ffmpeg::color::Space::BT709
+                    | ffmpeg::color::Space::Unspecified
+                    | ffmpeg::color::Space::BT470BG
+                    | ffmpeg::color::Space::SMPTE170M
+            )
+            && !self.color.is_wide()
+            && self.options.filter_chain.is_none()
+            && self.options.pre_chain.is_none()
+            && self.width.is_multiple_of(2)
+            && self.height.is_multiple_of(2)
+    }
+
+    /// Runs one decoded picture through a graph that ends in the encoder's
+    /// YUV and copies its planes out, packed.
+    fn convert_yuv(&mut self, source: &Video, layout: YuvLayout) -> Result<Yuv420> {
+        let key = (source.format(), source.width(), source.height(), layout);
+        if self
+            .yuv_graph
+            .as_ref()
+            .is_none_or(|(built, _)| *built != key)
+        {
+            let graph = self.build_graph_to(key.0, key.1, key.2, Some(layout))?;
+            self.yuv_graph = Some((key, graph));
+        }
+        let (_, graph) = self.yuv_graph.as_mut().expect("just built");
+        let filtered = through(graph, source, &self.path)?;
+        let (width, height) = (filtered.width() as usize, filtered.height() as usize);
+        let mut data = Vec::with_capacity(Yuv420::byte_len(filtered.width(), filtered.height()));
+        let mut plane = |index: usize, row: usize, rows: usize| {
+            let (stride, from) = (filtered.stride(index), filtered.data(index));
+            for y in 0..rows {
+                data.extend_from_slice(&from[y * stride..y * stride + row]);
+            }
+        };
+        plane(0, width, height);
+        match layout.chroma {
+            Chroma::Nv12 => plane(1, width, height / 2),
+            Chroma::I420 => {
+                plane(1, width / 2, height / 2);
+                plane(2, width / 2, height / 2);
+            }
+        }
+        Yuv420::new(filtered.width(), filtered.height(), layout, data).ok_or_else(|| Error::Probe {
+            path: self.path.clone(),
+            detail: "the filtergraph produced a frame of the wrong size".to_owned(),
+        })
+    }
+
     /// Runs one decoded picture through the graph and copies the RGBA out.
     fn convert(&mut self, source: &Video) -> Result<Frame> {
         let key = (source.format(), source.width(), source.height());
@@ -1428,21 +1540,7 @@ impl Decoder {
         }
         let (.., graph) = self.graph.as_mut().expect("just built");
 
-        {
-            let mut context = graph.get("in").expect("the graph has an input");
-            context
-                .source()
-                .add(source)
-                .map_err(|error| ffi::fail("filter", &self.path, error))?;
-        }
-        let mut filtered = Video::empty();
-        {
-            let mut context = graph.get("out").expect("the graph has an output");
-            context
-                .sink()
-                .frame(&mut filtered)
-                .map_err(|error| ffi::fail("filter output", &self.path, error))?;
-        }
+        let filtered = through(graph, source, &self.path)?;
 
         // The sink's picture is RGBA already - sixteen bits a channel for a
         // deep frame - and only its row padding differs from the packed
@@ -1468,6 +1566,17 @@ impl Decoder {
     }
 
     fn build_graph(&self, format: Pixel, width: u32, height: u32) -> Result<filter::Graph> {
+        self.build_graph_to(format, width, height, None)
+    }
+
+    /// The graph for pictures of this shape, ending in RGBA, or in `yuv`.
+    fn build_graph_to(
+        &self,
+        format: Pixel,
+        width: u32,
+        height: u32,
+        yuv: Option<YuvLayout>,
+    ) -> Result<filter::Graph> {
         ffi::begin();
         let mut graph = filter::Graph::new();
         let args = format!(
@@ -1494,12 +1603,13 @@ impl Decoder {
                 "",
             )
             .map_err(|error| ffi::fail_said("buffer sink", &self.path, error))?;
-        let spec = video_filter(
+        let spec = video_filter_to(
             self.rotation,
             &self.options,
             self.width,
             self.height,
             Some(&self.color),
+            yuv,
         );
         graph
             .output("in", 0)
@@ -1513,14 +1623,14 @@ impl Decoder {
     }
 
     /// Without pacing: every source frame, in order.
-    fn next_unpaced(&mut self) -> Result<Option<Frame>> {
+    fn next_unpaced(&mut self, yuv: Option<YuvLayout>) -> Result<Option<Picture>> {
         let Some(source) = self.next_source()? else {
             if self.options.looping
                 && let Some(last) = self.current.as_ref()
             {
                 self.position = last.pts;
                 let frame = share(&last.frame);
-                return Ok(Some(self.convert(&frame)?));
+                return Ok(Some(self.picture(&frame, yuv)?));
             }
             return Ok(None);
         };
@@ -1530,16 +1640,16 @@ impl Decoder {
         // reference and keeps the original, as the paced path does.
         let frame = if self.options.looping {
             let reference = share(&source.frame);
-            self.convert(&reference)?
+            self.picture(&reference, yuv)?
         } else {
-            self.convert(&source.frame)?
+            self.picture(&source.frame, yuv)?
         };
         self.current = Some(source);
         Ok(Some(frame))
     }
 
     /// With pacing: the source frame on screen at the next output instant.
-    fn next_paced(&mut self, rate: FrameRate) -> Result<Option<Frame>> {
+    fn next_paced(&mut self, rate: FrameRate, yuv: Option<YuvLayout>) -> Result<Option<Picture>> {
         let target = self.origin + rate.frame_duration() * Rational::from_int(self.tick as i64);
 
         // Advance until `pending` is the first frame after the target, so
@@ -1599,7 +1709,7 @@ impl Decoder {
         self.position = Some(target);
         self.tick += 1;
         let frame = share(&current.frame);
-        Ok(Some(self.convert(&frame)?))
+        Ok(Some(self.picture(&frame, yuv)?))
     }
 }
 
@@ -1607,6 +1717,29 @@ impl Decoder {
     /// What the stream says its colour is; see [`ColorSignal`].
     pub fn color(&self) -> ColorSignal {
         self.color
+    }
+
+    /// The next frame, as [`FrameSource::next_frame`] gives it, but in an
+    /// encoder's own YUV where `yuv` asks for that and the source can be
+    /// handed over so without its colour passing through RGB: footage an
+    /// export draws nothing over. RGBA wherever it cannot; the caller takes
+    /// either.
+    pub fn next_picture(&mut self, yuv: Option<YuvLayout>) -> Result<Option<Picture>> {
+        if self
+            .options
+            .max_frames
+            .is_some_and(|limit| self.produced >= limit)
+        {
+            return Ok(None);
+        }
+        let picture = match self.options.frame_rate {
+            Some(rate) => self.next_paced(rate, yuv)?,
+            None => self.next_unpaced(yuv)?,
+        };
+        if picture.is_some() {
+            self.produced += 1;
+        }
+        Ok(picture)
     }
 }
 
@@ -1624,21 +1757,10 @@ impl FrameSource for Decoder {
     }
 
     fn next_frame(&mut self) -> Result<Option<Frame>> {
-        if self
-            .options
-            .max_frames
-            .is_some_and(|limit| self.produced >= limit)
-        {
-            return Ok(None);
-        }
-        let frame = match self.options.frame_rate {
-            Some(rate) => self.next_paced(rate)?,
-            None => self.next_unpaced()?,
-        };
-        if frame.is_some() {
-            self.produced += 1;
-        }
-        Ok(frame)
+        Ok(self.next_picture(None)?.map(|picture| match picture {
+            Picture::Rgba(frame) => frame,
+            Picture::Yuv(_) => unreachable!("YUV is given only where it is asked for"),
+        }))
     }
 }
 
@@ -1685,6 +1807,24 @@ fn first_picture_within(path: &Path, name: &'static str, wait: std::time::Durati
             hardware::mediacodec_answered(name, works);
         });
     tried.is_ok() && answered.recv_timeout(wait).unwrap_or(false)
+}
+
+/// `source` through `graph`, whose ends are `in` and `out`.
+fn through(graph: &mut filter::Graph, source: &Video, path: &Path) -> Result<Video> {
+    graph
+        .get("in")
+        .expect("the graph has an input")
+        .source()
+        .add(source)
+        .map_err(|error| ffi::fail("filter", path, error))?;
+    let mut filtered = Video::empty();
+    graph
+        .get("out")
+        .expect("the graph has an output")
+        .sink()
+        .frame(&mut filtered)
+        .map_err(|error| ffi::fail("filter output", path, error))?;
+    Ok(filtered)
 }
 
 /// A second reference to `frame`'s picture: the same buffers, counted,
