@@ -146,3 +146,51 @@ fn the_parts_of_another_edit_are_not_taken_up() {
         "then every frame of the clip once"
     );
 }
+
+/// The picture drawn in two runs side by side is the picture drawn in one:
+/// every frame once and in order, across the seam between them, and the
+/// progress goes one way to the whole.
+#[test]
+fn a_picture_drawn_in_two_runs_is_the_one_drawn_in_one() {
+    let scratch = Scratch::new("side-by-side");
+    let (_studio, request, output) = counted(&scratch, "Lanes");
+
+    let mut whole = request.clone();
+    whole.resume = None;
+    whole.output = output
+        .with_file_name("whole.mp4")
+        .to_string_lossy()
+        .into_owned();
+    export::run(&whole, &AtomicBool::new(false), |_| {}).expect("exports whole");
+
+    let mut laned = in_parts(&request, None);
+    laned
+        .resume
+        .as_mut()
+        .expect("the host says what the edit is")
+        .side_by_side = true;
+    let mut told = Vec::new();
+    export::run(&laned, &AtomicBool::new(false), |progress| {
+        if progress.stage == "rendering" {
+            told.push(progress.frame);
+        }
+    })
+    .expect("exports side by side");
+    assert!(told.is_sorted(), "{told:?}");
+
+    let (one, two) = (
+        Exported::read("whole", Path::new(&whole.output), (30, 1)),
+        Exported::read("side by side", &output, (30, 1)),
+    );
+    assert_eq!(numbers(&two), numbers(&one));
+
+    // Cancel stops both, and leaves nothing behind.
+    let cancelled = export::run(&laned, &AtomicBool::new(true), |_| {});
+    assert!(matches!(cancelled, Err(Halt::Cancelled)), "{cancelled:?}");
+    let left: Vec<_> = std::fs::read_dir(output.parent().expect("a folder"))
+        .expect("lists")
+        .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into_owned()))
+        .filter(|name| name.starts_with('.'))
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}

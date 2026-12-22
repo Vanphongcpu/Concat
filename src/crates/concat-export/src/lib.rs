@@ -23,6 +23,7 @@
 mod ahead;
 pub mod chains;
 pub mod flatten;
+mod lanes;
 pub mod parts;
 mod resolve;
 pub mod rgba;
@@ -1230,6 +1231,7 @@ pub fn render_on(
             env!("CARGO_PKG_VERSION"),
         ),
         stop_after: resume.stop_after,
+        side_by_side: resume.side_by_side,
     });
     let mixed = directory.join(format!(".{stem}.concat-audio.{sound_container}"));
     let muxed = directory.join(format!(".{stem}.concat-muxed.{container}"));
@@ -1274,7 +1276,7 @@ pub fn render_on(
                     })
             });
             op.step("render");
-            let picture = render_picture(
+            let picture = lanes::render(
                 request,
                 compositor,
                 rate,
@@ -2081,24 +2083,22 @@ fn drawn_on<T>(
 /// Composites every frame of the timeline into a soundless video file.
 fn render_picture(
     request: &ExportRequest,
-    compositor: Option<WgpuCompositor>,
+    compositor: WgpuCompositor,
+    lent: bool,
     rate: FrameRate,
     total_frames: i64,
     visible: &[&ExportClip],
     transitions: Vec<TransitionSpan>,
     destination: &Path,
     plan: Option<&parts::Plan>,
+    lane: Option<&parts::Lane>,
     reporter: &mut Reporter<'_>,
     spent: &mut Spent,
 ) -> Result<(), Halt> {
     let effect_offset = quantise(request.effect_time_offset, rate);
-    // Whether the window lent its device: a death under the export is then
+    // `lent`: whether the window lent its device: a death under the export is then
     // answered on that device again before anything else (see `recovered`).
-    let lent = compositor.is_some();
-    let gpu = match compositor {
-        Some(lent) => lent,
-        None => best_compositor()?,
-    };
+    let gpu = compositor;
     // Which chip and API the file is drawn on: the first thing a report of
     // an export gone wrong needs to say, and until now could not (#202).
     let adapter = gpu.adapter_info();
@@ -2203,12 +2203,13 @@ fn render_picture(
             total_frames,
             rate,
             plan,
+            lane,
             &format!("{options:?} hdr {hdr} {signal:?}"),
             parts::warm_up(rate, !cutouts.is_empty()),
             open,
         )
         .map_err(|error| failed_encoding(&error, &options))?;
-        let first = writer.first();
+        let (first, end) = (writer.first(), writer.end());
         spent.first = first;
         if writer.taken_up() {
             reporter.emit(first, total_frames, stage);
@@ -2284,7 +2285,7 @@ fn render_picture(
             std::collections::VecDeque::new();
         while compositor.compositor().collect().is_some() {}
 
-        for index in first..total_frames {
+        for index in first..end {
             reporter.cancelled()?;
 
             let reading = std::time::Instant::now();
@@ -2292,7 +2293,7 @@ fn render_picture(
             let plan = plan_frame(&timeline, time);
             feeds.look_ahead(
                 index,
-                total_frames,
+                end,
                 |ahead| plan_frame(&timeline, rate.time_of_frame(ahead)),
                 paced,
             )?;
@@ -2478,6 +2479,7 @@ fn render_picture(
                     Err(stopped) => stopped,
                     Ok(_) => unreachable!("an encoder that refused a frame finished"),
                 };
+                in_lane(lane, &error)?;
                 again_in_software(&error, &mut options, written, total_frames)?;
                 reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
                 continue 'pass;
@@ -2524,6 +2526,7 @@ fn render_picture(
                 Err(stopped) => stopped,
                 Ok(_) => unreachable!("an encoder that refused a frame finished"),
             };
+            in_lane(lane, &error)?;
             again_in_software(&error, &mut options, written, total_frames)?;
             reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
             continue 'pass;
@@ -2541,6 +2544,7 @@ fn render_picture(
                 return Ok(());
             }
             Err((written, error)) => {
+                in_lane(lane, &error)?;
                 again_in_software(&error, &mut options, written, total_frames)?;
                 reporter.emit(0, total_frames, RENDERING_IN_SOFTWARE);
             }
@@ -2796,6 +2800,10 @@ struct Spent {
     waiting: std::time::Duration,
     /// What the footage's decoders did, on their own threads.
     decoding: ahead::Decoding,
+    /// How many runs of the picture were drawn side by side, where more
+    /// than one: the times above are then the runs' summed, but for
+    /// `picture`, which is the longest's.
+    lanes: usize,
 }
 
 impl Spent {
@@ -2837,6 +2845,12 @@ impl Spent {
         ));
         if !self.encoder.is_empty() {
             op.note(format_args!("encoded with {}", self.encoder));
+        }
+        if self.lanes > 1 {
+            op.note(format_args!(
+                "{} runs of the picture side by side, their times summed",
+                self.lanes
+            ));
         }
         if self.passes > 1 {
             op.note("started again on the software encoder");
@@ -2936,6 +2950,15 @@ fn again_in_software(
     );
     options.software_only = true;
     Ok(())
+}
+
+/// A lane does not begin again on another encoder, whose parts would not
+/// join the other lanes': it fails, and the export is drawn in one run.
+fn in_lane(lane: Option<&parts::Lane>, error: &concat_media::Error) -> Result<(), String> {
+    match lane {
+        Some(lane) => Err(format!("run {} of the picture: {error}", lane.number + 1)),
+        None => Ok(()),
+    }
 }
 
 /// What an export says when its encoder failed with `error`: the reason,

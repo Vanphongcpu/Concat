@@ -1335,21 +1335,21 @@ fn open_video(
         // in VBR - NVENC's CQ, Quick Sync's ICQ and AMF's QP all run on
         // the same 0-51 scale as x264's CRF - and the target in CBR.
         _ if family == Family::Nvenc && cbr => ffmpeg::dict! {
-            "preset" => "p5",
+            "preset" => "p4",
             "rc" => "cbr",
             "b" => bitrate.as_str(),
             "maxrate" => bitrate.as_str(),
             "bufsize" => bufsize.as_str(),
         },
         _ if family == Family::Nvenc && average => ffmpeg::dict! {
-            "preset" => "p5",
+            "preset" => "p4",
             "rc" => "vbr",
             "b" => bitrate.as_str(),
             "maxrate" => peak.as_str(),
             "bufsize" => window.as_str(),
         },
         _ if family == Family::Nvenc => ffmpeg::dict! {
-            "preset" => "p5",
+            "preset" => "p4",
             "rc" => "vbr",
             "cq" => &options.crf.min(51).to_string(),
             // No ceiling but the quality's.

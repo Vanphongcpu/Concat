@@ -49,6 +49,9 @@ pub struct Resume {
     /// For tests: after this many parts are written by this run, the
     /// export stops as a crash would, its parts left where they are.
     pub stop_after: Option<usize>,
+    /// For tests: the picture is drawn in two runs side by side whatever
+    /// the machine is.
+    pub side_by_side: bool,
 }
 
 /// The ranges of frames an export of `total` frames is written in.
@@ -109,16 +112,68 @@ pub(crate) struct Plan {
     /// may change (see `again_in_software`); [`Split::start`] adds them.
     pub(crate) identity: String,
     pub(crate) stop_after: Option<usize>,
+    pub(crate) side_by_side: bool,
 }
 
 /// The manifest's file in a parts folder.
 const MANIFEST: &str = "manifest";
 
+/// One of the runs of parts an export is written in side by side, each by a
+/// writer of its own (see `lanes` in the crate's root). It keeps a manifest
+/// of its own, since its parts are finished out of the whole's order, and
+/// leaves the joining to whoever started it.
+#[derive(Clone, Debug)]
+pub(crate) struct Lane {
+    /// Which it is, from nought.
+    pub(crate) number: usize,
+    /// The parts of the plan it writes.
+    pub(crate) parts: Range<usize>,
+}
+
+impl Lane {
+    fn manifest(&self) -> String {
+        format!("{MANIFEST}-lane-{}", self.number)
+    }
+}
+
+impl Plan {
+    /// Makes the folder ready for lanes: a manifest of the whole's is
+    /// removed, whose parts the lanes are about to write over.
+    pub(crate) fn ready_for_lanes(&self) -> std::io::Result<()> {
+        std::fs::create_dir_all(&self.folder)?;
+        match std::fs::remove_file(self.folder.join(MANIFEST)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    /// Joins every part into `destination`.
+    pub(crate) fn join(&self, destination: &Path, rate: FrameRate) -> Result<(), Error> {
+        let parts: Vec<concat_media::join::Part> = self
+            .ranges
+            .iter()
+            .enumerate()
+            .map(|(index, range)| concat_media::join::Part {
+                path: self.folder.join(part_name(index, self.container)),
+                start: rate.time_of_frame(range.start),
+            })
+            .collect();
+        concat_media::join::join_video(&parts, destination)
+    }
+}
+
 /// The parts a folder says are finished for `fingerprint`, in order from
 /// the first: only an unbroken run counts, since parts are written in
-/// order and one after a gap was not written by this export.
-fn finished(folder: &Path, container: &str, fingerprint: &str, count: usize) -> usize {
-    let Ok(text) = std::fs::read_to_string(folder.join(MANIFEST)) else {
+/// order and one after a gap was not written by this export. `parts` are
+/// those `manifest` is about, which counts them from nought.
+fn finished(
+    folder: &Path,
+    manifest: &str,
+    container: &str,
+    fingerprint: &str,
+    parts: Range<usize>,
+) -> usize {
+    let Ok(text) = std::fs::read_to_string(folder.join(manifest)) else {
         return 0;
     };
     let mut lines = text.lines();
@@ -130,9 +185,9 @@ fn finished(folder: &Path, container: &str, fingerprint: &str, count: usize) -> 
         let Ok(index) = line.trim().parse::<usize>() else {
             break;
         };
-        let present = std::fs::metadata(folder.join(part_name(index, container)))
+        let present = std::fs::metadata(folder.join(part_name(parts.start + index, container)))
             .is_ok_and(|meta| meta.is_file() && meta.len() > 0);
-        if index != done || !present || index >= count {
+        if index != done || !present || index >= parts.len() {
             break;
         }
         done += 1;
@@ -146,14 +201,14 @@ fn part_name(index: usize, container: &str) -> String {
 
 /// Writes the manifest for the first `done` parts, replacing the old one
 /// in one rename, so a crash leaves the old manifest or the new one.
-fn record(folder: &Path, fingerprint: &str, done: usize) -> std::io::Result<()> {
+fn record(folder: &Path, manifest: &str, fingerprint: &str, done: usize) -> std::io::Result<()> {
     let mut text = format!("concat-parts 1\n{fingerprint}\n");
     for index in 0..done {
         text.push_str(&format!("{index}\n"));
     }
-    let scratch = folder.join(format!("{MANIFEST}.new"));
+    let scratch = folder.join(format!("{manifest}.new"));
     std::fs::write(&scratch, text)?;
-    std::fs::rename(scratch, folder.join(MANIFEST))
+    std::fs::rename(scratch, folder.join(manifest))
 }
 
 /// Opens an encoder writing to the path given.
@@ -169,6 +224,10 @@ pub(crate) struct Split {
     /// The parts folder, its manifest's fingerprint and the parts in it
     /// that are finished; None when written whole.
     folder: Option<(PathBuf, String)>,
+    /// The manifest's name there, and whether this writes one run of the
+    /// parts among others, which somebody else joins.
+    manifest: String,
+    laned: bool,
     done: usize,
     /// Where the joined file goes, when written in parts.
     destination: PathBuf,
@@ -204,6 +263,7 @@ impl Split {
         total: i64,
         rate: FrameRate,
         plan: Option<&Plan>,
+        lane: Option<&Lane>,
         settings: &str,
         warm: i64,
         open: Open,
@@ -211,6 +271,8 @@ impl Split {
         let mut split = Split {
             files: Vec::new(),
             folder: None,
+            manifest: lane.map_or_else(|| MANIFEST.to_owned(), Lane::manifest),
+            laned: lane.is_some(),
             done: 0,
             destination: destination.to_path_buf(),
             rate,
@@ -228,14 +290,16 @@ impl Split {
         match plan.filter(|plan| plan.ranges.len() > 1) {
             None => split.files = vec![(destination.to_path_buf(), 0..total)],
             Some(plan) => {
-                let fingerprint = digest(&format!("{}\n{settings}", plan.identity));
+                let which = lane.map_or(0..plan.ranges.len(), |lane| lane.parts.clone());
+                let fingerprint = digest(&format!("{}\n{settings}\n{which:?}", plan.identity));
                 let done = finished(
                     &plan.folder,
+                    &split.manifest,
                     plan.container,
                     &fingerprint,
-                    plan.ranges.len(),
+                    which.clone(),
                 );
-                if done == 0 {
+                if done == 0 && lane.is_none() {
                     // Not this export's, or nothing of it kept: started
                     // afresh, so an old export's parts are not left behind.
                     let _ = std::fs::remove_dir_all(&plan.folder);
@@ -244,20 +308,18 @@ impl Split {
                         path: plan.folder.clone(),
                         detail: error.to_string(),
                     })?;
-                } else {
+                } else if done > 0 {
                     log::info!(
                         "export: taking up where it stopped: {done} of {} parts are written",
-                        plan.ranges.len()
+                        which.len()
                     );
                 }
-                split.files = plan
-                    .ranges
-                    .iter()
-                    .enumerate()
-                    .map(|(index, range)| {
+                split.files = which
+                    .clone()
+                    .map(|index| {
                         (
                             plan.folder.join(part_name(index, plan.container)),
-                            range.clone(),
+                            plan.ranges[index].clone(),
                         )
                     })
                     .collect();
@@ -266,14 +328,14 @@ impl Split {
                 split.stop_after = plan.stop_after;
                 if let Some((_, range)) = split.files.get(done) {
                     split.keep_from = range.start;
-                    split.next = if done == 0 {
+                    split.next = if range.start == 0 {
                         0
                     } else {
                         (range.start - warm).max(0)
                     };
                 } else {
-                    split.keep_from = total;
-                    split.next = total;
+                    split.keep_from = split.end();
+                    split.next = split.end();
                 }
             }
         }
@@ -286,6 +348,11 @@ impl Split {
     /// The first frame the pass draws.
     pub(crate) fn first(&self) -> i64 {
         self.next
+    }
+
+    /// The frame after the last it writes.
+    pub(crate) fn end(&self) -> i64 {
+        self.files.last().map_or(0, |(_, range)| range.end)
     }
 
     /// Whether the pass picks up part way, after parts already written.
@@ -357,7 +424,7 @@ impl Split {
             if let Some((folder, fingerprint)) = &self.folder {
                 self.done = part + 1;
                 self.written_now += 1;
-                if let Err(error) = record(folder, fingerprint, self.done) {
+                if let Err(error) = record(folder, &self.manifest, fingerprint, self.done) {
                     log::warn!("export: could not note part {part} as written: {error}");
                 }
             }
@@ -382,7 +449,7 @@ impl Split {
         if let Some((_, writer)) = self.current.take() {
             self.busy += writer.finish()?;
         }
-        if self.folder.is_none() {
+        if self.folder.is_none() || self.laned {
             return Ok(self.busy);
         }
         let parts: Vec<concat_media::join::Part> = self
@@ -454,11 +521,15 @@ mod tests {
         for index in [0, 1, 3] {
             std::fs::write(folder.join(part_name(index, "mp4")), b"x").expect("a part");
         }
-        record(&folder, "this", 4).expect("a manifest");
+        record(&folder, MANIFEST, "this", 4).expect("a manifest");
         // Part 2 is missing: parts 0 and 1 are done, 3 is not counted.
-        assert_eq!(finished(&folder, "mp4", "this", 5), 2);
+        assert_eq!(finished(&folder, MANIFEST, "mp4", "this", 0..5), 2);
+        // A lane's manifest counts from its own first part.
+        record(&folder, "lane", "this", 1).expect("a manifest");
+        assert_eq!(finished(&folder, "lane", "mp4", "this", 3..5), 1);
+        assert_eq!(finished(&folder, "lane", "mp4", "this", 4..5), 0);
         // Another export's manifest counts for nothing.
-        assert_eq!(finished(&folder, "mp4", "that", 5), 0);
+        assert_eq!(finished(&folder, MANIFEST, "mp4", "that", 0..5), 0);
         let _ = std::fs::remove_dir_all(&folder);
     }
 
