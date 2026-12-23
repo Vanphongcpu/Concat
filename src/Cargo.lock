@@ -1301,6 +1301,7 @@ dependencies = [
  "concat-vision",
  "concat-worker",
  "cpal",
+ "flate2",
  "libc",
  "log",
  "memmap2",

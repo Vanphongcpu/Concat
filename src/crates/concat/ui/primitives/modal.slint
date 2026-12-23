@@ -4,6 +4,7 @@
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
+import { Focus } from "../util.slint";
 import { Tip } from "tooltip.slint";
 import { Select } from "select.slint";
 
@@ -891,6 +892,11 @@ export component Field inherits Rectangle {
     in property <int> max-length;
 
     callback edited(text: string);
+    /// What was typed is handed over once, by `committed`, when Enter is
+    /// pressed or the field is left; `value` is shown again after, so words
+    /// the caller could not use are not left standing.
+    in property <bool> commits;
+    callback committed(text: string);
 
     // A layout owns its children's size on both axes: it reads min, preferred
     // and max, and a bare `height` is none of those. Without a max the row
@@ -970,6 +976,20 @@ export component Field inherits Rectangle {
             single-line: true;
             selection-background-color: Theme.accent;
             selection-foreground-color: Theme.on-accent;
+
+            accepted => {
+                if (root.commits) {
+                    Focus.release();
+                }
+            }
+            changed has-focus => {
+                if (root.commits && !self.has-focus) {
+                    if (root.draft != root.value) {
+                        root.committed(root.draft);
+                    }
+                    root.seed();
+                }
+            }
 
             cursor-position-changed(caret) => {
                 if caret.x + self.scroll < 0px {

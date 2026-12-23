@@ -17,6 +17,7 @@
 pub mod account;
 pub mod captions;
 pub mod export;
+pub mod footage;
 pub mod media_bin;
 pub mod monitor;
 pub mod pace;
@@ -57,6 +58,8 @@ pub enum Msg {
     Voiceover(voiceover::VoiceoverMsg),
     /// To the library's Audio page.
     Sounds(sounds::SoundsMsg),
+    /// To the library's Footage page.
+    Footage(footage::FootageMsg),
     /// To the account: who is signed in to the Hub.
     Account(account::AccountMsg),
 }
@@ -90,6 +93,17 @@ pub fn activity(msg: &Msg) -> Option<Activity> {
         // Who signed in is nothing the log needs; the host says that it
         // happened.
         | Msg::Account(account::AccountMsg::Progress(..) | account::AccountMsg::Recalled(_))
+        // A picture's pixels, a list off the network, the pointer passing.
+        | Msg::Footage(
+            footage::FootageMsg::Picture(..)
+            | footage::FootageMsg::Progress(..)
+            | footage::FootageMsg::Setup(_)
+            | footage::FootageMsg::Hover(_)
+            | footage::FootageMsg::Found(..)
+            | footage::FootageMsg::Videos(..)
+            | footage::FootageMsg::Opened(..)
+            | footage::FootageMsg::Kept(_),
+        )
         | Msg::Export(ExportMsg::Progress { .. })
         | Msg::Captions(CaptionsMsg::Progress(_))
         | Msg::Speech(SpeechMsg::Progress(_))

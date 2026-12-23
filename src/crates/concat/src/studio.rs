@@ -848,6 +848,11 @@ pub struct Models {
     pub speech_sample_details: Rc<VecModel<SharedString>>,
     /// The Audio page's shelves.
     pub sounds_mine: Rc<VecModel<crate::ui::SoundCardData>>,
+    /// The Footage page's cards, videos, scenes and the scenes' marks.
+    pub footage_cards: Rc<VecModel<crate::ui::FootageCardData>>,
+    pub footage_videos: Rc<VecModel<crate::ui::FootageVideoData>>,
+    pub footage_scenes: Rc<VecModel<crate::ui::FootageSceneData>>,
+    pub footage_marks: Rc<VecModel<crate::ui::HeatMarkData>>,
     pub voices_saved: Rc<VecModel<crate::ui::VoiceCardData>>,
     pub sounds_concat: Rc<VecModel<crate::ui::SoundCardData>>,
     pub voices_builtin: Rc<VecModel<crate::ui::VoiceCardData>>,
@@ -935,6 +940,10 @@ impl Models {
             speech_sample_waves: Rc::new(VecModel::default()),
             speech_sample_details: Rc::new(VecModel::default()),
             sounds_mine: Rc::new(VecModel::default()),
+            footage_cards: Rc::new(VecModel::default()),
+            footage_videos: Rc::new(VecModel::default()),
+            footage_scenes: Rc::new(VecModel::default()),
+            footage_marks: Rc::new(VecModel::default()),
             voices_saved: Rc::new(VecModel::default()),
             sounds_concat: Rc::new(VecModel::default()),
             voices_builtin: Rc::new(VecModel::default()),
@@ -1306,6 +1315,8 @@ pub struct Studio {
     pub speech: crate::panes::speech::SpeechPane,
     /// The library's Audio page: the user's own sounds.
     pub sounds: crate::panes::sounds::SoundsPane,
+    /// The library's Footage page: YouTube and the free shelves.
+    pub footage: crate::panes::footage::FootagePane,
     /// A file from the library lent the monitor and the speakers; see
     /// `crate::source`.
     pub source: Option<crate::source::Source>,
@@ -3068,6 +3079,7 @@ impl Studio {
             captions: crate::panes::captions::CaptionsPane::default(),
             speech: crate::panes::speech::SpeechPane::with_saved(&host.dirs),
             sounds: crate::panes::sounds::SoundsPane::open(&host.dirs),
+            footage: crate::panes::footage::FootagePane::open(&host.dirs),
             source: None,
             meters: crate::meters::MeterFeed::default(),
             voiceover: crate::panes::voiceover::VoiceoverPane::default(),

@@ -666,6 +666,11 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             .set_sample_waves(ModelRc::from(models.speech_sample_waves.clone()));
         app.global::<Speech>()
             .set_sample_details(ModelRc::from(models.speech_sample_details.clone()));
+        let page = app.global::<ui::Footage>();
+        page.set_cards(ModelRc::from(models.footage_cards.clone()));
+        page.set_videos(ModelRc::from(models.footage_videos.clone()));
+        page.set_scenes(ModelRc::from(models.footage_scenes.clone()));
+        page.set_marks(ModelRc::from(models.footage_marks.clone()));
         app.global::<Sounds>()
             .set_mine(ModelRc::from(models.sounds_mine.clone()));
         app.global::<Sounds>()
@@ -1802,6 +1807,123 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
 
     // ── the library's Audio page ──
+
+    // ── the Footage page ──
+    {
+        use crate::panes::footage::FootageMsg;
+        let page = app.global::<ui::Footage>();
+        page.on_words_edited(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::WordsEdited(text.to_string())));
+        }));
+        page.on_key_edited(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::KeyEdited(text.to_string())));
+        }));
+        page.on_channel_edited(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::ChannelEdited(text.to_string())));
+        }));
+        page.on_open(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::Open(text.to_string())));
+        }));
+        page.on_fetch(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::Fetch(text.to_string())));
+        }));
+        page.on_preview(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::Preview(text.to_string())));
+        }));
+        page.on_add(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::Add(text.to_string())));
+        }));
+        page.on_bin(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::Bin(text.to_string())));
+        }));
+        page.on_page(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::Page(text.to_string())));
+        }));
+        page.on_remove(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::Remove(text.to_string())));
+        }));
+        page.on_cancel(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::Cancel(text.to_string())));
+        }));
+        page.on_shelf_picked(on_window!(|state, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::Shelf(index)));
+        }));
+        page.on_kind_picked(on_window!(|state, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::KindPicked(index)));
+        }));
+        page.on_shape_picked(on_window!(|state, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::ShapePicked(index)));
+        }));
+        page.on_lines_picked(on_window!(|state, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::LinesPicked(index)));
+        }));
+        page.on_form_picked(on_window!(|state, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::FormPicked(index)));
+        }));
+        page.on_age_picked(on_window!(|state, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::AgePicked(index)));
+        }));
+        page.on_order_picked(on_window!(|state, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::OrderPicked(index)));
+        }));
+        page.on_peaks_wanted(on_window!(|state, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::PeaksWanted(index)));
+        }));
+        page.on_length_wanted(on_window!(|state, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::LengthWanted(index)));
+        }));
+        page.on_remove_scene(on_window!(|state, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::RemoveScene(index)));
+        }));
+        page.on_search(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::Search));
+        }));
+        page.on_load_more(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::More));
+        }));
+        page.on_key_saved(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::KeySaved));
+        }));
+        page.on_key_forgotten(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::KeyForgotten));
+        }));
+        page.on_key_page(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::KeyPage));
+        }));
+        page.on_back(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::Back));
+        }));
+        page.on_cut_all(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::CutAll));
+        }));
+        page.on_bin_all(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::BinAll));
+        }));
+        page.on_watch(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::Watch));
+        }));
+        page.on_shown(on_window!(|state, on: bool| {
+            state.handle(Msg::Footage(FootageMsg::Shown(on)));
+        }));
+        page.on_commons_picked(on_window!(|state, on: bool| {
+            state.handle(Msg::Footage(FootageMsg::Commons(on)));
+        }));
+        page.on_hovered(on_window!(|state, part: f32| {
+            state.handle(Msg::Footage(FootageMsg::Hover(part)));
+        }));
+        page.on_add_scene(on_window!(|state, part: f32| {
+            state.handle(Msg::Footage(FootageMsg::AddScene(part)));
+        }));
+        page.on_scene_start(on_window!(|state, id: i32, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::SceneStart(id, text.to_string())));
+        }));
+        page.on_scene_nudge(on_window!(|state, id: i32, by: f32| {
+            state.handle(Msg::Footage(FootageMsg::SceneNudge(id, by)));
+        }));
+        page.on_scene_length(on_window!(|state, id: i32, by: i32| {
+            state.handle(Msg::Footage(FootageMsg::SceneLength(id, by)));
+        }));
+    }
     {
         let sounds = app.global::<Sounds>();
         // The picker answers on a turn of its own, the way the bin's does;

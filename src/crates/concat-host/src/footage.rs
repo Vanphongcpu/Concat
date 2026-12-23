@@ -1,0 +1,1528 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
+
+//! Scenes out of YouTube: found, looked over and cut without the whole
+//! video ever being fetched. The Footage page's first shelf.
+//!
+//! The finding is yt-dlp's, which knows how YouTube is asked: a search, and
+//! for one video its files' addresses, the graph of which parts are played
+//! again most, and the sheets of small pictures the player shows over its
+//! bar. The cutting is FFmpeg's, on those addresses: it reads the seconds
+//! asked for and no others, and writes them exact to the frame rather than
+//! from the keyframe before.
+//!
+//! yt-dlp changes whenever YouTube does, weekly at times, so it is not in
+//! the installer: it is fetched on first use, checked against the digests
+//! its release carries, and looked at again every few days. Deno comes with
+//! it once, since YouTube's addresses are worked out by running YouTube's
+//! own script. FFmpeg's program is beside Concat's.
+
+#![allow(missing_docs, reason = "each field is what its name says")]
+
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use concat_core::Halt;
+use concat_core::frame::Frame;
+use serde_json::Value;
+
+use crate::AppDirs;
+use crate::stock::{encoded, file_name, folder, kept};
+
+/// How long a yt-dlp serves before a newer one is looked for.
+const FRESH: Duration = Duration::from_secs(4 * 24 * 60 * 60);
+/// How long the addresses of a video's files are used: they stop answering
+/// after some six hours.
+const ANSWERS_FOR: Duration = Duration::from_secs(3 * 60 * 60);
+
+/// Which videos a search keeps to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Form {
+    #[default]
+    Any,
+    Long,
+    Shorts,
+}
+
+/// How long ago they were put up, at most.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Age {
+    #[default]
+    Any,
+    Week,
+    Month,
+    Year,
+}
+
+/// What comes first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Order {
+    #[default]
+    Relevance,
+    Views,
+}
+
+/// One search.
+#[derive(Clone, Debug, Default)]
+pub struct Search {
+    /// Words, or the address of one video.
+    pub words: String,
+    /// A channel to keep to: its `@handle` or its address.
+    pub channel: String,
+    pub form: Form,
+    pub age: Age,
+    pub order: Order,
+    /// Only those their makers let others use.
+    pub commons: bool,
+    pub count: usize,
+}
+
+/// One video found.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Video {
+    pub id: String,
+    pub title: String,
+    pub channel: String,
+    pub duration: f64,
+    pub views: u64,
+    pub short: bool,
+}
+
+impl Video {
+    /// Its small picture.
+    pub fn thumb(&self) -> String {
+        format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", self.id)
+    }
+}
+
+/// A stretch of a video and how much it is played again, `0..=1`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Heat {
+    pub start: f64,
+    pub end: f64,
+    pub value: f64,
+}
+
+/// The sheets of small pictures along a video.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Board {
+    sheets: Vec<String>,
+    rows: u32,
+    columns: u32,
+    width: u32,
+    height: u32,
+    /// Seconds from one picture to the next.
+    step: f64,
+}
+
+impl Board {
+    /// Which picture is the one for `seconds`.
+    pub fn nth(&self, seconds: f64) -> usize {
+        let last = self.sheets.len() * (self.rows * self.columns) as usize;
+        ((seconds.max(0.0) / self.step) as usize).min(last.saturating_sub(1))
+    }
+
+    /// Where the picture for `seconds` is: its sheet, its column, its row.
+    fn place(&self, seconds: f64) -> (usize, u32, u32) {
+        let each = (self.rows * self.columns) as usize;
+        let nth = self.nth(seconds);
+        let cell = (nth % each) as u32;
+        (nth / each, cell % self.columns, cell / self.columns)
+    }
+}
+
+/// One of a video's files.
+#[derive(Clone, Debug, PartialEq)]
+struct Stream {
+    url: String,
+    headers: Vec<(String, String)>,
+    /// The shorter side; nought for sound alone.
+    lines: u32,
+    fps: f64,
+    sound: bool,
+    /// H.264, which every card decodes and which YouTube keeps to 1080.
+    avc: bool,
+    rate: f64,
+    /// How much it is the language the video was made in.
+    native: i64,
+}
+
+/// Everything a cut needs to know of one video.
+#[derive(Clone, Debug)]
+pub struct Details {
+    pub video: Video,
+    pub heat: Vec<Heat>,
+    pub license: String,
+    pub board: Option<Board>,
+    streams: Vec<Stream>,
+    asked: Instant,
+}
+
+/// Why something came to nothing, as the page tells it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    Cancelled,
+    /// YouTube wants to be shown a person is there.
+    Verify,
+    /// The video is private, gone, or not for this country or age.
+    Unavailable,
+    Busy,
+    Offline(String),
+    /// No FFmpeg program to cut with.
+    NoCutter,
+    Other(String),
+}
+
+impl From<Halt> for Trouble {
+    fn from(halt: Halt) -> Self {
+        match halt {
+            Halt::Cancelled => Trouble::Cancelled,
+            Halt::Failed(why) => Trouble::Offline(why),
+        }
+    }
+}
+
+// ── the programs ─────────────────────────────────────────────────────────────
+
+/// yt-dlp's file for this machine, and Deno's.
+fn builds() -> Option<(&'static str, &'static str)> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", "x86_64") => Some(("yt-dlp.exe", "deno-x86_64-pc-windows-msvc.zip")),
+        ("windows", "aarch64") => Some(("yt-dlp_arm64.exe", "deno-aarch64-pc-windows-msvc.zip")),
+        ("linux", "x86_64") => Some(("yt-dlp_linux", "deno-x86_64-unknown-linux-gnu.zip")),
+        ("macos", "aarch64") => Some(("yt-dlp_macos", "deno-aarch64-apple-darwin.zip")),
+        ("macos", "x86_64") => Some(("yt-dlp_macos", "deno-x86_64-apple-darwin.zip")),
+        _ => None,
+    }
+}
+
+/// The two programs that ask YouTube.
+#[derive(Clone, Debug)]
+pub struct Kit {
+    finder: PathBuf,
+    deno: PathBuf,
+}
+
+fn kit_in(dirs: &AppDirs) -> (Kit, PathBuf) {
+    let folder = dirs.data.join("tools");
+    let suffix = std::env::consts::EXE_SUFFIX;
+    (
+        Kit {
+            finder: folder.join(format!("yt-dlp{suffix}")),
+            deno: folder.join(format!("deno{suffix}")),
+        },
+        folder,
+    )
+}
+
+/// Whether both programs are here: the first use of the page fetches some
+/// sixty megabytes, and says so beforehand.
+pub fn ready(dirs: &AppDirs) -> bool {
+    let (kit, _) = kit_in(dirs);
+    kit.finder.is_file() && kit.deno.is_file()
+}
+
+/// The programs, fetched when they are not here, and yt-dlp anew when the
+/// one here is old, or `renew` says it no longer does. A newer one that
+/// cannot be had leaves the old one.
+pub fn kit(
+    dirs: &AppDirs,
+    renew: bool,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<Kit, Trouble> {
+    /// One fetch at a time: a search and a cut may both find it missing.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (kit, folder) = kit_in(dirs);
+    let (finder, deno) = builds().ok_or_else(|| Trouble::Other("unsupported system".into()))?;
+    std::fs::create_dir_all(&folder).map_err(|error| Trouble::Other(error.to_string()))?;
+    let looked = folder.join("yt-dlp.sha256");
+    let age = (std::fs::metadata(&looked)
+        .and_then(|meta| meta.modified())
+        .ok())
+    .and_then(|at| at.elapsed().ok());
+    let stale = renew || age.is_none_or(|age| age > FRESH);
+    if !kit.finder.is_file() || stale {
+        let got = fetch_finder(finder, &kit.finder, &looked, cancel, progress);
+        match got {
+            Err(Trouble::Cancelled) => return Err(Trouble::Cancelled),
+            Err(trouble) if !kit.finder.is_file() => return Err(trouble),
+            Err(trouble) => {
+                log::warn!(
+                    "footage: could not look for a newer yt-dlp: {trouble:?}; the one here stays"
+                );
+            }
+            Ok(()) => {}
+        }
+    }
+    if !kit.deno.is_file() {
+        fetch_deno(deno, &kit.deno, cancel, progress)?;
+    }
+    Ok(kit)
+}
+
+const FINDER: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
+const DENO: &str = "https://github.com/denoland/deno/releases/latest/download";
+
+fn asked(url: &str) -> Result<String, Trouble> {
+    let bytes = crate::stock::get(url, None, 1 << 20).map_err(|trouble| match trouble {
+        crate::stock::Trouble::Busy => Trouble::Busy,
+        crate::stock::Trouble::Key => Trouble::Other("HTTP 403".into()),
+        crate::stock::Trouble::Offline(why) => Trouble::Offline(why),
+        crate::stock::Trouble::Other(why) => Trouble::Other(why),
+    })?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The digest of `file` in a list of them, `digest  name` a line.
+fn digest_of(list: &str, file: &str) -> Option<String> {
+    list.lines().find_map(|line| {
+        let (digest, name) = line.trim().split_once(char::is_whitespace)?;
+        (name.trim().trim_start_matches('*') == file && digest.len() == 64)
+            .then(|| digest.to_ascii_lowercase())
+    })
+}
+
+fn fetch_finder(
+    file: &str,
+    to: &Path,
+    looked: &Path,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<(), Trouble> {
+    let list = asked(&format!("{FINDER}/SHA2-256SUMS"))?;
+    let digest = digest_of(&list, file)
+        .ok_or_else(|| Trouble::Other(format!("no digest for {file} in yt-dlp's release")))?;
+    let held = std::fs::read_to_string(looked).unwrap_or_default();
+    if held.trim() != digest || !to.is_file() {
+        let partial = to.with_extension("part");
+        // A partial of an older release would only spoil this one.
+        let _ = std::fs::remove_file(&partial);
+        crate::models::download(&format!("{FINDER}/{file}"), &partial, 0, cancel, progress)?;
+        install(&partial, to, &digest)?;
+        log::info!("footage: yt-dlp fetched · {digest}");
+    }
+    std::fs::write(looked, &digest).map_err(|error| Trouble::Other(error.to_string()))
+}
+
+fn fetch_deno(
+    file: &str,
+    to: &Path,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<(), Trouble> {
+    let list = asked(&format!("{DENO}/{file}.sha256sum"))?;
+    let digest = digest_in(&list)
+        .ok_or_else(|| Trouble::Other(format!("no digest for {file} in Deno's release")))?;
+    let partial = to.with_extension("zip.part");
+    let _ = std::fs::remove_file(&partial);
+    crate::models::download(&format!("{DENO}/{file}"), &partial, 0, cancel, progress)?;
+    if let Err(why) = crate::models::verify(&partial, &digest) {
+        let _ = std::fs::remove_file(&partial);
+        return Err(Trouble::Other(why));
+    }
+    let bytes = std::fs::read(&partial).map_err(|error| Trouble::Other(error.to_string()))?;
+    let program =
+        unzipped(&bytes).ok_or_else(|| Trouble::Other(format!("{file} does not read as a zip")))?;
+    let fresh = to.with_extension("part");
+    std::fs::write(&fresh, program).map_err(|error| Trouble::Other(error.to_string()))?;
+    let _ = std::fs::remove_file(&partial);
+    in_place(&fresh, to)
+}
+
+/// The one digest somewhere in `text`: Deno's Windows release writes it as
+/// PowerShell prints it, the others as `sha256sum` does.
+fn digest_in(text: &str) -> Option<String> {
+    text.split(|c: char| !c.is_ascii_hexdigit())
+        .find(|word| word.len() == 64)
+        .map(str::to_ascii_lowercase)
+}
+
+fn install(partial: &Path, to: &Path, digest: &str) -> Result<(), Trouble> {
+    if let Err(why) = crate::models::verify(partial, digest) {
+        let _ = std::fs::remove_file(partial);
+        return Err(Trouble::Other(why));
+    }
+    in_place(partial, to)
+}
+
+fn in_place(fresh: &Path, to: &Path) -> Result<(), Trouble> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(fresh, std::fs::Permissions::from_mode(0o755));
+    }
+    std::fs::rename(fresh, to).map_err(|error| Trouble::Other(error.to_string()))
+}
+
+/// The first file of a zip, read by its central directory.
+fn unzipped(zip: &[u8]) -> Option<Vec<u8>> {
+    let half = |at: usize| {
+        let bytes = zip.get(at..at + 2)?;
+        Some(u16::from_le_bytes(bytes.try_into().ok()?) as usize)
+    };
+    let word = |at: usize| {
+        let bytes = zip.get(at..at + 4)?;
+        Some(u32::from_le_bytes(bytes.try_into().ok()?) as usize)
+    };
+    let end = zip.len().checked_sub(22)?;
+    let end = (end.saturating_sub(0xffff)..=end)
+        .rev()
+        .find(|at| zip[*at..].starts_with(b"PK\x05\x06"))?;
+    let entry = word(end + 16)?;
+    zip.get(entry..)?.starts_with(b"PK\x01\x02").then_some(())?;
+    let (method, packed, size, local) = (
+        half(entry + 10)?,
+        word(entry + 20)?,
+        word(entry + 24)?,
+        word(entry + 42)?,
+    );
+    let from = local + 30 + half(local + 26)? + half(local + 28)?;
+    let packed = zip.get(from..from + packed)?;
+    let bytes = match method {
+        0 => packed.to_vec(),
+        8 => {
+            let mut bytes = Vec::with_capacity(size);
+            flate2::read::DeflateDecoder::new(packed)
+                .read_to_end(&mut bytes)
+                .ok()?;
+            bytes
+        }
+        _ => return None,
+    };
+    (bytes.len() == size).then_some(bytes)
+}
+
+/// FFmpeg's program: beside this one, as the installer puts it, or on the
+/// path.
+pub fn cutter() -> Option<PathBuf> {
+    let name = format!("ffmpeg{}", std::env::consts::EXE_SUFFIX);
+    let beside = std::env::current_exe().ok()?.parent()?.join(&name);
+    if beside.is_file() {
+        return Some(beside);
+    }
+    let paths = std::env::var_os("PATH")?;
+    std::env::split_paths(&paths)
+        .map(|folder| folder.join(&name))
+        .find(|path| path.is_file())
+}
+
+fn command(program: &Path) -> Command {
+    let mut command = Command::new(program);
+    command.stdin(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: no console flashing up over the editor.
+        command.creation_flags(0x0800_0000);
+    }
+    command
+}
+
+/// Ends `child` and does not leave it half ended.
+fn stop(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Runs yt-dlp with `args` and reads the JSON it writes.
+fn ask(kit: &Kit, args: &[String], cancel: &AtomicBool) -> Result<Value, Trouble> {
+    let mut runtime = std::ffi::OsString::from("deno:");
+    runtime.push(&kit.deno);
+    let mut child = command(&kit.finder)
+        .args(["--ignore-config", "--no-warnings", "--no-progress"])
+        .args(["--socket-timeout", "20", "--retries", "2"])
+        .arg("--js-runtimes")
+        .arg(runtime)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| Trouble::Other(format!("{}: {error}", kit.finder.display())))?;
+    let mut out = child.stdout.take().expect("piped");
+    let mut err = child.stderr.take().expect("piped");
+    // Both read as they come: a pipe left full stops the writer.
+    let out = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = out.read_to_end(&mut bytes);
+        bytes
+    });
+    let err = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = err.read_to_end(&mut bytes);
+        String::from_utf8_lossy(&bytes).into_owned()
+    });
+    let begun = Instant::now();
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            stop(&mut child);
+            return Err(Trouble::Cancelled);
+        }
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if begun.elapsed() > Duration::from_secs(120) => {
+                stop(&mut child);
+                return Err(Trouble::Offline(
+                    "yt-dlp gave no answer in two minutes".into(),
+                ));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(40)),
+            Err(error) => return Err(Trouble::Other(error.to_string())),
+        }
+    }
+    let bytes = out.join().unwrap_or_default();
+    let said = err.join().unwrap_or_default();
+    match serde_json::from_slice(&bytes) {
+        Ok(value @ Value::Object(_)) => Ok(value),
+        _ => Err(understood(&said)),
+    }
+}
+
+/// What yt-dlp's complaint comes to.
+fn understood(said: &str) -> Trouble {
+    let line = (said.lines().rev())
+        .find(|line| line.starts_with("ERROR"))
+        .unwrap_or_else(|| said.lines().last().unwrap_or("yt-dlp said nothing"));
+    let has = |words: &[&str]| words.iter().any(|word| said.contains(word));
+    log::warn!("footage: yt-dlp: {line}");
+    if has(&["confirm you’re not a bot", "confirm you're not a bot"]) {
+        Trouble::Verify
+    } else if has(&["HTTP Error 429", "Too Many Requests"]) {
+        Trouble::Busy
+    } else if has(&[
+        "Private video",
+        "Video unavailable",
+        "This video is not available",
+        "This video has been removed",
+        "confirm your age",
+        "members-only",
+        "This live event",
+        "Premieres in",
+    ]) {
+        Trouble::Unavailable
+    } else if has(&[
+        "getaddrinfo",
+        "timed out",
+        "Connection refused",
+        "URLError",
+        "Failed to resolve",
+    ]) {
+        Trouble::Offline(line.to_owned())
+    } else {
+        Trouble::Other(
+            line.trim_start_matches("ERROR: ")
+                .chars()
+                .take(200)
+                .collect(),
+        )
+    }
+}
+
+// ── finding ──────────────────────────────────────────────────────────────────
+
+/// The id of the video `text` is the address of.
+pub fn id_in(text: &str) -> Option<String> {
+    let text = text.trim();
+    let rest = ["youtu.be/", "/shorts/", "/live/", "/embed/", "?v=", "&v="]
+        .iter()
+        .find_map(|mark| text.split_once(mark).map(|(_, rest)| rest))
+        .filter(|_| text.contains("youtu"))?;
+    let id: String = (rest.chars())
+        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .collect();
+    (id.len() == 11).then_some(id)
+}
+
+/// YouTube's own word for a search's filters: a small protocol buffer, in
+/// base64, in the address.
+fn filters(search: &Search) -> String {
+    let mut inside: Vec<u8> = Vec::new();
+    let age = match search.age {
+        Age::Any => 0,
+        Age::Week => 3,
+        Age::Month => 4,
+        Age::Year => 5,
+    };
+    if age > 0 {
+        inside.extend([0x08, age]);
+    }
+    match search.form {
+        Form::Any => {}
+        Form::Long => inside.extend([0x10, 1]),
+        Form::Shorts => inside.extend([0x10, 9]),
+    }
+    if search.commons {
+        inside.extend([0x30, 1]);
+    }
+    let mut whole = Vec::new();
+    if search.order == Order::Views {
+        whole.extend([0x08, 3]);
+    }
+    if !inside.is_empty() {
+        whole.extend([0x12, inside.len() as u8]);
+        whole.extend(inside);
+    }
+    base64(&whole)
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut out = String::new();
+    for three in bytes.chunks(3) {
+        let word = (0..3).fold(0_u32, |word, at| {
+            word << 8 | u32::from(three.get(at).copied().unwrap_or(0))
+        });
+        for at in 0..4 {
+            if at <= three.len() {
+                out.push(LETTERS[(word >> (18 - 6 * at) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// The address a search is made at.
+fn address(search: &Search) -> String {
+    let words = encoded(search.words.trim());
+    let channel = search.channel.trim().trim_end_matches('/');
+    if !channel.is_empty() {
+        let base = if channel.contains("youtube.com/") {
+            let base = channel.split(['?', '#']).next().unwrap_or(channel);
+            (["/videos", "/shorts", "/featured", "/streams"].iter())
+                .find_map(|tab| base.strip_suffix(tab))
+                .unwrap_or(base)
+                .to_owned()
+        } else {
+            format!(
+                "https://www.youtube.com/@{}",
+                channel.trim_start_matches('@')
+            )
+        };
+        // Without words, the channel's own list, newest first.
+        return if words.is_empty() {
+            let tab = if search.form == Form::Shorts {
+                "shorts"
+            } else {
+                "videos"
+            };
+            format!("{base}/{tab}")
+        } else {
+            format!("{base}/search?query={words}")
+        };
+    }
+    let filters = filters(search);
+    let filters = if filters.is_empty() {
+        String::new()
+    } else {
+        format!("&sp={}", encoded(&filters))
+    };
+    format!("https://www.youtube.com/results?search_query={words}{filters}")
+}
+
+/// The videos `search` finds, or the one it is the address of.
+pub fn search(kit: &Kit, search: &Search, cancel: &AtomicBool) -> Result<Vec<Video>, Trouble> {
+    if let Some(id) = id_in(&search.words) {
+        return Ok(vec![Video {
+            id,
+            title: search.words.trim().to_owned(),
+            channel: String::new(),
+            duration: 0.0,
+            views: 0,
+            short: search.words.contains("/shorts/"),
+        }]);
+    }
+    let count = search.count.clamp(1, 100);
+    let args = [
+        "--flat-playlist".to_owned(),
+        "-J".to_owned(),
+        "--playlist-items".to_owned(),
+        // Some of what comes is no video, and is dropped.
+        format!("1:{}", count + 6),
+        address(search),
+    ];
+    let answer = ask(kit, &args, cancel)?;
+    let mut videos = found(&answer);
+    if !search.channel.trim().is_empty() {
+        // A channel's own search takes no filters.
+        videos.retain(|video| match search.form {
+            Form::Any => true,
+            Form::Long => !video.short,
+            Form::Shorts => video.short,
+        });
+    }
+    videos.truncate(count);
+    Ok(videos)
+}
+
+fn word(value: &Value, key: &str) -> String {
+    value[key].as_str().unwrap_or_default().to_owned()
+}
+
+/// The videos in a list yt-dlp wrote: no playlists, no channels, and
+/// nothing live, which has no length to cut from.
+fn found(answer: &Value) -> Vec<Video> {
+    (answer["entries"].as_array().into_iter().flatten())
+        .filter(|entry| entry["ie_key"] == "Youtube" || entry["_type"] == "video")
+        .filter(|entry| {
+            !matches!(
+                entry["live_status"].as_str(),
+                Some("is_live" | "is_upcoming")
+            )
+        })
+        .filter_map(|entry| {
+            let short = word(entry, "url").contains("/shorts/");
+            let duration = entry["duration"].as_f64().unwrap_or(0.0);
+            // A short in a list may come without its length.
+            (duration > 0.0 || short).then_some(())?;
+            Some(Video {
+                id: entry["id"].as_str()?.to_owned(),
+                title: word(entry, "title"),
+                channel: entry["channel"]
+                    .as_str()
+                    .or(entry["uploader"].as_str())
+                    .or(answer["channel"].as_str())
+                    .unwrap_or_default()
+                    .to_owned(),
+                duration,
+                views: entry["view_count"].as_f64().unwrap_or(0.0) as u64,
+                short,
+            })
+        })
+        .collect()
+}
+
+/// Everything there is to know of one video, short of its picture.
+pub fn inspect(kit: &Kit, id: &str, cancel: &AtomicBool) -> Result<Details, Trouble> {
+    let args = [
+        "-J".to_owned(),
+        "--no-playlist".to_owned(),
+        format!("https://www.youtube.com/watch?v={id}"),
+    ];
+    let details = details(&ask(kit, &args, cancel)?);
+    if details.streams.is_empty() {
+        return Err(Trouble::Unavailable);
+    }
+    Ok(details)
+}
+
+fn details(answer: &Value) -> Details {
+    let formats = answer["formats"].as_array().map_or(&[][..], Vec::as_slice);
+    let duration = answer["duration"].as_f64().unwrap_or(0.0);
+    let short = word(answer, "original_url").contains("/shorts/")
+        || word(answer, "webpage_url").contains("/shorts/")
+        || answer["media_type"] == "short";
+    Details {
+        video: Video {
+            id: word(answer, "id"),
+            title: word(answer, "title"),
+            channel: answer["channel"]
+                .as_str()
+                .or(answer["uploader"].as_str())
+                .unwrap_or_default()
+                .to_owned(),
+            duration,
+            views: answer["view_count"].as_f64().unwrap_or(0.0) as u64,
+            short,
+        },
+        heat: (answer["heatmap"].as_array().into_iter().flatten())
+            .filter_map(|part| {
+                Some(Heat {
+                    start: part["start_time"].as_f64()?,
+                    end: part["end_time"].as_f64()?,
+                    value: part["value"].as_f64()?.clamp(0.0, 1.0),
+                })
+            })
+            .collect(),
+        license: word(answer, "license"),
+        board: formats
+            .iter()
+            .filter_map(board)
+            .max_by_key(|board| board.width),
+        streams: formats.iter().filter_map(stream).collect(),
+        asked: Instant::now(),
+    }
+}
+
+/// The sheets, of a format that is them.
+fn board(format: &Value) -> Option<Board> {
+    let count = |key: &str| Some(format[key].as_f64()? as u32).filter(|count| *count > 0);
+    let (rows, columns) = (count("rows")?, count("columns")?);
+    let fragments = format["fragments"].as_array()?;
+    let first = fragments.first()?["duration"].as_f64()?;
+    // A whole sheet is as long as its pictures; a video of one sheet that
+    // is not full says how far apart they are.
+    let step = match format["fps"].as_f64() {
+        Some(fps) if fps > 0.0 => 1.0 / fps,
+        _ => first / f64::from(rows * columns),
+    };
+    (step > 0.0).then_some(())?;
+    Some(Board {
+        sheets: (fragments.iter())
+            .filter_map(|part| Some(part["url"].as_str()?.to_owned()))
+            .collect(),
+        rows,
+        columns,
+        width: count("width")?,
+        height: count("height")?,
+        step,
+    })
+}
+
+fn stream(format: &Value) -> Option<Stream> {
+    let protocol = format["protocol"].as_str().unwrap_or_default();
+    if !(protocol.starts_with("http") || protocol.starts_with("m3u8")) {
+        return None;
+    }
+    let codec = |key: &str| {
+        let codec = format[key].as_str().unwrap_or("none");
+        (codec != "none").then(|| codec.to_owned())
+    };
+    let (picture, sound) = (codec("vcodec"), codec("acodec"));
+    if picture.is_none() && sound.is_none() {
+        return None;
+    }
+    // A wide-gamut copy would come out grey on a plain timeline.
+    if !matches!(format["dynamic_range"].as_str(), None | Some("SDR")) {
+        return None;
+    }
+    let side = |key: &str| format[key].as_f64().unwrap_or(0.0) as u32;
+    Some(Stream {
+        url: format["url"].as_str()?.to_owned(),
+        headers: (format["http_headers"].as_object().into_iter().flatten())
+            .filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned())))
+            .collect(),
+        lines: match &picture {
+            Some(_) => side("width").min(side("height")),
+            None => 0,
+        },
+        fps: format["fps"].as_f64().unwrap_or(0.0),
+        sound: sound.is_some(),
+        avc: picture.is_some_and(|codec| codec.starts_with("avc")),
+        rate: (format["tbr"].as_f64())
+            .or(format["abr"].as_f64())
+            .unwrap_or(0.0),
+        native: format["language_preference"].as_i64().unwrap_or(0),
+    })
+}
+
+impl Details {
+    /// One of nothing but a length, for a test of what is done with it.
+    #[doc(hidden)]
+    pub fn sample(duration: f64) -> Details {
+        let answer = serde_json::json!({"id": "sample", "title": "Sample", "duration": duration});
+        details(&answer)
+    }
+
+    /// The address of the video, at `seconds`.
+    pub fn page(&self, seconds: f64) -> String {
+        format!(
+            "https://www.youtube.com/watch?v={}&t={}s",
+            self.video.id,
+            seconds.max(0.0) as u64
+        )
+    }
+
+    /// Whether the files' addresses still answer.
+    pub fn fresh(&self) -> bool {
+        self.asked.elapsed() < ANSWERS_FOR
+    }
+
+    /// The files a cut of at most `lines` reads: the picture, and the sound
+    /// where it is apart.
+    fn chosen(&self, lines: u32) -> Option<(&Stream, Option<&Stream>)> {
+        let better = |a: &&Stream, b: &&Stream| {
+            // The most lines, then H.264, then the most frames.
+            (a.lines, a.avc)
+                .cmp(&(b.lines, b.avc))
+                .then(a.fps.total_cmp(&b.fps))
+                .then(a.rate.total_cmp(&b.rate))
+        };
+        let pictures = || self.streams.iter().filter(|stream| stream.lines > 0);
+        let picture = pictures()
+            .filter(|stream| stream.lines <= lines)
+            .max_by(better)
+            .or_else(|| pictures().min_by_key(|stream| stream.lines))?;
+        if picture.sound {
+            return Some((picture, None));
+        }
+        let sound = (self.streams.iter())
+            .filter(|stream| stream.lines == 0 && stream.sound)
+            .max_by(|a, b| a.native.cmp(&b.native).then(a.rate.total_cmp(&b.rate)));
+        Some((picture, sound))
+    }
+}
+
+/// The parts of a video most played again: at most `count`, each `length`
+/// seconds about its peak, the most played first, none over another.
+///
+/// The opening is passed over while there is anything else: every video's
+/// first seconds are played the most, for no better reason than that every
+/// viewing starts there.
+pub fn peaks(heat: &[Heat], duration: f64, count: usize, length: f64) -> Vec<(f64, f64)> {
+    let length = length.min(duration).max(0.5);
+    let apart = length.max(duration * 0.03);
+    let opening = (duration * 0.02).max(3.0);
+    let is_top = |at: usize| {
+        let value = heat[at].value;
+        (at == 0 || heat[at - 1].value <= value)
+            && heat.get(at + 1).is_none_or(|next| next.value <= value)
+    };
+    let mut tops: Vec<&Heat> = (0..heat.len())
+        .filter(|at| is_top(*at))
+        .map(|at| &heat[at])
+        .collect();
+    tops.sort_by(|a, b| {
+        b.value
+            .total_cmp(&a.value)
+            .then(a.start.total_cmp(&b.start))
+    });
+    let (late, early): (Vec<&Heat>, Vec<&Heat>) =
+        (tops.into_iter()).partition(|top| top.start >= opening);
+    let mut taken: Vec<(f64, f64)> = Vec::new();
+    for top in late.into_iter().chain(early) {
+        if taken.len() == count {
+            break;
+        }
+        let start = (top.start + top.end) / 2.0 - length / 2.0;
+        let start = start.clamp(0.0, (duration - length).max(0.0));
+        if taken.iter().all(|(held, _)| (held - start).abs() >= apart) {
+            taken.push((start, start + length));
+        }
+    }
+    taken
+}
+
+/// The small picture at `seconds` along a video.
+pub fn picture(dirs: &AppDirs, board: &Board, seconds: f64) -> Result<Frame, String> {
+    let (sheet, column, row) = board.place(seconds);
+    let url = board.sheets.get(sheet).ok_or("no sheet")?;
+    let path = kept(dirs, url)?;
+    let whole = crate::media::still_at(&path.to_string_lossy(), 0.0, board.width * board.columns)?;
+    let (width, height) = (board.width as usize, board.height as usize);
+    let (left, top) = (column as usize * width, row as usize * height);
+    let (across, down) = (whole.width() as usize, whole.height() as usize);
+    // The last sheet stops at its last row.
+    if left + width > across || top + height > down {
+        return Err("past the sheet".into());
+    }
+    let mut pixels = Vec::with_capacity(width * height * 4);
+    for y in top..top + height {
+        let from = (y * across + left) * 4;
+        pixels.extend_from_slice(&whole.pixels()[from..from + width * 4]);
+    }
+    Frame::from_rgba(board.width, board.height, pixels).ok_or_else(|| "no picture".into())
+}
+
+// ── cutting ──────────────────────────────────────────────────────────────────
+
+/// Where the cut from `start` to `end` of `video` is, or will be.
+pub fn path_of(dirs: &AppDirs, video: &Video, start: f64, end: f64, lines: u32) -> PathBuf {
+    let clock = |seconds: f64| {
+        let tenths = (seconds * 10.0).round() as u64;
+        let (whole, tenth) = (tenths / 10, tenths % 10);
+        format!("{:02}m{:02}.{tenth}", whole / 60, whole % 60)
+    };
+    folder(dirs).join("youtube").join(format!(
+        "{} [{} {}-{} {lines}].mp4",
+        file_name(&video.title),
+        video.id,
+        clock(start),
+        clock(end)
+    ))
+}
+
+/// The encoders tried, the card's first: each is there or is not by the
+/// machine, and one that opened is kept to.
+const ENCODERS: [&str; 5] = [
+    "h264_nvenc",
+    "h264_amf",
+    "h264_qsv",
+    "h264_mf",
+    "libopenh264",
+];
+static ENCODER: AtomicUsize = AtomicUsize::new(0);
+
+/// What `encoder` is told, for a picture of `lines` at `fps`: a cut is
+/// encoded once more when the project is, so it is not saved on.
+fn encoding(encoder: &str, lines: u32, fps: f64) -> Vec<String> {
+    let size = f64::from(lines.max(240)).powi(2) * 16.0 / 9.0;
+    let rate = (size * fps.clamp(24.0, 60.0) * 0.16 / 1000.0)
+        .round()
+        .max(2000.0);
+    let words: Vec<String> = match encoder {
+        "h264_nvenc" => ["-preset", "p4", "-rc", "vbr", "-cq", "19", "-b:v", "0"]
+            .map(str::to_owned)
+            .to_vec(),
+        "h264_amf" => [
+            "-quality", "balanced", "-rc", "cqp", "-qp_i", "19", "-qp_p", "21",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+        "h264_qsv" => ["-global_quality", "19"].map(str::to_owned).to_vec(),
+        _ => vec!["-b:v".into(), format!("{rate}k")],
+    };
+    words
+}
+
+/// The arguments of one cut.
+fn cut_args(
+    picture: &Stream,
+    sound: Option<&Stream>,
+    (start, end): (f64, f64),
+    encoder: &str,
+    to: &Path,
+) -> Vec<std::ffi::OsString> {
+    let mut args: Vec<String> = ["-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
+        .map(str::to_owned)
+        .to_vec();
+    args.extend(["-progress", "pipe:1"].map(str::to_owned));
+    for stream in std::iter::once(picture).chain(sound) {
+        if stream.url.starts_with("http") {
+            args.extend(
+                [
+                    "-rw_timeout",
+                    "20000000",
+                    "-reconnect",
+                    "1",
+                    "-reconnect_delay_max",
+                    "5",
+                ]
+                .map(str::to_owned),
+            );
+            let headers: String = (stream.headers.iter())
+                .map(|(name, value)| format!("{name}: {value}\r\n"))
+                .collect();
+            if !headers.is_empty() {
+                args.extend(["-headers".into(), headers]);
+            }
+        }
+        // Before the input: what is not asked for is not read.
+        args.extend(["-ss".into(), format!("{start:.3}")]);
+        args.extend(["-t".into(), format!("{:.3}", end - start)]);
+        args.extend(["-i".into(), stream.url.clone()]);
+    }
+    let from = if sound.is_some() { "1:a:0?" } else { "0:a:0?" };
+    args.extend(["-map", "0:v:0", "-map", from, "-c:v", encoder].map(str::to_owned));
+    args.extend(encoding(encoder, picture.lines, picture.fps));
+    args.extend(
+        [
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-b:a",
+            "192k",
+            "-movflags",
+            "+faststart",
+            "-f",
+            "mp4",
+        ]
+        .map(str::to_owned),
+    );
+    let mut args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
+    args.push(to.into());
+    args
+}
+
+/// Cuts `start` to `end` out of a video, at most `lines` high, to where
+/// [`path_of`] says. Only those seconds are fetched. `progress` is how far,
+/// `0..=1`.
+pub fn cut(
+    dirs: &AppDirs,
+    details: &Details,
+    (start, end): (f64, f64),
+    lines: u32,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(f32),
+) -> Result<PathBuf, Trouble> {
+    let to = path_of(dirs, &details.video, start, end, lines);
+    if to.is_file() {
+        return Ok(to);
+    }
+    let cutter = cutter().ok_or(Trouble::NoCutter)?;
+    let (picture, sound) = details.chosen(lines).ok_or(Trouble::Unavailable)?;
+    if let Some(folder) = to.parent() {
+        std::fs::create_dir_all(folder).map_err(|error| Trouble::Other(error.to_string()))?;
+    }
+    let partial = to.with_extension("part");
+    let first = ENCODER.load(Ordering::Relaxed);
+    let mut why = String::new();
+    for (at, encoder) in ENCODERS.iter().enumerate().skip(first) {
+        let args = cut_args(picture, sound, (start, end), encoder, &partial);
+        match run_cutter(&cutter, &args, end - start, cancel, progress) {
+            Ok(()) => {
+                ENCODER.store(at, Ordering::Relaxed);
+                std::fs::rename(&partial, &to)
+                    .map_err(|error| Trouble::Other(error.to_string()))?;
+                log::info!("footage: {:.1} s cut with {encoder}", end - start);
+                return Ok(to);
+            }
+            Err(None) => {
+                let _ = std::fs::remove_file(&partial);
+                return Err(Trouble::Cancelled);
+            }
+            Err(Some(said)) => {
+                let _ = std::fs::remove_file(&partial);
+                // The network's failure is every encoder's.
+                if network(&said) {
+                    return Err(Trouble::Offline(short(&said)));
+                }
+                log::info!("footage: {encoder} would not cut: {}", short(&said));
+                why = said;
+            }
+        }
+    }
+    Err(Trouble::Other(short(&why)))
+}
+
+/// Whether FFmpeg's complaint is of the network rather than an encoder.
+fn network(said: &str) -> bool {
+    [
+        "HTTP error",
+        "Server returned",
+        "Connection",
+        "Error opening input",
+        "Failed to resolve",
+        "timed out",
+    ]
+    .iter()
+    .any(|word| said.contains(word))
+}
+
+/// The last line of a complaint, without the long addresses in it.
+fn short(said: &str) -> String {
+    let line = said.lines().rev().find(|line| !line.trim().is_empty());
+    let line = line.unwrap_or("FFmpeg said nothing");
+    let words: Vec<&str> = (line.split_whitespace())
+        .map(|word| if word.contains("://") { "…" } else { word })
+        .collect();
+    words.join(" ").chars().take(200).collect()
+}
+
+/// Runs FFmpeg to its end. `Err(None)` when it was stopped, else what it
+/// complained of.
+fn run_cutter(
+    cutter: &Path,
+    args: &[std::ffi::OsString],
+    length: f64,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(f32),
+) -> Result<(), Option<String>> {
+    let mut child = command(cutter)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| Some(format!("{}: {error}", cutter.display())))?;
+    let mut err = child.stderr.take().expect("piped");
+    let err = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = err.read_to_end(&mut bytes);
+        String::from_utf8_lossy(&bytes).into_owned()
+    });
+    let out = child.stdout.take().expect("piped");
+    let (say, hear) = std::sync::mpsc::channel::<f32>();
+    let lines = std::thread::spawn(move || {
+        for line in BufReader::new(out).lines().map_while(Result::ok) {
+            let done = (line.strip_prefix("out_time_us="))
+                .and_then(|done| done.trim().parse::<f64>().ok());
+            if let Some(done) = done
+                && say
+                    .send((done / 1e6 / length).clamp(0.0, 1.0) as f32)
+                    .is_err()
+            {
+                break;
+            }
+        }
+    });
+    let ended = loop {
+        if cancel.load(Ordering::Relaxed) {
+            stop(&mut child);
+            let _ = lines.join();
+            return Err(None);
+        }
+        if let Some(done) = hear.try_iter().last() {
+            progress(done);
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => std::thread::sleep(Duration::from_millis(60)),
+            Err(error) => return Err(Some(error.to_string())),
+        }
+    };
+    let _ = lines.join();
+    let said = err.join().unwrap_or_default();
+    if ended.success() {
+        Ok(())
+    } else {
+        Err(Some(if said.trim().is_empty() {
+            format!("FFmpeg ended with {ended}")
+        } else {
+            said
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_address_is_told_from_words() {
+        for (text, id) in [
+            (
+                "https://www.youtube.com/watch?v=UeiCf6FAETM&t=5s",
+                "UeiCf6FAETM",
+            ),
+            ("https://youtu.be/UeiCf6FAETM?si=x", "UeiCf6FAETM"),
+            (
+                " https://www.youtube.com/shorts/9ZQhem2BdHU ",
+                "9ZQhem2BdHU",
+            ),
+            (
+                "https://m.youtube.com/watch?app=desktop&v=9ZQhem2BdHU",
+                "9ZQhem2BdHU",
+            ),
+        ] {
+            assert_eq!(id_in(text).as_deref(), Some(id), "{text}");
+        }
+        for text in [
+            "thung lũng hoa",
+            "https://vimeo.com/?v=12345678901",
+            "youtu.be/short",
+        ] {
+            assert_eq!(id_in(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_filters_are_the_ones_youtubes_own_page_makes() {
+        let search = |form, age, order, commons| Search {
+            words: "a b".into(),
+            form,
+            age,
+            order,
+            commons,
+            ..Search::default()
+        };
+        assert_eq!(
+            filters(&search(Form::Any, Age::Any, Order::Relevance, false)),
+            ""
+        );
+        assert_eq!(
+            filters(&search(Form::Long, Age::Any, Order::Relevance, false)),
+            "EgIQAQ=="
+        );
+        assert_eq!(
+            filters(&search(Form::Any, Age::Any, Order::Relevance, true)),
+            "EgIwAQ=="
+        );
+        assert_eq!(
+            filters(&search(Form::Long, Age::Week, Order::Relevance, false)),
+            "EgQIAxAB"
+        );
+        assert_eq!(
+            filters(&search(Form::Long, Age::Any, Order::Views, false)),
+            "CAMSAhAB"
+        );
+        assert_eq!(
+            address(&search(Form::Long, Age::Any, Order::Relevance, false)),
+            "https://www.youtube.com/results?search_query=a%20b&sp=EgIQAQ%3D%3D"
+        );
+    }
+
+    #[test]
+    fn a_channel_is_a_handle_or_an_address() {
+        let at = |channel: &str, words: &str| {
+            address(&Search {
+                channel: channel.into(),
+                words: words.into(),
+                ..Search::default()
+            })
+        };
+        assert_eq!(
+            at("@NASA", "moon"),
+            "https://www.youtube.com/@NASA/search?query=moon"
+        );
+        assert_eq!(at("NASA", ""), "https://www.youtube.com/@NASA/videos");
+        assert_eq!(
+            at("https://www.youtube.com/@NASA/videos?x=1", "moon"),
+            "https://www.youtube.com/@NASA/search?query=moon"
+        );
+    }
+
+    #[test]
+    fn a_list_keeps_videos_with_a_length() {
+        let answer = serde_json::json!({"entries": [
+            {"ie_key": "Youtube", "id": "a", "title": "One", "channel": "C", "duration": 1428.0, "view_count": 1700220, "url": "https://www.youtube.com/watch?v=a"},
+            {"ie_key": "YoutubeTab", "id": "PL", "title": "A list", "url": "https://www.youtube.com/playlist?list=PL"},
+            {"ie_key": "Youtube", "id": "live", "title": "Live", "duration": null, "live_status": "is_live", "url": "https://www.youtube.com/watch?v=live"},
+            {"ie_key": "Youtube", "id": "s", "title": "Short", "duration": null, "url": "https://www.youtube.com/shorts/s"},
+        ]});
+        let videos = found(&answer);
+        let ids: Vec<&str> = videos.iter().map(|video| video.id.as_str()).collect();
+        assert_eq!(ids, ["a", "s"]);
+        assert_eq!(
+            (videos[0].views, videos[0].short, videos[1].short),
+            (1_700_220, false, true)
+        );
+    }
+
+    fn answer() -> Value {
+        let heat: Vec<Value> = (0..100)
+            .map(|at| {
+                let value = match at {
+                    0 => 1.0,
+                    40 => 0.9,
+                    41 => 0.85,
+                    75 => 0.7,
+                    20 => 0.6,
+                    _ => 0.1,
+                };
+                serde_json::json!({"start_time": f64::from(at) * 6.0, "end_time": f64::from(at + 1) * 6.0, "value": value})
+            })
+            .collect();
+        let agent = serde_json::json!({"User-Agent": "UA"});
+        serde_json::json!({
+        "id": "UeiCf6FAETM", "title": "Valley: of Flowers", "channel": "Hiking Planet",
+        "duration": 600, "view_count": 5, "heatmap": heat, "license": null,
+        "formats": [
+            {"format_id": "sb0", "protocol": "mhtml", "vcodec": "none", "acodec": "none", "rows": 3, "columns": 3, "width": 320, "height": 180, "fps": 0.1,
+             "fragments": [{"url": "https://i/0.jpg", "duration": 90.0}, {"url": "https://i/1.jpg", "duration": 90.0}]},
+            {"format_id": "140", "protocol": "https", "url": "https://v/140", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 129.5, "language_preference": 10, "http_headers": agent},
+            {"format_id": "140-1", "protocol": "https", "url": "https://v/dub", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 130.5, "language_preference": -1},
+            {"format_id": "137", "protocol": "https", "url": "https://v/137", "vcodec": "avc1.640028", "acodec": "none", "width": 1920, "height": 1080, "fps": 30, "tbr": 3000.0, "dynamic_range": "SDR"},
+            {"format_id": "248", "protocol": "https", "url": "https://v/248", "vcodec": "vp9", "acodec": "none", "width": 1920, "height": 1080, "fps": 30, "tbr": 9000.0},
+            {"format_id": "313", "protocol": "https", "url": "https://v/313", "vcodec": "vp9", "acodec": "none", "width": 3840, "height": 2160, "fps": 30, "tbr": 9000.0},
+            {"format_id": "337", "protocol": "https", "url": "https://v/337", "vcodec": "vp9.2", "acodec": "none", "width": 3840, "height": 2160, "fps": 60, "tbr": 19000.0, "dynamic_range": "HDR10"},
+            {"format_id": "18", "protocol": "https", "url": "https://v/18", "vcodec": "avc1", "acodec": "mp4a", "width": 640, "height": 360, "fps": 30, "tbr": 500.0},
+        ]})
+    }
+
+    #[test]
+    fn a_cut_reads_the_best_picture_and_the_videos_own_sound() {
+        let details = details(&answer());
+        let at = |lines| {
+            let (picture, sound) = details.chosen(lines).expect("a picture");
+            (picture.url.as_str(), sound.map(|sound| sound.url.as_str()))
+        };
+        assert_eq!(at(1080), ("https://v/137", Some("https://v/140")));
+        assert_eq!(
+            at(2160),
+            ("https://v/313", Some("https://v/140")),
+            "and no HDR"
+        );
+        assert_eq!(at(480), ("https://v/18", None));
+        assert_eq!(at(100), ("https://v/18", None));
+        assert!(details.fresh());
+    }
+
+    #[test]
+    fn the_board_is_read_across_then_down() {
+        let board = details(&answer()).board.expect("a board");
+        assert_eq!(board.place(0.0), (0, 0, 0));
+        assert_eq!(board.place(35.0), (0, 0, 1));
+        assert_eq!(board.place(95.0), (1, 0, 0));
+        assert_eq!(board.place(9999.0), (1, 2, 2));
+    }
+
+    #[test]
+    fn peaks_are_the_tops_apart_from_each_other_and_not_the_opening() {
+        let heat = details(&answer()).heat;
+        let found = peaks(&heat, 600.0, 3, 5.0);
+        let middles: Vec<f64> = found.iter().map(|(start, _)| start + 2.5).collect();
+        assert_eq!(middles, [243.0, 453.0, 123.0]);
+        assert!(
+            found
+                .iter()
+                .all(|(start, end)| (end - start - 5.0).abs() < 1e-9)
+        );
+        // One longer than the stretch between two tops takes only one.
+        assert_eq!(peaks(&heat, 600.0, 2, 300.0).len(), 1);
+        // Nothing but an opening is an opening.
+        let opening = [Heat {
+            start: 0.0,
+            end: 6.0,
+            value: 1.0,
+        }];
+        assert_eq!(peaks(&opening, 600.0, 3, 5.0), [(0.5, 5.5)]);
+        assert!(peaks(&[], 600.0, 3, 5.0).is_empty());
+    }
+
+    #[test]
+    fn a_complaint_is_understood() {
+        let bot = "ERROR: [youtube] x: Sign in to confirm you’re not a bot. Use --cookies";
+        assert_eq!(understood(bot), Trouble::Verify);
+        assert_eq!(
+            understood("ERROR: [youtube] x: Private video. Sign in"),
+            Trouble::Unavailable
+        );
+        assert!(matches!(
+            understood("ERROR: <urlopen error [Errno 11001] getaddrinfo failed>"),
+            Trouble::Offline(_)
+        ));
+        assert!(network(
+            "Error opening input files: Server returned 403 Forbidden"
+        ));
+        assert!(!network("[h264_nvenc @ 0x] Cannot load nvcuda.dll"));
+        assert_eq!(
+            short("x\nhttps://a/b?c: Server returned 403\n"),
+            "… Server returned 403"
+        );
+    }
+
+    #[test]
+    fn digests_are_read_as_each_release_writes_them() {
+        let digest = "4ecf269cf8d492df9a1e5c8b52658a2b531bb18cb7739045229707fa3d8c76b6";
+        let list = format!("{}  yt-dlp\n{digest}  yt-dlp.exe\n", "0".repeat(64));
+        assert_eq!(digest_of(&list, "yt-dlp.exe").as_deref(), Some(digest));
+        assert_eq!(digest_of(&list, "other"), None);
+        let shell = format!(
+            "\r\nAlgorithm : SHA256\r\nHash      : {}\r\nPath : D:\\a\r\n",
+            digest.to_uppercase()
+        );
+        assert_eq!(digest_in(&shell).as_deref(), Some(digest));
+    }
+
+    /// A cut out of the middle of a file, on whatever encoder is here: the
+    /// length asked for, both streams, and the frame that was there.
+    #[test]
+    fn a_cut_is_exact() {
+        let Some(program) = cutter() else {
+            eprintln!("no ffmpeg on the path: nothing to test with");
+            return;
+        };
+        let root = std::env::temp_dir().join(format!("concat-cut-{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("a folder");
+        let whole = root.join("whole.mp4");
+        // A keyframe every ten seconds: a copy would have to start at one.
+        let made = Command::new(&program)
+            .args([
+                "-v",
+                "error",
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=s=320x180:r=30:d=30",
+            ])
+            .args([
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=f=440:d=30",
+                "-c:v",
+                "libopenh264",
+                "-g",
+                "300",
+            ])
+            .args(["-b:v", "2M", "-c:a", "aac"])
+            .arg(&whole)
+            .status()
+            .expect("runs");
+        assert!(made.success());
+        let dirs = AppDirs::under(&root);
+        let mut from = details(&answer());
+        from.streams = vec![Stream {
+            url: whole.to_string_lossy().into_owned(),
+            headers: Vec::new(),
+            lines: 180,
+            fps: 30.0,
+            sound: true,
+            avc: true,
+            rate: 0.0,
+            native: 0,
+        }];
+        let mut last = 0.0;
+        let out = cut(
+            &dirs,
+            &from,
+            (13.4, 18.4),
+            1080,
+            &AtomicBool::new(false),
+            &mut |done| last = done,
+        )
+        .expect("cuts");
+        assert!(
+            out.ends_with("Valley of Flowers [UeiCf6FAETM 00m13.4-00m18.4 1080].mp4"),
+            "{}",
+            out.display()
+        );
+        let summary = crate::media::probe(&out.to_string_lossy()).expect("probes");
+        assert!(
+            (summary.duration.unwrap_or(0.0) - 5.0).abs() < 0.12,
+            "{:?}",
+            summary.duration
+        );
+        assert!(summary.audio.is_some());
+        let near = |a: &Frame, b: &Frame| {
+            let sum: u64 = (a.pixels().iter().zip(b.pixels()))
+                .map(|(a, b)| u64::from(a.abs_diff(*b)))
+                .sum();
+            sum as f64 / a.pixels().len() as f64
+        };
+        let first = crate::media::still_at(&out.to_string_lossy(), 0.0, 320).expect("a frame");
+        let there = crate::media::still_at(&whole.to_string_lossy(), 13.4, 320).expect("a frame");
+        let before = crate::media::still_at(&whole.to_string_lossy(), 10.0, 320).expect("a frame");
+        assert!(near(&first, &there) < 4.0, "{}", near(&first, &there));
+        assert!(near(&first, &before) > near(&first, &there) * 2.0);
+        // Stopped, it leaves nothing behind.
+        let stopped = cut(
+            &dirs,
+            &from,
+            (1.0, 9.0),
+            1080,
+            &AtomicBool::new(true),
+            &mut |_| {},
+        );
+        assert_eq!(stopped, Err(Trouble::Cancelled));
+        let left = std::fs::read_dir(out.parent().expect("a folder"))
+            .expect("lists")
+            .count();
+        assert_eq!(left, 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The programs really fetched, a search really made, and seconds out of
+    /// a file on the network really cut.
+    #[test]
+    #[ignore = "asks the network"]
+    fn youtube_answers() {
+        let root = std::env::temp_dir().join("concat-footage-live");
+        let dirs = AppDirs::under(&root);
+        let never = AtomicBool::new(false);
+        let kit = kit(&dirs, false, &never, &mut |_, _| {}).expect("the programs");
+        for commons in [false, true] {
+            let asked = Search {
+                words: "ocean waves".into(),
+                form: Form::Long,
+                commons,
+                count: 5,
+                ..Search::default()
+            };
+            let videos = search(&kit, &asked, &never).expect("answers");
+            assert_eq!(videos.len(), 5);
+            eprintln!("{videos:#?}");
+            let small = crate::stock::picture(&dirs, &videos[0].thumb(), 160);
+            assert_eq!(small.expect("a picture").width(), 160);
+        }
+        let id = "UeiCf6FAETM";
+        match inspect(&kit, id, &never) {
+            Err(trouble) => eprintln!("the video itself: {trouble:?}"),
+            Ok(details) => {
+                eprintln!("{:?} · {} heat", details.video, details.heat.len());
+                let begun = Instant::now();
+                let out = cut(&dirs, &details, (60.0, 65.0), 1080, &never, &mut |_| {});
+                eprintln!("{out:?} in {:?}", begun.elapsed());
+            }
+        }
+    }
+}

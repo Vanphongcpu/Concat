@@ -75,6 +75,23 @@ impl Studio {
                     row: 0,
                 })
             }
+            // A thing from the Footage page, fetched already or not: as a
+            // sound's, its card rides in `media`.
+            "footage" => {
+                let (name, duration, video) = self.footage.summary(id)?;
+                Some(DropPlan {
+                    kind: if video {
+                        ClipKind::Video
+                    } else {
+                        ClipKind::Image
+                    },
+                    label: name,
+                    media: format!("footage:{id}"),
+                    start: 0.0,
+                    duration: (duration as f32).max(MIN_DURATION),
+                    row: 0,
+                })
+            }
             // A look dragged from the Filters page: a layer over a span.
             // The package id rides in `media`, there being no file.
             "filter" => Some(DropPlan {
@@ -164,6 +181,10 @@ impl Studio {
             self.place_card(card, Some(lane.to_string()), f64::from(plan.start));
             return;
         }
+        if let Some(card) = plan.media.strip_prefix("footage:") {
+            self.place_footage(card, Some(lane.to_string()), f64::from(plan.start));
+            return;
+        }
         if let Some(transition) = plan.media.strip_prefix("transition:") {
             let created = self.place_transition(
                 transition,
@@ -229,6 +250,10 @@ impl Studio {
         let seconds = f64::from(self.playhead.max(0.0));
         if let Some(card) = plan.media.strip_prefix("sound:") {
             self.place_card(card, None, seconds);
+            return;
+        }
+        if let Some(card) = plan.media.strip_prefix("footage:") {
+            self.place_footage(card, None, seconds);
             return;
         }
         if let Some(transition) = plan.media.strip_prefix("transition:") {

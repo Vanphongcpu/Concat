@@ -2076,6 +2076,15 @@ impl Studio {
         app.global::<crate::ui::Speech>()
             .set_data(self.speech.data(self));
         app.set_new_voice(self.speech.new_voice_data());
+        // The Footage page.
+        if self.footage.changed() {
+            sync(&models.footage_cards, self.footage.cards());
+            sync(&models.footage_videos, self.footage.video_rows());
+            sync(&models.footage_scenes, self.footage.scene_rows());
+            sync(&models.footage_marks, self.footage.marks());
+            self.footage
+                .publish(&app.global::<crate::ui::Footage>(), self);
+        }
         // The Audio page.
         sync(&models.sounds_mine, self.sounds.mine());
         sync(&models.sounds_concat, self.sounds.concat_rows());

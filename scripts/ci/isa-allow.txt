@@ -11,6 +11,7 @@
 
 # FFmpeg: every codec, filter and scaler picks its SIMD by av_get_cpu_flags.
 avcodec-*.dll                  any
+ffmpeg.exe                     any
 avdevice-*.dll                 any
 avfilter-*.dll                 any
 avformat-*.dll                 any

@@ -35,6 +35,7 @@ mod earlier_project_tests;
 pub mod enhance;
 pub mod export;
 pub mod export_apart;
+pub mod footage;
 pub mod jobs;
 pub mod lock;
 pub mod logs;
@@ -56,6 +57,7 @@ pub mod session;
 pub mod sounds;
 pub mod srt;
 pub mod stabilize;
+pub mod stock;
 pub mod templates;
 #[cfg(test)]
 mod test_doc;

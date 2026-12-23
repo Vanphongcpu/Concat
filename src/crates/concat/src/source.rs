@@ -156,7 +156,9 @@ impl Studio {
         if let Some(source) = self.source.as_ref()
             && source.card == card
         {
-            self.source_toggle();
+            if source.kind != MediaKind::Image {
+                self.source_toggle();
+            }
             return;
         }
         let Some(project_dir) = self
@@ -175,8 +177,9 @@ impl Studio {
         };
         // A document of its own with the file in its bin and the one clip
         // cut from it: the project's bin is not touched.
-        let Some((scratch, duration)) = self::scratch(self.committed(), &summary.to_new_media())
-        else {
+        let media = summary.to_new_media();
+        let kind = media.kind.clone();
+        let Some((scratch, duration)) = self::scratch(self.committed(), &media) else {
             return;
         };
         self.pause();
@@ -192,7 +195,7 @@ impl Studio {
         self.source = Some(Source {
             media_id: String::new(),
             name: name.to_owned(),
-            kind: MediaKind::Audio,
+            kind,
             row: -1,
             card: card.to_owned(),
             clips,
@@ -201,7 +204,10 @@ impl Studio {
             playing: false,
             timer: slint::Timer::default(),
         });
-        self.source_toggle();
+        // A still has nothing to play: it stays up.
+        if (self.source.as_ref()).is_some_and(|source| source.kind != MediaKind::Image) {
+            self.source_toggle();
+        }
         self.request_preview();
     }
 

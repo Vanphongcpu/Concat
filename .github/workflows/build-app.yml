@@ -998,6 +998,10 @@ jobs:
           New-Item -ItemType Directory -Force $dir | Out-Null
           Copy-Item "src\target\${{ matrix.target }}\app\concat.exe" $dir
           Copy-Item "$env:FFMPEG_DIR\bin\*.dll" $dir
+          # The Footage page cuts a scene out of a video on the network
+          # with it (concat-host's footage.rs). It runs on the DLLs above.
+          Copy-Item "$env:FFMPEG_DIR\bin\ffmpeg.exe" $dir
+          if (-not (Test-Path "$dir\ffmpeg.exe")) { throw "ffmpeg.exe is not in the FFmpeg build" }
           Copy-Item "$env:ORT_DIR\lib\*.dll" $dir
           # whisper's DLLs and its CPU modules, one per x86_64 generation
           # (the job's `env` says why), from the bin\ whisper-rs-sys
@@ -1215,4 +1219,4 @@ jobs:
           gh release create "$tag" stage/*-setup.exe stage/*.msi stage/manifest.json \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Concat ${VERSION} (bản ${GITHUB_RUN_NUMBER})" \
-            --notes "Bản gốc Concat ${VERSION}, thêm xuất chỉ âm thanh (MP3 / M4A / WAV) và tăng tốc xuất hình, xuất tiếng. Từ bản 6, trang Version trong Cài đặt chỉ cập nhật từ kho này."
+            --notes "Bản gốc Concat ${VERSION}, thêm xuất chỉ âm thanh (MP3 / M4A / WAV) và tăng tốc xuất hình, xuất tiếng. Từ bản 6, trang Version trong Cài đặt chỉ cập nhật từ kho này. Từ bản 7 có trang Kho cảnh: tìm video YouTube và cắt đúng đoạn cần dùng, tìm video và ảnh miễn phí ở Pexels, Pixabay, Wikimedia, NASA, Openverse."

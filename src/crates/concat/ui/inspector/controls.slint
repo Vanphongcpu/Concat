@@ -737,6 +737,8 @@ export component SearchField inherits Rectangle {
     in property <bool> esc-passes: false;
 
     callback edited(text: string);
+    /// Enter: for a search made when it is asked for, not as it is typed.
+    callback accepted();
 
     // A caller's `focus()` lands in the field, so a list that opens on a
     // search can be typed into at once.
@@ -789,7 +791,10 @@ export component SearchField inherits Rectangle {
                 // Enter and Esc are done typing, as on the web: the field lets
                 // go and the window's shortcuts have their keys back. The
                 // words stay; the cross clears them.
-                accepted => { Focus.release(); }
+                accepted => {
+                    Focus.release();
+                    root.accepted();
+                }
                 key-pressed(event) => {
                     if (event.text == Key.Escape && !root.esc-passes) {
                         Focus.release();

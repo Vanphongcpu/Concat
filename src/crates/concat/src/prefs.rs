@@ -454,6 +454,10 @@ pub struct Preferences {
     pub download_source: Option<String>,
     /// The base URL a custom download source appends a model's file to.
     pub download_base: Option<String>,
+    /// The user's own keys to two of the Footage page's shelves: free, and
+    /// good for searching and nothing else.
+    pub pexels_key: Option<String>,
+    pub pixabay_key: Option<String>,
     /// The Concat API on a socket while the window is open.
     #[serde(default)]
     pub server: ServerPrefs,

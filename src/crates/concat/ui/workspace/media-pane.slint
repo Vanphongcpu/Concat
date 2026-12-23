@@ -16,6 +16,7 @@ import { Wave } from "../primitives/wave.slint";
 import { ContextMenu, MenuItemData } from "../primitives/context-menu.slint";
 import { SourcePreview } from "source-preview.slint";
 import { Sounds, SoundList, VoiceList } from "audio-page.slint";
+import { Footage, FootagePage } from "footage-page.slint";
 import { CaptionsForm, CaptionsSheetData } from "../dialogs/captions.slint";
 
 export { SourcePreview }
@@ -1697,7 +1698,13 @@ export component MediaPane inherits Rectangle {
     property <int> tab;
     /// The Audio page is up, or not: a drop of sound files on the window
     /// goes into the library while it is.
-    changed tab => { Sounds.shown(root.tab == 8); }
+    changed tab => {
+        Sounds.shown(root.tab == 8);
+        Footage.shown(root.tab == 10);
+    }
+    property <bool> footage-open: true;
+    property <bool> free-open: true;
+    property <bool> kept-open: true;
     /// The Audio page's shelf: 0 = Mine, 10 = Voices, 11 = Styles. 1 was
     /// Concat's own sounds, off the page until their list is published (#60).
     property <int> audio-category;
@@ -1827,6 +1834,13 @@ export component MediaPane inherits Rectangle {
                             label: I18n.t("common.media");
                             current: root.tab == 0;
                             clicked => { root.tab = 0; }
+                        }
+                        // Beside Media, since it is where media is had.
+                        LibraryTab {
+                            glyph: Glyph.search;
+                            label: I18n.t("footage.footage");
+                            current: root.tab == 10;
+                            clicked => { root.tab = 10; }
                         }
                         // Beside Media: the page
                         // number is the last one handed out, not the place.
@@ -2050,6 +2064,52 @@ export component MediaPane inherits Rectangle {
                             count: root.count-processed;
                             current: root.filter == MediaFilter.processed;
                             clicked => { root.narrow(MediaFilter.processed); }
+                        }
+                    }
+
+                    // Footage: YouTube, the free libraries, and what was
+                    // fetched from them.
+                    if root.tab == 10: VerticalLayout {
+                        spacing: 1px;
+                        CategoryHeading {
+                            height: 26px;
+                            title: I18n.t("footage.findAndCut");
+                            open: root.footage-open;
+                            toggled => { root.footage-open = !root.footage-open; }
+                        }
+                        if root.footage-open: CategoryRow {
+                            height: 24px;
+                            label: "YouTube";
+                            current: Footage.shelf == 0;
+                            clicked => { Footage.shelf-picked(0); }
+                        }
+                        CategoryHeading {
+                            height: 26px;
+                            title: I18n.t("footage.free");
+                            open: root.free-open;
+                            toggled => { root.free-open = !root.free-open; }
+                        }
+                        if root.free-open: VerticalLayout {
+                            spacing: 1px;
+                            for name[i] in ["Pexels", "Pixabay", "Wikimedia", "NASA", "Openverse"]: CategoryRow {
+                                height: 24px;
+                                label: name;
+                                current: Footage.shelf == i + 1;
+                                clicked => { Footage.shelf-picked(i + 1); }
+                            }
+                        }
+                        CategoryHeading {
+                            height: 26px;
+                            title: I18n.t("footage.onDisk");
+                            open: root.kept-open;
+                            toggled => { root.kept-open = !root.kept-open; }
+                        }
+                        if root.kept-open: CategoryRow {
+                            height: 24px;
+                            label: I18n.t("footage.downloaded");
+                            count: Footage.kept-count;
+                            current: Footage.shelf == 6;
+                            clicked => { Footage.shelf-picked(6); }
                         }
                     }
 
@@ -2448,6 +2508,9 @@ export component MediaPane inherits Rectangle {
                         }
                     }
                 }
+
+                // Footage from elsewhere.
+                if root.tab == 10: FootagePage { room: pages.width; }
 
                 // Mine: the user's own sounds, copied in and kept across
                 // projects. The import is the page's head, and its rows

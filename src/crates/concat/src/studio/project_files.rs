@@ -552,6 +552,11 @@ impl Studio {
                 pane.update(msg, self);
                 self.sounds = pane;
             }
+            crate::panes::Msg::Footage(msg) => {
+                let mut pane = std::mem::take(&mut self.footage);
+                pane.update(msg, self);
+                self.footage = pane;
+            }
             crate::panes::Msg::Account(msg) => {
                 let mut pane = std::mem::take(&mut self.account);
                 pane.update(msg, self);
