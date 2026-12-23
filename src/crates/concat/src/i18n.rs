@@ -248,6 +248,42 @@ pub fn t(key: &str) -> String {
         .unwrap_or_else(|| key.to_owned())
 }
 
+/// An effect package's name: a transition's in the interface's language,
+/// any other as its manifest has it, which is in English.
+pub fn package_name(package: &concat_effects::catalogue::Package) -> String {
+    match package.id() {
+        "concat.blinds" => t("transitions.blinds"),
+        "concat.blur-dissolve" => t("transitions.blurDissolve"),
+        "concat.clock-wipe" => t("transitions.clockWipe"),
+        "concat.cube" => t("transitions.cube"),
+        "concat.dissolve" => t("transitions.dissolve"),
+        "concat.doors" => t("transitions.doors"),
+        "concat.fade-black" => t("transitions.fadeBlack"),
+        "concat.fade-white" => t("transitions.fadeWhite"),
+        "concat.film-burn" => t("transitions.filmBurn"),
+        "concat.flash-transition" => t("transitions.flash"),
+        "concat.glitch-transition" => t("transitions.glitch"),
+        "concat.glitch-warp" => t("transitions.glitchWarp"),
+        "concat.iris" => t("transitions.iris"),
+        "concat.light-leak-flash" => t("transitions.lightLeakFlash"),
+        "concat.light-leak-transition" => t("transitions.lightLeak"),
+        "concat.linear-wipe" => t("transitions.linearWipe"),
+        "concat.luma-wipe" => t("transitions.lumaWipe"),
+        "concat.mosaic" => t("transitions.mosaic"),
+        "concat.push" => t("transitions.push"),
+        "concat.rgb-split-wipe" => t("transitions.rgbSplitWipe"),
+        "concat.ripple" => t("transitions.ripple"),
+        "concat.shape-wipe" => t("transitions.shapeWipe"),
+        "concat.slide" => t("transitions.slide"),
+        "concat.spin" => t("transitions.spin"),
+        "concat.swirl" => t("transitions.swirl"),
+        "concat.whip-pan" => t("transitions.whipPan"),
+        "concat.zoom-blur-transition" => t("transitions.zoomBlur"),
+        "concat.zoom-transition" => t("transitions.zoom"),
+        _ => package.manifest.effect.name.clone(),
+    }
+}
+
 /// The active language's line for `key`, if it has one.
 fn translated(key: &str) -> Option<String> {
     active()

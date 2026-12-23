@@ -10,7 +10,7 @@
 //! none. See `concat_host::script` for the passages and their words, and
 //! `concat_host::gemini` for who cuts and words them best.
 
-use concat_doc::model::LaneId;
+use concat_doc::model::{LaneId, Media};
 use concat_host::footage::Tongue;
 use concat_host::gemini;
 use concat_host::script::{self, Passage as Written};
@@ -18,6 +18,8 @@ use concat_host::script::{self, Passage as Written};
 use super::*;
 use crate::doc_view;
 use crate::ui::PassageData;
+
+use super::auto::{self, Settled};
 
 /// Everything that can happen to the shelf.
 #[derive(Clone, Debug)]
@@ -46,6 +48,20 @@ pub enum ScriptMsg {
     Words(i32, Tongue, String),
     Look(i32),
     LookAll,
+    /// All of it at once: cut into passages if it is not yet, a video found
+    /// and chosen for each, and the place in it.
+    Auto,
+    /// Another project is open, or none.
+    Home,
+    /// When each passage is said, as the narration was heard, and the run it
+    /// is of.
+    Timed(u64, After, Result<Vec<f64>, Failed>),
+    /// Whether what [`ScriptMsg::Auto`] chose is laid without being asked.
+    AutoLay(bool),
+    /// What was chosen for a passage, and the run it is of.
+    Settled(u64, i32, Settled),
+    /// The run is over; with why, where it could not go on.
+    AutoEnded(u64, Failed),
     Stop,
     /// The run it is of, the passage, and what was found.
     Looked(u64, i32, Result<Vec<Find>, Failed>),
@@ -102,17 +118,68 @@ struct Passage {
     /// the scene starts.
     details: Option<Arc<Details>>,
     at: f64,
+    /// Chosen by the app without the words being heard in it: to be looked
+    /// at.
+    unsure: bool,
+    /// The scenes after the first, where the passage is long enough for
+    /// more: each has as much of it as the first.
+    more: Vec<Shot>,
+    /// On the timeline already.
+    laid: bool,
+}
+
+/// A scene of a video.
+struct Shot {
+    details: Arc<Details>,
+    at: f64,
+}
+
+/// How many scenes a passage of so many seconds is shown in: one picture
+/// held longer than some eight seconds is a still.
+fn shots(seconds: f64) -> usize {
+    if seconds <= 8.0 {
+        1
+    } else {
+        ((seconds / 5.0).round() as usize).clamp(2, 3)
+    }
 }
 
 /// What a passage is looked for by.
 #[derive(Clone, Debug)]
-struct Sought {
-    vi: String,
-    en: String,
-    seconds: f64,
+pub(super) struct Sought {
+    pub vi: String,
+    pub en: String,
+    pub seconds: f64,
 }
 
 impl Passage {
+    /// How long each of its scenes is.
+    fn each(&self) -> f64 {
+        self.seconds / (1 + self.more.len()) as f64
+    }
+
+    /// The videos picked and how much of each is used.
+    fn used(&self) -> Vec<(String, (f64, f64))> {
+        let first = match (&self.picked, &self.details) {
+            (Some(Find::Tube(_)), Some(details)) => Some((details, self.at)),
+            _ => None,
+        };
+        (first.into_iter())
+            .chain(self.more.iter().map(|shot| (&shot.details, shot.at)))
+            .map(|(details, at)| (details.video.id.clone(), (at, at + self.each())))
+            .collect()
+    }
+
+    /// Nothing picked, as at first.
+    fn unpick(&mut self) {
+        self.picked = None;
+        self.details = None;
+        self.unsure = false;
+        self.laid = false;
+        self.more.clear();
+        self.note.clear();
+    }
+
     fn sought(&self) -> Sought {
         Sought {
             vi: self.vi.clone(),
@@ -125,7 +192,7 @@ impl Passage {
 impl Sought {
     /// The words for YouTube in each language picked; the other language's
     /// where the one picked has none.
-    fn spoken(&self, tongue: usize) -> Vec<(Tongue, String)> {
+    pub(super) fn spoken(&self, tongue: usize) -> Vec<(Tongue, String)> {
         let vi = (Tongue::Vietnamese, self.vi.clone());
         let en = (Tongue::English, self.en.clone());
         let (first, second) = if tongue == 1 { (en, vi) } else { (vi, en) };
@@ -162,13 +229,57 @@ pub struct Script {
     cutting: Option<Arc<AtomicBool>>,
     /// Who cut the passages, and why not Gemini.
     note: String,
+    /// The passages are being chosen for: how many are done, of how many.
+    auto: Option<(usize, usize)>,
+    /// Go on to that once the passages are cut.
+    auto_next: bool,
+    /// The user wants to see what was chosen before it is laid.
+    look_first: bool,
+    /// From when passages were laid, where some were.
+    laid_from: Option<f64>,
+    /// The narration being listened to, for when each passage is said.
+    hearing: bool,
+    /// When they are, and of which recording and passages that is so.
+    voice: Option<(String, Vec<f64>)>,
+    /// How many times scenes were laid: which time one coming is of.
+    lays: u64,
+    /// Scenes on their way to the timeline.
+    laying: Option<Laying>,
+    /// The project all this is of.
+    home: Option<String>,
     /// A key being typed.
     key: String,
-    read: bool,
 }
 
-/// Where the narration is kept between two openings of Concat.
-fn kept_at(dirs: &AppDirs) -> PathBuf {
+/// Scenes being fetched to be laid together, one step to undo.
+struct Laying {
+    run: u64,
+    total: usize,
+    left: usize,
+    scenes: Vec<Laid>,
+}
+
+/// A scene here, and when it is shown.
+pub(super) struct Laid {
+    pub media: Media,
+    pub start: f64,
+    pub seconds: f64,
+}
+
+/// What goes on once the narration has been listened to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum After {
+    Choose,
+    Lay,
+}
+
+/// Where a project's narration is kept: with the footage it brought in.
+fn kept_at(project: &str) -> PathBuf {
+    PathBuf::from(project).join("footage").join("script.json")
+}
+
+/// Where builds before this one kept the only one there was.
+fn kept_before(dirs: &AppDirs) -> PathBuf {
     stock::folder(dirs).join("script.json")
 }
 
@@ -176,42 +287,135 @@ fn kept_at(dirs: &AppDirs) -> PathBuf {
 #[serde(default)]
 struct Saved {
     text: String,
-    passages: Vec<Written>,
+    passages: Vec<SavedPassage>,
+    laid_from: Option<f64>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SavedPassage {
+    #[serde(flatten)]
+    written: Written,
+    /// The scenes picked of YouTube's, the first one first.
+    #[serde(default)]
+    scenes: Vec<SavedScene>,
+    #[serde(default)]
+    unsure: bool,
+    #[serde(default)]
+    laid: bool,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SavedScene {
+    video: Video,
+    at: f64,
 }
 
 impl FootagePane {
-    pub(super) fn read_script(&mut self) {
-        if std::mem::replace(&mut self.script.read, true) {
+    /// The shelf brought to the project that is open: another's narration
+    /// and what was picked for it stay with that one.
+    pub(super) fn come_home(&mut self, studio: &Studio) {
+        let project = project_of(studio);
+        if project == self.script.home {
             return;
         }
-        let saved: Option<Saved> = (self.dirs.as_ref())
-            .and_then(|dirs| std::fs::read(kept_at(dirs)).ok())
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
-        if let Some(saved) = saved {
-            self.script.text = saved.text;
-            self.take_passages(saved.passages);
+        self.stop_cutting();
+        self.stop_looking();
+        self.script = Script {
+            home: project,
+            // Numbers go on: an answer to the project before is to no one.
+            next: self.script.next,
+            run: self.script.run,
+            cut: self.script.cut,
+            lays: self.script.lays,
+            key: std::mem::take(&mut self.script.key),
+            without_tube: self.script.without_tube,
+            photos: self.script.photos,
+            look_first: self.script.look_first,
+            ..Script::default()
+        };
+        let Some(project) = &self.script.home else {
+            return;
+        };
+        let mut bytes = std::fs::read(kept_at(project)).ok();
+        if bytes.is_none()
+            && let Some(before) = self.dirs.as_ref().map(kept_before)
+            && let Ok(held) = std::fs::read(&before)
+        {
+            // The one kept for every project goes to the first opened.
+            bytes = Some(held);
+            let _ = std::fs::remove_file(before);
         }
+        let saved = bytes.and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok());
+        let Some(saved) = saved else {
+            return;
+        };
+        self.script.text = saved.text;
+        let mut scenes = Vec::new();
+        let mut passages = Vec::new();
+        for passage in saved.passages {
+            scenes.push((passage.scenes, passage.unsure, passage.laid));
+            passages.push(passage.written);
+        }
+        self.take_passages(passages);
+        self.script.laid_from = saved.laid_from;
+        for (passage, (scenes, unsure, laid)) in self.script.passages.iter_mut().zip(scenes) {
+            let mut scenes = scenes.into_iter().map(|scene| Shot {
+                details: Arc::new(Details::kept(scene.video)),
+                at: scene.at,
+            });
+            if let Some(first) = scenes.next() {
+                passage.picked = Some(Find::Tube(first.details.video.clone()));
+                passage.details = Some(first.details);
+                passage.at = first.at;
+                passage.unsure = unsure;
+                passage.laid = laid;
+            }
+            passage.more = scenes.collect();
+        }
+        self.save_script();
     }
 
     fn save_script(&self) {
-        let Some(dirs) = self.dirs.as_ref() else {
+        let Some(project) = &self.script.home else {
             return;
         };
         let saved = Saved {
             text: self.script.text.clone(),
+            laid_from: self.script.laid_from,
             passages: (self.script.passages.iter())
-                .map(|passage| Written {
-                    text: passage.text.clone(),
-                    words: passage.words.clone(),
-                    vi: passage.vi.clone(),
-                    seconds: passage.seconds,
+                .map(|passage| {
+                    let first = match (&passage.picked, &passage.details) {
+                        (Some(Find::Tube(_)), Some(details)) => Some((details, passage.at)),
+                        _ => None,
+                    };
+                    SavedPassage {
+                        written: Written {
+                            text: passage.text.clone(),
+                            words: passage.words.clone(),
+                            vi: passage.vi.clone(),
+                            seconds: passage.seconds,
+                        },
+                        scenes: (first.into_iter())
+                            .chain(passage.more.iter().map(|shot| (&shot.details, shot.at)))
+                            .map(|(details, at)| SavedScene {
+                                video: details.video.clone(),
+                                at,
+                            })
+                            .collect(),
+                        unsure: passage.unsure,
+                        laid: passage.laid,
+                    }
                 })
                 .collect(),
         };
+        let path = kept_at(project);
         let written = serde_json::to_vec(&saved).map_err(std::io::Error::other);
         let written = written.and_then(|bytes| {
-            std::fs::create_dir_all(stock::folder(dirs))?;
-            std::fs::write(kept_at(dirs), bytes)
+            // Beside and moved over: half a file is no script.
+            let part = path.with_extension("part");
+            std::fs::create_dir_all(path.parent().unwrap_or(&path))?;
+            std::fs::write(&part, bytes)?;
+            std::fs::rename(&part, &path)
         });
         if let Err(error) = written {
             log::warn!("footage: the script was not kept: {error}");
@@ -221,6 +425,8 @@ impl FootagePane {
     fn take_passages(&mut self, passages: Vec<Written>) {
         self.stop_looking();
         self.script.passages.clear();
+        self.script.laid_from = None;
+        self.script.voice = None;
         for written in passages {
             self.script.next += 1;
             self.script.passages.push(Passage {
@@ -235,6 +441,9 @@ impl FootagePane {
                 picked: None,
                 details: None,
                 at: 0.0,
+                unsure: false,
+                laid: false,
+                more: Vec::new(),
             });
         }
         self.script.open = self.script.passages.first().map_or(0, |passage| passage.id);
@@ -245,6 +454,10 @@ impl FootagePane {
             stop.store(true, Ordering::Relaxed);
         }
         self.script.run += 1;
+        self.script.auto = None;
+        if std::mem::take(&mut self.script.hearing) {
+            concat_speech::apart::cancel();
+        }
         for passage in &mut self.script.passages {
             if passage.finds.is_none() {
                 passage.busy = false;
@@ -263,7 +476,81 @@ impl FootagePane {
     pub(super) fn update_script(&mut self, msg: ScriptMsg, studio: &mut Studio) {
         match msg {
             ScriptMsg::TextEdited(text) => self.script.text = text,
-            ScriptMsg::Split => self.split(studio),
+            ScriptMsg::Split => {
+                self.script.auto_next = false;
+                self.split(studio);
+            }
+            ScriptMsg::Auto => {
+                if self.script.passages.is_empty() {
+                    self.script.auto_next = true;
+                    self.split(studio);
+                } else {
+                    self.auto(studio);
+                }
+            }
+            ScriptMsg::AutoLay(on) => self.script.look_first = !on,
+            ScriptMsg::Settled(run, id, settled) => {
+                if run != self.script.run {
+                    return;
+                }
+                if let Some((done, _)) = &mut self.script.auto {
+                    *done += 1;
+                }
+                let Some(passage) = self.passage(id) else {
+                    return;
+                };
+                passage.busy = false;
+                // One the user picked meanwhile stays.
+                if passage.picked.is_some() {
+                    return;
+                }
+                match settled {
+                    Settled::Found(chosen, more) => {
+                        passage.note.clear();
+                        passage.picked = Some(Find::Tube(chosen.details.video.clone()));
+                        passage.at = chosen.at;
+                        passage.unsure = !chosen.sure;
+                        passage.details = Some(chosen.details);
+                        passage.laid = false;
+                        passage.more = (more.into_iter())
+                            .map(|one| Shot {
+                                details: one.details,
+                                at: one.at,
+                            })
+                            .collect();
+                    }
+                    Settled::Nothing => passage.note = t("footage.autoNone"),
+                }
+                self.save_script();
+            }
+            // Coming home was done before this was read.
+            ScriptMsg::Home => {}
+            ScriptMsg::Timed(run, after, heard) => {
+                if run != self.script.run {
+                    return;
+                }
+                self.script.hearing = false;
+                self.script.running = None;
+                let signature = self.signature(studio);
+                match heard {
+                    Ok(starts) => self.script.voice = Some((signature, starts)),
+                    Err(why) => {
+                        // Not listened to again for the same: by the guess.
+                        self.script.voice = Some((signature, Vec::new()));
+                        let why = why.unwrap_or_default();
+                        studio.notify(&tf("footage.voiceNot", &[&why]), true);
+                    }
+                }
+                match after {
+                    After::Choose => self.auto(studio),
+                    After::Lay => self.lay(studio),
+                }
+            }
+            ScriptMsg::AutoEnded(run, why) => {
+                if run == self.script.run {
+                    self.auto_ended(why, studio);
+                }
+            }
             ScriptMsg::SplitStop => self.stop_cutting(),
             ScriptMsg::Cut(cut, split) => {
                 if cut != self.script.cut {
@@ -321,6 +608,7 @@ impl FootagePane {
                 }
             }
             ScriptMsg::Rewrite => {
+                self.stop_looking();
                 self.script.note.clear();
                 self.take_passages(Vec::new());
                 self.save_script();
@@ -379,11 +667,10 @@ impl FootagePane {
             ScriptMsg::Pick(card) => self.pick(&card, studio),
             ScriptMsg::Unpick(id) => {
                 if let Some(passage) = self.passage(id) {
-                    passage.picked = None;
-                    passage.details = None;
-                    passage.note.clear();
+                    passage.unpick();
                 }
                 self.script.open = id;
+                self.save_script();
             }
             ScriptMsg::Moment(id, video, result) => {
                 let Some(passage) = self.passage(id) else {
@@ -403,15 +690,19 @@ impl FootagePane {
                         passage.note = why.unwrap_or_default();
                     }
                 }
+                self.save_script();
             }
             ScriptMsg::Nudge(id, by) => {
                 if let Some(passage) = self.passage(id)
                     && let Some(details) = &passage.details
                 {
-                    let last = (details.video.duration - passage.seconds).max(0.0);
+                    let last = (details.video.duration - passage.each()).max(0.0);
                     let at = (passage.at + f64::from(by)).clamp(0.0, last);
                     passage.at = (at * 10.0).round() / 10.0;
+                    passage.unsure = false;
+                    passage.laid = false;
                 }
+                self.save_script();
             }
             ScriptMsg::Remove(id) => {
                 self.script.passages.retain(|passage| passage.id != id);
@@ -469,6 +760,267 @@ impl FootagePane {
         self.take_passages(found);
         self.script.note = note;
         self.save_script();
+        if std::mem::take(&mut self.script.auto_next) {
+            self.auto(studio);
+        }
+    }
+
+    /// A video chosen for every passage that has none, and the place in it.
+    fn auto(&mut self, studio: &mut Studio) {
+        let Some(dirs) = self.dirs.clone() else {
+            return;
+        };
+        self.stop_looking();
+        // How long each is said for, by the narration where there is one:
+        // that much of a video is looked for.
+        if self.hear(After::Choose, studio) {
+            return;
+        }
+        self.pace(studio);
+        self.script.open = 0;
+        let mut used: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
+        let mut tasks = Vec::new();
+        for passage in &mut self.script.passages {
+            for (video, span) in passage.used() {
+                used.entry(video).or_default().push(span);
+            }
+            let sought = passage.sought();
+            if passage.picked.is_some() || sought.spoken(2).is_empty() {
+                continue;
+            }
+            passage.busy = true;
+            passage.note.clear();
+            // What was found before is not asked for again.
+            let videos: Vec<Video> = (passage.finds.iter().flatten())
+                .filter_map(|find| match find {
+                    Find::Tube(video) => Some(video.clone()),
+                    Find::Stock(_) => None,
+                })
+                .collect();
+            tasks.push(auto::Task {
+                id: passage.id,
+                text: passage.text.clone(),
+                shots: shots(passage.seconds),
+                sought,
+                videos,
+            });
+        }
+        if tasks.is_empty() {
+            self.auto_ended(None, studio);
+            return;
+        }
+        let run = self.script.run;
+        let stop = Arc::new(AtomicBool::new(false));
+        self.script.running = Some(Arc::clone(&stop));
+        self.script.auto = Some((0, tasks.len()));
+        let mut asker = self.asker(dirs, stop, studio);
+        asker.tube = true;
+        let key = studio.prefs.gemini_key.clone();
+        apart(
+            move || {
+                let tell = move |msg: ScriptMsg| {
+                    crate::host::on_ui(move |studio, _, _| {
+                        studio.handle(Msg::Footage(FootageMsg::Script(msg)));
+                    });
+                };
+                let why = auto::run(&mut asker, key, tasks, used, run, &tell).err();
+                (why.flatten(), asker.lost)
+            },
+            move |studio, (why, lost)| {
+                if !lost.is_empty() {
+                    studio.notify(&tf("footage.channelsLost", &[&lost.join(", ")]), true);
+                }
+                let msg = ScriptMsg::AutoEnded(run, why);
+                studio.handle(Msg::Footage(FootageMsg::Script(msg)));
+            },
+        );
+    }
+
+    fn auto_ended(&mut self, why: Failed, studio: &mut Studio) {
+        self.script.running = None;
+        self.script.auto = None;
+        self.setup = None;
+        for passage in &mut self.script.passages {
+            if passage.picked.is_none() {
+                passage.busy = false;
+            }
+        }
+        if let Some(why) = why {
+            self.script.note.clone_from(&why);
+            studio.notify(&why, true);
+            return;
+        }
+        let count = |of: &dyn Fn(&Passage) -> bool| {
+            (self.script.passages.iter())
+                .filter(|passage| of(passage))
+                .count()
+        };
+        let chosen = count(&|passage| passage.picked.is_some());
+        let unsure = count(&|passage| passage.picked.is_some() && passage.unsure);
+        let none = count(&|passage| passage.picked.is_none());
+        self.script.note = tf("footage.autoDone", &[&chosen, &unsure, &none]);
+        let mut often: HashMap<String, usize> = HashMap::new();
+        for (video, _) in self.script.passages.iter().flat_map(Passage::used) {
+            *often.entry(video).or_default() += 1;
+        }
+        let most = often.values().max().copied().unwrap_or(0);
+        if most > auto::OFTEN {
+            self.script.note.push(' ');
+            self.script
+                .note
+                .push_str(&tf("footage.autoOften", &[&most]));
+        }
+        let waiting = count(&|passage| passage.picked.is_some() && !passage.laid);
+        if waiting > 0 && !self.script.look_first {
+            self.lay(studio);
+        }
+    }
+
+    /// A scene that would not come after all.
+    pub(super) fn script_failed(&mut self, card: &str, why: &str) {
+        let id = (card.strip_prefix("cut-"))
+            .and_then(|id| id.split('-').next())
+            .and_then(|id| id.parse().ok());
+        if let Some(passage) = id.and_then(|id| self.passage(id)) {
+            passage.note = why.to_owned();
+            passage.laid = false;
+        }
+    }
+
+    /// One of the scenes being laid is here, or will not come. With the
+    /// last, all that came go on the timeline at once.
+    pub(super) fn scene_here(&mut self, run: u64, scene: Option<Laid>, studio: &mut Studio) {
+        let Some(laying) = self
+            .script
+            .laying
+            .as_mut()
+            .filter(|laying| laying.run == run)
+        else {
+            return;
+        };
+        laying.left = laying.left.saturating_sub(1);
+        laying.scenes.extend(scene);
+        if laying.left > 0 {
+            return;
+        }
+        let Some(laying) = self.script.laying.take() else {
+            return;
+        };
+        let missed = laying.total - laying.scenes.len();
+        if !laying.scenes.is_empty() {
+            studio.lay_scenes(laying.scenes);
+        }
+        let done = laying.total - missed;
+        studio.notify(&tf("footage.laidAll", &[&done, &missed]), missed > 0);
+        self.save_script();
+    }
+
+    /// Which recording and which passages a timing is of.
+    fn signature(&self, studio: &Studio) -> String {
+        let texts: Vec<&str> = (self.script.passages.iter())
+            .map(|passage| passage.text.as_str())
+            .collect();
+        format!("{:?}{texts:?}", studio.narration_clips())
+    }
+
+    /// Has the narration on the timeline listened to, for when each passage
+    /// is said, and goes on to `after` with it. False when there is nothing
+    /// to listen to or with, or it has been.
+    fn hear(&mut self, after: After, studio: &mut Studio) -> bool {
+        let clips = studio.narration_clips();
+        if clips.is_empty() {
+            return false;
+        }
+        let signature = self.signature(studio);
+        if (self.script.voice.as_ref()).is_some_and(|(held, _)| *held == signature) {
+            return false;
+        }
+        let vietnamese =
+            (self.script.passages.iter()).any(|passage| script::vietnamese(&passage.text));
+        // The largest there is that knows the language: the fast one does
+        // not know Vietnamese.
+        let model = (super::super::settings::installed(&studio.settings.transcribers).iter())
+            .filter(|model| {
+                !vietnamese
+                    || !(concat_speech::transcribe::english_only(&model.id)
+                        || model.id == concat_speech::parakeet::ID)
+            })
+            .max_by(|a, b| a.megabytes.total_cmp(&b.megabytes))
+            .map(|model| model.id.clone());
+        let Some(model) = model else {
+            // Said once for this narration, and by the guess then.
+            self.script.voice = Some((signature, Vec::new()));
+            studio.notify(&t("footage.voiceNoModel"), true);
+            return false;
+        };
+        self.stop_looking();
+        let run = self.script.run;
+        let stop = Arc::new(AtomicBool::new(false));
+        self.script.running = Some(Arc::clone(&stop));
+        self.script.hearing = true;
+        let texts: Vec<String> = (self.script.passages.iter())
+            .map(|passage| passage.text.clone())
+            .collect();
+        let dirs = studio.host.dirs.clone();
+        let language = vietnamese.then(|| "vi".to_owned());
+        apart(
+            move || {
+                let words = listen(&dirs, &clips, &model, language.as_deref(), &stop)?;
+                let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+                script::timed(&texts, &words).ok_or_else(|| Some(t("footage.voiceOther")))
+            },
+            move |studio, heard| {
+                let msg = ScriptMsg::Timed(run, after, heard);
+                studio.handle(Msg::Footage(FootageMsg::Script(msg)));
+            },
+        );
+        true
+    }
+
+    /// Each passage given the time it is said for: by what was heard of the
+    /// narration on the timeline, else stretched to its length, since how
+    /// fast it is read is only guessed. Where it starts; none without one.
+    fn pace(&mut self, studio: &Studio) -> Option<f64> {
+        let (start, length) = studio.narration()?;
+        let signature = self.signature(studio);
+        let count = self.script.passages.len();
+        let heard = (self.script.voice.as_ref())
+            .filter(|(held, starts)| *held == signature && starts.len() == count);
+        if let Some((_, starts)) = heard {
+            // The first is up from the narration's first moment, and each
+            // stays through the pause after it.
+            let mut edges = starts.clone();
+            edges[0] = start;
+            edges.push(start + length);
+            for (passage, edge) in self.script.passages.iter_mut().zip(edges.windows(2)) {
+                passage.seconds = (edge[1] - edge[0]).max(0.0);
+            }
+            return Some(start);
+        }
+        let said: f64 = (self.script.passages.iter())
+            .map(|passage| passage.seconds)
+            .sum();
+        let pace = length / said.max(0.1);
+        for passage in &mut self.script.passages {
+            passage.seconds *= pace;
+        }
+        Some(start)
+    }
+
+    fn asker(&self, dirs: AppDirs, stop: Arc<AtomicBool>, studio: &Studio) -> Asker {
+        Asker {
+            dirs,
+            keys: [Source::Pexels, Source::Pixabay].map(|source| (source, key_of(studio, source))),
+            tube: !self.script.without_tube,
+            tongue: tongue_of(studio),
+            channels: studio.prefs.footage_channels.clone(),
+            lost: Vec::new(),
+            photos: self.script.photos,
+            kit: None,
+            shut: HashSet::new(),
+            seen: HashSet::new(),
+            stop,
+        }
     }
 
     /// Looks for pictures for the passages `ids`, one after another.
@@ -494,19 +1046,7 @@ impl FootagePane {
         let run = self.script.run;
         let stop = Arc::new(AtomicBool::new(false));
         self.script.running = Some(Arc::clone(&stop));
-        let mut asker = Asker {
-            dirs,
-            keys: [Source::Pexels, Source::Pixabay].map(|source| (source, key_of(studio, source))),
-            tube: !self.script.without_tube,
-            tongue: tongue_of(studio),
-            channels: studio.prefs.footage_channels.clone(),
-            lost: Vec::new(),
-            photos: self.script.photos,
-            kit: None,
-            shut: HashSet::new(),
-            seen: HashSet::new(),
-            stop,
-        };
+        let mut asker = self.asker(dirs, stop, studio);
         apart(
             move || {
                 for (id, sought) in wanted {
@@ -539,8 +1079,7 @@ impl FootagePane {
         let Some(find) = found.cloned() else {
             return;
         };
-        passage.details = None;
-        passage.note.clear();
+        passage.unpick();
         passage.picked = Some(find.clone());
         let sought = passage.sought();
         if let Find::Tube(video) = find {
@@ -596,21 +1135,28 @@ impl FootagePane {
 
     /// The scene a picked video is cut to.
     pub(super) fn script_cut(&self, card: &str) -> Option<(Scene, Arc<Details>)> {
-        let id: i32 = card.strip_prefix("cut-")?.parse().ok()?;
-        let passage = self
-            .script
-            .passages
-            .iter()
-            .find(|passage| passage.id == id)?;
-        let details = Arc::clone(passage.details.as_ref()?);
-        let long = (passage.seconds * 10.0).ceil() / 10.0;
+        // `cut-7` is passage 7's scene, `cut-7-1` the one after it.
+        let mut parts = card.strip_prefix("cut-")?.splitn(2, '-');
+        let id: i32 = parts.next()?.parse().ok()?;
+        let nth: usize = parts.next().map_or(Some(0), |nth| nth.parse().ok())?;
+        let passage = (self.script.passages.iter()).find(|passage| passage.id == id)?;
+        let (details, at) = match nth.checked_sub(1) {
+            None => (passage.details.as_ref()?, passage.at),
+            Some(nth) => {
+                let shot = passage.more.get(nth)?;
+                (&shot.details, shot.at)
+            }
+        };
+        let long = (passage.each() * 10.0).ceil() / 10.0;
+        // The passage may have been found longer since it was chosen for.
+        let at = at.min((details.video.duration - long).max(0.0));
         let scene = Scene {
             id: -1,
-            start: passage.at,
-            end: passage.at + long,
+            start: at,
+            end: at + long,
             peak: 0,
         };
-        Some((scene, details))
+        Some((scene, Arc::clone(details)))
     }
 
     /// An item of a free library offered for a passage.
@@ -647,40 +1193,53 @@ impl FootagePane {
             studio.notify(&t("footage.stillReading"), true);
             return;
         }
-        // Along the narration where there is one: the passages stretched
-        // to its length, since how fast it is read is only guessed.
-        let voice = studio.narration();
-        let start = match voice {
-            Some((start, length)) => {
-                let said: f64 = self
-                    .script
-                    .passages
-                    .iter()
-                    .map(|passage| passage.seconds)
-                    .sum();
-                let pace = length / said.max(0.1);
-                for passage in &mut self.script.passages {
-                    passage.seconds *= pace;
-                }
-                start
-            }
-            None => f64::from(studio.playhead.max(0.0)),
-        };
-        let Some(lane) = studio.lane_for_footage() else {
+        if self.script.laying.is_some() {
             return;
-        };
+        }
+        if self.hear(After::Lay, studio) {
+            return;
+        }
+        // Those laid before are where they were, and one picked anew goes
+        // over the one before it. With nothing new, all of them.
+        let none_new =
+            (self.script.passages.iter()).all(|passage| passage.picked.is_none() || passage.laid);
+        if none_new {
+            self.script.laid_from = None;
+            for passage in &mut self.script.passages {
+                passage.laid = false;
+            }
+        }
+        let voice = self.pace(studio);
+        let start = voice
+            .or(self.script.laid_from)
+            .unwrap_or_else(|| f64::from(studio.playhead.max(0.0)));
+        self.script.laid_from = Some(start);
         let mut at = start;
         let mut wanted = Vec::new();
-        for passage in &self.script.passages {
-            let card = match &passage.picked {
-                Some(Find::Tube(_)) if passage.details.is_some() => format!("cut-{}", passage.id),
-                Some(Find::Stock(item)) => format!("item-{}", item.id),
-                _ => String::new(),
-            };
-            if !card.is_empty() {
-                wanted.push((card, at, passage.seconds));
+        for passage in &mut self.script.passages {
+            let mut cards = Vec::new();
+            match &passage.picked {
+                Some(Find::Tube(_)) if passage.details.is_some() => {
+                    cards.push(format!("cut-{}", passage.id));
+                    cards.extend(
+                        (1..=passage.more.len()).map(|nth| format!("cut-{}-{nth}", passage.id)),
+                    );
+                }
+                Some(Find::Stock(item)) => cards.push(format!("item-{}", item.id)),
+                _ => {}
+            }
+            // Said too fast to be seen: the one before it stays up.
+            if !cards.is_empty() && !passage.laid && passage.each() >= 0.2 {
+                passage.laid = true;
+                let each = passage.each();
+                for (nth, card) in cards.into_iter().enumerate() {
+                    wanted.push((card, at + each * nth as f64, each));
+                }
             }
             at += passage.seconds;
+        }
+        if wanted.is_empty() {
+            return;
         }
         studio.notify(
             &if voice.is_some() {
@@ -690,13 +1249,42 @@ impl FootagePane {
             },
             false,
         );
+        self.script.lays += 1;
+        let run = self.script.lays;
+        self.script.laying = Some(Laying {
+            run,
+            total: wanted.len(),
+            left: wanted.len(),
+            scenes: Vec::new(),
+        });
         for (card, start, seconds) in wanted {
             let then = Then::Lay {
-                lane: lane.clone(),
+                run,
                 start,
                 seconds,
             };
-            self.want(&card, then, studio);
+            if !self.want(&card, then, studio) {
+                self.scene_here(run, None, studio);
+            }
+        }
+        self.save_script();
+    }
+
+    /// What the shelf is at, in words; empty when it is at nothing.
+    fn stage(&self) -> String {
+        let script = &self.script;
+        if script.hearing {
+            return t("footage.voiceHearing");
+        }
+        if let Some((done, total)) = script.auto {
+            return tf("footage.autoProgress", &[&done, &total]);
+        }
+        match &script.laying {
+            Some(laying) => {
+                let done = laying.total - laying.left;
+                tf("footage.layProgress", &[&done, &laying.total])
+            }
+            None => String::new(),
         }
     }
 
@@ -754,7 +1342,7 @@ impl FootagePane {
                             read.map_or_else(
                                 || self.thumb(video),
                                 |details| {
-                                    self.picture_of(details, passage.at + passage.seconds / 2.0)
+                                    self.picture_of(details, passage.at + passage.each() / 2.0)
                                 },
                             ),
                             read.map(|_| clock(passage.at, true)).unwrap_or_default(),
@@ -772,6 +1360,8 @@ impl FootagePane {
                     found: (passage.finds.as_ref()).map_or(-1, |finds| finds.len() as i32),
                     note: passage.note.as_str().into(),
                     picked: passage.picked.is_some(),
+                    unsure: passage.unsure,
+                    more: passage.more.len() as i32,
                     progress: self.progress(&card),
                     ready: self.file_of(&card).is_some(),
                     card: card.into(),
@@ -808,7 +1398,16 @@ impl FootagePane {
             .passages
             .iter()
             .filter(|passage| passage.picked.is_some());
-        page.set_picked(picked.count() as i32);
+        let (laid, fresh): (Vec<&Passage>, Vec<&Passage>) =
+            picked.partition(|passage| passage.laid);
+        // What the button lays: the new ones, or all of them once more.
+        page.set_picked(if fresh.is_empty() {
+            laid.len()
+        } else {
+            fresh.len()
+        } as i32);
+        page.set_stage(self.stage().into());
+        page.set_auto_lays(!script.look_first);
     }
 }
 
@@ -829,26 +1428,40 @@ fn gemini_words(trouble: &gemini::Trouble) -> String {
 }
 
 /// Asks every shelf there is for one passage after another.
-struct Asker {
-    dirs: AppDirs,
+#[derive(Clone)]
+pub(super) struct Asker {
+    pub(super) dirs: AppDirs,
     keys: [(Source, String); 2],
-    tube: bool,
+    pub(super) tube: bool,
     /// What YouTube is searched in: a place in [`TONGUES`].
-    tongue: usize,
+    pub(super) tongue: usize,
     /// The channels searched before the whole of YouTube, and those that
     /// turned out not to be there.
-    channels: Vec<String>,
-    lost: Vec<String>,
+    pub(super) channels: Vec<String>,
+    pub(super) lost: Vec<String>,
     photos: bool,
-    kit: Option<footage::Kit>,
+    pub(super) kit: Option<footage::Kit>,
     /// The shelves that turned a search away: left alone for the rest.
     shut: HashSet<&'static str>,
     /// What was offered before: last in line the next time.
     seen: HashSet<String>,
-    stop: Arc<AtomicBool>,
+    pub(super) stop: Arc<AtomicBool>,
 }
 
 impl Asker {
+    /// YouTube's alone, in each language picked.
+    pub(super) fn tubes(&mut self, sought: &Sought) -> Result<Vec<Video>, Failed> {
+        let mut found: Vec<Video> = Vec::new();
+        for (tongue, words) in sought.spoken(self.tongue) {
+            for video in self.videos(tongue, &words, sought.seconds)? {
+                if found.iter().all(|held| held.id != video.id) {
+                    found.push(video);
+                }
+            }
+        }
+        Ok(found)
+    }
+
     fn look(&mut self, sought: &Sought) -> Result<Vec<Find>, Failed> {
         let mut why = None;
         let mut found = Vec::new();
@@ -1052,46 +1665,191 @@ impl Studio {
         chosen.or(longest).map(|(start, end)| (start, end - start))
     }
 
-    /// A lane of its own for a script's pictures: under everything, so
-    /// titles and captions stay on top, or over it all where the timeline
-    /// already has pictures they are to cover.
-    fn lane_for_footage(&mut self) -> Option<String> {
-        let pictures = doc_view::items(self.doc()).iter().any(|(_, item)| {
-            matches!(
-                doc_view::kind(self.doc(), item),
-                doc_view::Kind::Video | doc_view::Kind::Image
-            )
-        });
-        let before = doc_view::lanes(self.doc());
-        self.apply(Command::AddTrack { bottom: !pictures });
-        (doc_view::lanes(self.doc()).into_iter())
-            .find(|lane| !before.contains(lane))
-            .map(|lane| lane.to_string())
+    /// The narration's clips, by the recording they are of: what of it is
+    /// heard, and when.
+    fn narration_clips(&self) -> Vec<Recording> {
+        let Some((start, length)) = self.narration() else {
+            return Vec::new();
+        };
+        let mut lanes: HashMap<LaneId, (f64, f64)> = HashMap::new();
+        let audio: Vec<_> = (doc_view::items(self.doc()).into_iter())
+            .filter(|(_, item)| doc_view::kind(self.doc(), item) == doc_view::Kind::Audio)
+            .collect();
+        for (_, item) in &audio {
+            let (from, to) = (doc_view::start_s(item), doc_view::end_s(item));
+            let span = lanes.entry(item.lane).or_insert((from, to));
+            *span = (span.0.min(from), span.1.max(to));
+        }
+        let lane = (lanes.iter())
+            .find(|(_, span)| {
+                **span == (start, start + length)
+                    || (span.0 == start && (span.1 - span.0 - length).abs() < 1e-6)
+            })
+            .map(|(lane, _)| *lane);
+        let mut found: Vec<Recording> = Vec::new();
+        for (_, item) in audio.iter().filter(|(_, item)| Some(item.lane) == lane) {
+            let Some(media) = doc_view::media_of(self.committed(), item) else {
+                continue;
+            };
+            let stream = match &item.content {
+                concat_doc::model::Content::Media(cut) => cut.stream,
+                _ => None,
+            };
+            let speed = doc_view::speed(item);
+            // Played backwards, it says nothing.
+            if speed <= 0.0 {
+                continue;
+            }
+            let from = doc_view::in_point_s(item);
+            let piece = Piece {
+                from,
+                to: from + doc_view::len_s(item) * speed,
+                at: doc_view::start_s(item),
+                speed,
+            };
+            match (found.iter_mut()).find(|held| held.path == media.path && held.stream == stream) {
+                Some(held) => held.pieces.push(piece),
+                None => found.push(Recording {
+                    path: media.path.clone(),
+                    stream,
+                    pieces: vec![piece],
+                }),
+            }
+        }
+        found
     }
 
-    /// One of a script's pictures on its lane, held to its passage and
-    /// silent: the narration is what is heard.
-    pub(super) fn lay_footage(&mut self, media: MediaId, lane: &str, start: f64, seconds: f64) {
-        let lanes = doc_view::lanes(self.doc());
-        let Some(lane) = doc_view::parse::<LaneId>(lane).filter(|lane| lanes.contains(lane)) else {
+    /// A script's pictures on a lane of their own, each held to its moment
+    /// and silent - the narration is what is heard - and all one step to
+    /// undo. Under everything, so titles and captions stay on top, or over
+    /// it all where the timeline already has pictures they are to cover.
+    fn lay_scenes(&mut self, mut scenes: Vec<Laid>) {
+        use concat_doc::commands;
+        scenes.sort_by(|a, b| a.start.total_cmp(&b.start));
+        self.flush_commit();
+        let Some(mut document) = self.session.as_ref().map(|session| session.document()) else {
             return;
         };
-        // To the frame, so one ends where the next begins.
-        let rate = doc_view::frame_rate(self.doc());
+        let rate = doc_view::frame_rate(&document);
         let snapped = |seconds: f64| {
             let at = doc_view::tick(seconds);
             rate.snap(at, concat_doc::Snap::Nearest).unwrap_or(at)
         };
-        let (from, to) = (snapped(start), snapped(start + seconds));
-        if let Some(len) = (to - from).to_len() {
-            self.apply(Command::LayClip {
-                media,
-                lane,
-                start: from,
-                len,
+        // Made on a copy first, for the ids each step needs of the one
+        // before; the same steps on the project give the same.
+        let mut edits = Vec::new();
+        let mut make = |document: &mut concat_doc::Document<_>, edit: Command| match commands::made(
+            document, &edit,
+        ) {
+            Ok((after, applied)) => {
+                *document = after;
+                edits.push(edit);
+                applied.created
+            }
+            Err(error) => {
+                log::warn!("footage: a scene is not laid: {error}");
+                None
+            }
+        };
+        let pictures = doc_view::items(&document).iter().any(|(_, item)| {
+            matches!(
+                doc_view::kind(&document, item),
+                doc_view::Kind::Video | doc_view::Kind::Image
+            )
+        });
+        let before = doc_view::lanes(&document);
+        make(&mut document, Command::AddTrack { bottom: !pictures });
+        let lane = (doc_view::lanes(&document).into_iter()).find(|lane| !before.contains(lane));
+        let Some(lane) = lane else {
+            return;
+        };
+        for scene in scenes {
+            let held = doc_view::bin(&document)
+                .find(|(_, media)| media.path == scene.media.path)
+                .map(|(id, _)| id);
+            let media = held.or_else(|| {
+                make(&mut document, Command::AddMedia { media: scene.media })
+                    .and_then(|id| id.typed())
             });
+            // To the frame, so one ends where the next begins.
+            let (from, to) = (snapped(scene.start), snapped(scene.start + scene.seconds));
+            if let (Some(media), Some(len)) = (media, (to - from).to_len()) {
+                let laid = Command::LayClip {
+                    media,
+                    lane,
+                    start: from,
+                    len,
+                };
+                make(&mut document, laid);
+            }
+        }
+        self.apply(Command::Batch { commands: edits });
+    }
+}
+
+/// A recording of the narration, and the pieces of it on the timeline.
+#[derive(Clone, Debug, PartialEq)]
+struct Recording {
+    path: String,
+    stream: Option<u32>,
+    pieces: Vec<Piece>,
+}
+
+/// From where to where of the recording, and when that is heard.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Piece {
+    from: f64,
+    to: f64,
+    at: f64,
+    speed: f64,
+}
+
+/// The words of the narration and when each is said on the timeline. Each
+/// recording is heard whole, once: one cut at its pauses is hundreds of
+/// clips, and heard a clip at a time says little.
+fn listen(
+    dirs: &AppDirs,
+    recordings: &[Recording],
+    model: &str,
+    language: Option<&str>,
+    stop: &AtomicBool,
+) -> Result<Vec<(f64, String)>, Failed> {
+    let mut words: Vec<(f64, String)> = Vec::new();
+    for recording in recordings {
+        if stop.load(Ordering::Relaxed) {
+            return Err(None);
+        }
+        let from = (recording.pieces.iter()).fold(f64::MAX, |least, piece| least.min(piece.from));
+        let to = (recording.pieces.iter()).fold(0.0_f64, |most, piece| most.max(piece.to));
+        let request = concat_speech::transcribe::TranscribeRequest {
+            path: recording.path.clone(),
+            audio_stream: recording.stream,
+            source_start: from,
+            window: to - from,
+            model_id: model.to_owned(),
+            language: language.map(str::to_owned),
+        };
+        // In a process of its own where one starts, as captions are.
+        let apart = (std::env::current_exe().ok())
+            .and_then(|program| concat_speech::apart::transcribe(&program, dirs, &request, |_| {}));
+        let heard = apart
+            .unwrap_or_else(|| {
+                concat_speech::transcribe::Transcriber::new().transcribe(dirs, &request, |_| {})
+            })
+            .map_err(|halt| Some(halt.to_string()))?;
+        for word in heard.iter().flat_map(|segment| &segment.words) {
+            let at = from + word.start;
+            let piece = (recording.pieces.iter()).find(|piece| piece.from <= at && at < piece.to);
+            if let Some(piece) = piece {
+                words.push((
+                    piece.at + (at - piece.from) / piece.speed,
+                    word.text.clone(),
+                ));
+            }
         }
     }
+    words.sort_by(|a, b| a.0.total_cmp(&b.0));
+    Ok(words)
 }
 
 #[cfg(test)]

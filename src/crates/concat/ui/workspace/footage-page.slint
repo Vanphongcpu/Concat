@@ -74,6 +74,10 @@ export struct PassageData {
     /// What is looked for, in English and in Vietnamese.
     words: string,
     vi: string,
+    /// Chosen by the app without the words being heard in it.
+    unsure: bool,
+    /// How many scenes it has after the first.
+    more: int,
     seconds: float,
     busy: bool,
     /// How many pictures are offered; below nought before it is looked for.
@@ -187,6 +191,12 @@ export global Footage {
     callback passage-words(id: int, text: string);
     callback passage-vi(id: int, text: string);
     callback split-stop();
+    /// The whole of it at once, and whether what it chose is laid too.
+    callback auto();
+    callback auto-lay(on: bool);
+    in property <bool> auto-lays;
+    /// What the shelf is at; empty when at nothing.
+    in property <string> stage;
     callback gemini-edited(text: string);
     callback gemini-saved();
     callback gemini-forgotten();
@@ -1472,6 +1482,10 @@ component PassageRow inherits Rectangle {
             color: Theme.fg-dim;
             font-size: Theme.fs-xs;
         }
+        if root.item.picked && root.item.more > 0: Words {
+            text: I18n.t1("footage.moreScenes", root.item.more + 1);
+        }
+        if root.item.picked && root.item.unsure: Words { text: I18n.t("footage.autoUnsure"); }
         if root.item.note != "": Words { text: root.item.note; }
         if !root.item.busy && root.item.found == 0: Words { text: I18n.t("footage.passageNone"); }
         if !root.open && !root.item.picked && root.item.found > 0: Text {
@@ -1525,17 +1539,33 @@ component ScriptShelf inherits VerticalLayout {
         Button {
             block: true;
             primary: !Footage.cutting;
-            label: Footage.cutting ? I18n.t("footage.stop") : I18n.t("footage.scriptSplit");
+            label: Footage.cutting ? I18n.t("footage.stop") : I18n.t("footage.auto");
             enabled: Footage.script != "";
             clicked => {
                 if (Footage.cutting) {
                     Footage.split-stop();
                 } else {
-                    Footage.script-split();
+                    Footage.auto();
                 }
             }
         }
         if Footage.cutting: Words { text: I18n.t("footage.geminiReading"); }
+        Words {
+            text: I18n.t("footage.autoHint");
+            color: Theme.fg-dim;
+        }
+        Choice {
+            text: I18n.t("footage.autoLay");
+            on: Footage.auto-lays;
+            toggled(on) => { Footage.auto-lay(on); }
+        }
+        WhereToLook { }
+        Button {
+            block: true;
+            label: I18n.t("footage.splitOnly");
+            enabled: Footage.script != "" && !Footage.cutting;
+            clicked => { Footage.script-split(); }
+        }
         GeminiPanel { }
         Words { text: I18n.t("footage.requestHint"); }
         Rectangle {
@@ -1582,19 +1612,36 @@ component ScriptShelf inherits VerticalLayout {
             }
             Button {
                 block: true;
-                primary: Footage.picked == 0;
-                label: Footage.looking ? I18n.t("footage.stop") : I18n.t("footage.lookAll");
+                primary: true;
+                label: Footage.looking ? I18n.t("footage.stop") : I18n.t("footage.auto");
                 clicked => {
                     if (Footage.looking) {
                         Footage.look-stop();
                     } else {
-                        Footage.look-all();
+                        Footage.auto();
                     }
                 }
             }
         }
+        if Footage.stage != "": Text {
+            text: Footage.stage;
+            color: Theme.accent;
+            font-size: Theme.fs-prose;
+            wrap: word-wrap;
+        }
         if Footage.script-note != "": Words { text: Footage.script-note; }
+        Choice {
+            text: I18n.t("footage.autoLay");
+            on: Footage.auto-lays;
+            toggled(on) => { Footage.auto-lay(on); }
+        }
         WhereToLook { }
+        Button {
+            block: true;
+            enabled: !Footage.looking;
+            label: I18n.t("footage.lookMyself");
+            clicked => { Footage.look-all(); }
+        }
         Choice {
             text: I18n.t("footage.withTube");
             on: Footage.tube-wanted;

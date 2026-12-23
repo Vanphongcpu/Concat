@@ -1669,7 +1669,7 @@ fn shelves(
         // The shelves are built from every package and only the entries are
         // narrowed: a strip that lost a segment because a search matched
         // nothing on it would move under the pointer as you typed.
-        let name = meta.name.clone();
+        let name = crate::i18n::package_name(package);
         let description = meta.description.clone();
         let starred = favourites.iter().any(|held| held == &meta.id);
         let shown = if view.favourites {
@@ -1678,7 +1678,9 @@ fn shelves(
             // Across every shelf while a query is live. Someone typing
             // "echo" wants the echo, not the echo that happens to be filed
             // where they were already looking.
-            name.to_lowercase().contains(&query) || description.to_lowercase().contains(&query)
+            name.to_lowercase().contains(&query)
+                || meta.name.to_lowercase().contains(&query)
+                || description.to_lowercase().contains(&query)
         } else if !view.category.is_empty() {
             package.matches_category(&view.category)
         } else if view.group >= 0 {
@@ -2600,7 +2602,7 @@ fn chain_rows(chain: &[&Effect]) -> (Vec<AppliedEntryData>, Vec<AppliedParamData
         rows.push(AppliedEntryData {
             id: entry.package.as_str().into(),
             name: package
-                .map(|package| package.manifest.effect.name.clone())
+                .map(crate::i18n::package_name)
                 .unwrap_or_else(|| label_of(&entry.package))
                 .into(),
             on: entry.enabled,
@@ -2936,7 +2938,7 @@ fn upgraded_effects(pairs: &[(String, String)]) -> Vec<String> {
         .map(|(old, new)| {
             let new = catalogue
                 .get(new)
-                .map(|package| package.manifest.effect.name.clone())
+                .map(crate::i18n::package_name)
                 .unwrap_or_else(|| label_of(new));
             format!("{} → {new}", label_of(old))
         })

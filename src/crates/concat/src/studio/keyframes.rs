@@ -1028,7 +1028,7 @@ impl Studio {
         };
         let name = Catalogue::builtin()
             .get(&cut.effect.package)
-            .map(|package| package.manifest.effect.name.clone())
+            .map(crate::i18n::package_name)
             .unwrap_or_else(|| label_of(&cut.effect.package));
         crate::ui::SelectedTransitionData {
             present: true,
@@ -1232,7 +1232,7 @@ impl Studio {
                 .cut_in
                 .as_ref()
                 .and_then(|cut| Catalogue::builtin().get(&cut.effect.package))
-                .map(|package| package.manifest.effect.name.clone())
+                .map(crate::i18n::package_name)
                 .unwrap_or_default()
                 .into(),
             transition_duration: clip

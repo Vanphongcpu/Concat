@@ -35,6 +35,7 @@ use slint::SharedString;
 use crate::i18n::{t, tf};
 use crate::panes::Msg;
 use crate::studio::Studio;
+mod auto;
 mod script;
 pub use script::ScriptMsg;
 
@@ -61,10 +62,11 @@ pub enum Then {
     Bin,
     /// Onto this lane, or the first with room, at this moment.
     Place(Option<String>, f64),
-    /// One of a script's: on its lane, at its moment, held to its length
-    /// and silent.
+    /// One of a script's: laid with the others when all are here, at its
+    /// moment and held to its length.
     Lay {
-        lane: String,
+        /// Which time of laying it is of.
+        run: u64,
         start: f64,
         seconds: f64,
     },
@@ -276,6 +278,7 @@ impl FootagePane {
     /// is a blank it must not read.
     pub fn update(&mut self, msg: FootageMsg, studio: &mut Studio) {
         self.dirty.set(true);
+        self.come_home(studio);
         match msg {
             FootageMsg::Script(msg) => self.update_script(msg, studio),
             FootageMsg::Shown(on) => {
@@ -289,7 +292,6 @@ impl FootagePane {
             }
             FootageMsg::Shelf(shelf) => {
                 self.shelf = (shelf.max(0) as usize).min(SCRIPT);
-                self.read_script();
                 self.forget_results();
                 self.keyless = false;
                 self.key.clear();
@@ -484,15 +486,21 @@ impl FootagePane {
                     job.cancel.store(true, Ordering::Relaxed);
                 }
             }
-            FootageMsg::Fetch(card) => self.want(&card, Then::Keep, studio),
+            FootageMsg::Fetch(card) => {
+                self.want(&card, Then::Keep, studio);
+            }
             FootageMsg::CutAll => self.all_scenes(studio, &Then::Keep),
             FootageMsg::BinAll => self.all_scenes(studio, &Then::Bin),
-            FootageMsg::Preview(card) => self.want(&card, Then::Look, studio),
+            FootageMsg::Preview(card) => {
+                self.want(&card, Then::Look, studio);
+            }
             FootageMsg::Add(card) => {
                 let start = f64::from(studio.playhead.max(0.0));
                 self.want(&card, Then::Place(None, start), studio);
             }
-            FootageMsg::Bin(card) => self.want(&card, Then::Bin, studio),
+            FootageMsg::Bin(card) => {
+                self.want(&card, Then::Bin, studio);
+            }
             FootageMsg::Page(card) => {
                 let page = match card.strip_prefix("tube-") {
                     Some(id) => Some(format!("https://www.youtube.com/watch?v={id}")),
@@ -528,8 +536,24 @@ impl FootagePane {
                             self.finish(&card, &path, then, studio);
                         }
                     }
-                    Err(Some(why)) => studio.notify(&why, true),
-                    Err(None) => {}
+                    Err(why) => {
+                        let laid = (job.then.iter())
+                            .filter_map(|then| match then {
+                                Then::Lay { run, .. } => Some(*run),
+                                _ => None,
+                            })
+                            .collect::<Vec<_>>();
+                        if !laid.is_empty() {
+                            self.script_failed(&card, why.as_deref().unwrap_or_default());
+                        }
+                        // Of many laid, the count at the end says it.
+                        if let Some(why) = why.filter(|_| laid.is_empty()) {
+                            studio.notify(&why, true);
+                        }
+                        for run in laid {
+                            self.scene_here(run, None, studio);
+                        }
+                    }
                 }
             }
             FootageMsg::Kept(kept) => self.kept = kept,
@@ -537,6 +561,27 @@ impl FootagePane {
                 // One that would not come is not asked for again.
                 let picture = picture.as_ref().map(crate::host::image_of);
                 (self.pictures.borrow_mut()).insert(key, picture.unwrap_or_default());
+            }
+            FootageMsg::Adopted(
+                Then::Lay {
+                    run,
+                    start,
+                    seconds,
+                },
+                result,
+            ) => {
+                let scene = match result {
+                    Ok(media) => Some(script::Laid {
+                        media,
+                        start,
+                        seconds,
+                    }),
+                    Err(why) => {
+                        log::warn!("footage: a scene did not reach the project: {why}");
+                        None
+                    }
+                };
+                self.scene_here(run, scene, studio);
             }
             FootageMsg::Adopted(then, result) => match result {
                 Ok(media) => studio.take_footage(media, then),
@@ -800,15 +845,16 @@ impl FootagePane {
 
     /// Does `then` with a card's thing, fetching it first when it is not
     /// here.
-    pub fn want(&mut self, card: &str, then: Then, studio: &mut Studio) {
+    /// Whether there was anything to fetch.
+    pub fn want(&mut self, card: &str, then: Then, studio: &mut Studio) -> bool {
         self.dirty.set(true);
         if then != Then::Keep && studio.session.is_none() {
             studio.notify(&t("sounds.openProjectFirst"), true);
-            return;
+            return false;
         }
         if let Some(path) = self.file_of(card) {
             self.finish(card, &path, then, studio);
-            return;
+            return true;
         }
         // To look at a film of a free shelf, its smallest copy will do.
         let small = then == Then::Look && card.starts_with("item-");
@@ -821,10 +867,10 @@ impl FootagePane {
             if !held.then.contains(&then) {
                 held.then.push(then);
             }
-            return;
+            return true;
         }
         let Some(dirs) = self.dirs.clone() else {
-            return;
+            return false;
         };
         let cancel = Arc::new(AtomicBool::new(false));
         let lines = self.most();
@@ -832,7 +878,7 @@ impl FootagePane {
             card.strip_prefix("item-")
         {
             let Some(item) = self.item(id).cloned() else {
-                return;
+                return false;
             };
             let (cancel, job) = (Arc::clone(&cancel), job.clone());
             Box::new(move || in_turn(|| get_item(&dirs, &item, lines, small, &cancel, &job)))
@@ -840,7 +886,7 @@ impl FootagePane {
             let (cancel, job) = (Arc::clone(&cancel), job.clone());
             Box::new(move || in_turn(|| get_scene(&dirs, &details, &scene, lines, &cancel, &job)))
         } else {
-            return;
+            return false;
         };
         if matches!(then, Then::Place(..)) {
             studio.notify(&t("footage.fetchingToPlace"), false);
@@ -857,6 +903,7 @@ impl FootagePane {
         apart(work, move |studio, result| {
             studio.handle(Msg::Footage(FootageMsg::Fetched(job, result)));
         });
+        true
     }
 
     /// The thing is at `path`: `then`.
@@ -1578,15 +1625,6 @@ impl Studio {
         let Some(media) = id else {
             return;
         };
-        if let Then::Lay {
-            lane,
-            start,
-            seconds,
-        } = then
-        {
-            self.lay_footage(media, &lane, start, seconds);
-            return;
-        }
         let Then::Place(track_id, start) = then else {
             self.notify(&tf("footage.inBin", &[&name]), false);
             return;

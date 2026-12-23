@@ -1889,6 +1889,13 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             let msg = ScriptMsg::Rewrite;
             state.handle(Msg::Footage(FootageMsg::Script(msg)));
         }));
+        page.on_auto(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::Script(ScriptMsg::Auto)));
+        }));
+        page.on_auto_lay(on_window!(|state, on: bool| {
+            let msg = ScriptMsg::AutoLay(on);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
         page.on_look_all(on_window!(|state| {
             let msg = ScriptMsg::LookAll;
             state.handle(Msg::Footage(FootageMsg::Script(msg)));

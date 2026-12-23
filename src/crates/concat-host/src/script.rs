@@ -304,6 +304,13 @@ const LOOSE: &str = "và là của thì mà đã đang sẽ bị được cho v�
     cuộc sự việc điều lúc năm ngày tháng giờ hôm nay kiểu tức chính bỗng đều cùng nhau mấy bạn kể nghe đây trở \
     thành bắt đầu tiếp tục xảy đúng thật đột nhiên hiện dần gần khoảng tận suốt nhờ tuyệt";
 
+/// Whether `word`, in small letters, is one of those that say nothing of a
+/// picture.
+pub(crate) fn loose(word: &str) -> bool {
+    static HELD: std::sync::OnceLock<std::collections::HashSet<&str>> = std::sync::OnceLock::new();
+    (HELD.get_or_init(|| LOOSE.split_whitespace().collect())).contains(word)
+}
+
 /// The Vietnamese words to look for `text` by: the things the glossary
 /// knows and the names, as the text writes them; where those are few, the
 /// phrases between its loose words. Empty for a text in English.
@@ -417,6 +424,99 @@ pub fn phrases(text: &str) -> String {
         }
     }
     found.join(", ")
+}
+
+/// When each of `texts`, the passages of a narration in order, begins to be
+/// said, by the `words` heard in its recording and when. None where what is
+/// heard is not this narration.
+///
+/// The two never agree to the word - a number is read out, a name is
+/// misheard - so what is gone by is every run of three words that is in
+/// both and in each once, and the words are counted from there.
+pub fn timed(texts: &[&str], words: &[(f64, String)]) -> Option<Vec<f64>> {
+    use std::collections::HashMap;
+    let mut firsts = Vec::new();
+    let mut written: Vec<String> = Vec::new();
+    for text in texts {
+        firsts.push(written.len());
+        written.extend(crate::footage::heard(text));
+    }
+    let mut spoken: Vec<(f64, String)> = Vec::new();
+    for (at, word) in words {
+        // One heard "word" may be several here.
+        spoken.extend(
+            crate::footage::heard(word)
+                .into_iter()
+                .map(|word| (*at, word)),
+        );
+    }
+    if written.len() < 3 || spoken.len() < 3 {
+        return None;
+    }
+    let heard: Vec<&str> = spoken.iter().map(|(_, word)| word.as_str()).collect();
+    let said: Vec<&str> = written.iter().map(String::as_str).collect();
+    fn once<'a>(words: &'a [&'a str]) -> HashMap<&'a [&'a str], Option<usize>> {
+        let mut found = HashMap::new();
+        for (at, run) in words.windows(3).enumerate() {
+            found
+                .entry(run)
+                .and_modify(|held| *held = None)
+                .or_insert(Some(at));
+        }
+        found
+    }
+    let there = once(&heard);
+    let mut pairs: Vec<(usize, usize)> = (once(&said).into_iter())
+        .filter_map(|(run, at)| Some((at?, (*there.get(run)?)?)))
+        .collect();
+    pairs.sort_unstable();
+    // The longest chain of them that goes forward in both.
+    let mut ends: Vec<usize> = Vec::new();
+    let mut before: Vec<Option<usize>> = vec![None; pairs.len()];
+    for nth in 0..pairs.len() {
+        let place = ends.partition_point(|end| pairs[*end].1 < pairs[nth].1);
+        before[nth] = place.checked_sub(1).map(|place| ends[place]);
+        if place == ends.len() {
+            ends.push(nth);
+        } else {
+            ends[place] = nth;
+        }
+    }
+    let mut chain = Vec::new();
+    let mut next = ends.last().copied();
+    while let Some(nth) = next {
+        chain.push(pairs[nth]);
+        next = before[nth];
+    }
+    chain.reverse();
+    if chain.len() < 3.max(written.len() / 25) {
+        return None;
+    }
+    // Each run is three words, each with its moment.
+    let mut held: Vec<(usize, usize)> = (chain.iter())
+        .flat_map(|(written, spoken)| (0..3).map(move |nth| (written + nth, spoken + nth)))
+        .collect();
+    held.sort_unstable();
+    held.dedup_by_key(|pair| pair.0);
+    let mut starts: Vec<f64> = Vec::new();
+    for first in firsts {
+        // The first word itself, or as many words before the next one known
+        // as it is written before it: a pause is between two words, and no
+        // part of it is shared out.
+        let next = held.partition_point(|(written, _)| *written < first);
+        let floor = next.checked_sub(1).map_or(0, |last| held[last].1 + 1);
+        let nth = match held.get(next) {
+            Some((written, spoken)) => (spoken + first)
+                .saturating_sub(*written)
+                .max(floor.min(*spoken)),
+            None => held
+                .last()
+                .map_or(0, |(written, spoken)| spoken + first - written),
+        };
+        let at = spoken[nth.min(spoken.len() - 1)].0;
+        starts.push(at.max(starts.last().copied().unwrap_or(0.0)));
+    }
+    Some(starts)
 }
 
 /// How the words are to be chosen: said to an assistant, and to Gemini.
@@ -845,6 +945,39 @@ mod tests {
         ] {
             assert_eq!(phrases(text), words, "{text}");
         }
+    }
+
+    #[test]
+    fn passages_are_timed_by_the_recording() {
+        let texts = [
+            "Tàu sân bay Mỹ tiến vào Biển Đỏ hôm 12 tháng 3.",
+            "Houthi nói đã phóng tên lửa ra khơi.",
+            "Giá dầu tăng vọt chỉ sau một đêm.",
+        ];
+        // Read with a pause after the first, a number said out and a name
+        // misheard.
+        let said = [
+            (0.0, "Tàu sân bay Mỹ tiến vào Biển Đỏ hôm mười hai tháng ba"),
+            (20.0, "Hu thi nói đã phóng tên lửa ra khơi"),
+            (26.0, "Giá dầu tăng vọt chỉ sau một đêm"),
+        ];
+        let words: Vec<(f64, String)> = (said.iter())
+            .flat_map(|(at, text)| {
+                (text.split(' ').enumerate())
+                    .map(move |(nth, word)| (at + nth as f64 * 0.3, word.to_owned()))
+            })
+            .collect();
+        let starts = timed(&texts, &words).expect("is this narration");
+        assert_eq!(starts[0], 0.0);
+        assert!(starts[1] >= 20.0 && starts[1] < 20.7, "{starts:?}");
+        assert!((starts[2] - 26.0).abs() < 0.01, "{starts:?}");
+        assert_eq!(
+            timed(
+                &["Một bài hoàn toàn khác về mèo hoang trên mái nhà"],
+                &words
+            ),
+            None
+        );
     }
 
     #[test]

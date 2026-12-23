@@ -176,6 +176,11 @@ impl Studio {
                 self.relink = Default::default();
                 self.unread_pending = None;
                 crate::host::next_project_epoch();
+                self.handle(crate::panes::Msg::Footage(
+                    crate::panes::footage::FootageMsg::Script(
+                        crate::panes::footage::ScriptMsg::Home,
+                    ),
+                ));
                 self.forget_art();
                 self.art_failed.clear();
                 self.art_stamp = None;

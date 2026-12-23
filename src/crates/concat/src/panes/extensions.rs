@@ -167,6 +167,7 @@ impl ExtensionsPane {
             selected: studio.selection.iter().cloned().collect::<HashSet<_>>(),
             locked,
             playhead: f64::from(studio.playhead.max(0.0)),
+            names: named().into_iter().collect(),
         };
         self.running = Some(held.head.id.clone());
         let name = held.head.name.clone();
@@ -211,12 +212,24 @@ impl ExtensionsPane {
     }
 }
 
+/// The transitions as the window calls them, by id.
+fn named() -> Vec<(String, String)> {
+    let catalogue = concat_effects::catalogue::Catalogue::builtin();
+    (transitions().into_iter())
+        .map(|(id, name)| {
+            let name = catalogue.get(&id).map_or(name, crate::i18n::package_name);
+            (id, name)
+        })
+        .collect()
+}
+
 /// What a list offers: each one's key, and its words.
 fn choices(ask: &Ask) -> Vec<(String, String)> {
     match &ask.kind {
         AskKind::Choice(list) => list.clone(),
         AskKind::Transition => {
-            let mut list = transitions();
+            let mut list = named();
+            list.sort_by_key(|(_, name)| name.to_lowercase());
             list.insert(0, (ANY.to_owned(), t("extensions.anyTransition")));
             list
         }

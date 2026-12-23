@@ -81,7 +81,8 @@ pub struct Search {
 }
 
 /// One video found.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Video {
     pub id: String,
     pub title: String,
@@ -160,7 +161,24 @@ pub struct Details {
     /// Where what is said in it is written, the likeliest to be right first.
     captions: Vec<Caption>,
     streams: Vec<Stream>,
-    asked: Instant,
+    /// None for a video only known by its name: asked before it is cut.
+    asked: Option<Instant>,
+}
+
+impl Details {
+    /// `video` as it was kept from another day: enough to name and to place
+    /// a scene of it, and YouTube is asked for the rest when it is cut.
+    pub fn kept(video: Video) -> Details {
+        Details {
+            video,
+            heat: Vec::new(),
+            license: String::new(),
+            board: None,
+            captions: Vec::new(),
+            streams: Vec::new(),
+            asked: None,
+        }
+    }
 }
 
 /// A language words are looked for in.
@@ -667,6 +685,13 @@ pub fn names(title: &str, words: &str, tongue: Tongue) -> bool {
     }
 }
 
+/// How much of `words` a video's name has, in thousandths.
+pub fn named(title: &str, words: &str, tongue: Tongue) -> usize {
+    let title = heard(title);
+    let title: Vec<&str> = title.iter().map(String::as_str).collect();
+    Wanted::new(words, tongue).found(&title)
+}
+
 /// The address a search is made at.
 fn address(search: &Search) -> String {
     let words = encoded(search.words.trim());
@@ -826,7 +851,7 @@ fn details(answer: &Value) -> Details {
             .max_by_key(|board| board.width),
         captions: captions(answer),
         streams: formats.iter().filter_map(stream).collect(),
-        asked: Instant::now(),
+        asked: Some(Instant::now()),
     }
 }
 
@@ -856,19 +881,105 @@ fn captions(answer: &Value) -> Vec<Caption> {
     found.into_iter().map(|(_, caption)| caption).collect()
 }
 
+/// What is said in a video, in one language, and when.
+#[derive(Clone, Debug)]
+pub struct Transcript {
+    pub tongue: Tongue,
+    lines: Vec<(f64, Vec<String>)>,
+}
+
+impl Transcript {
+    fn read(answer: &Value, tongue: Tongue) -> Option<Transcript> {
+        let lines: Vec<(f64, Vec<String>)> = (answer["events"].as_array()?.iter())
+            .filter_map(|event| {
+                let text: String = (event["segs"].as_array()?.iter())
+                    .filter_map(|part| part["utf8"].as_str())
+                    .collect();
+                let line = heard(&text);
+                // An automatic caption has a bare line's end between its lines.
+                (!line.is_empty()).then_some(())?;
+                Some((event["tStartMs"].as_f64()? / 1000.0, line))
+            })
+            .collect();
+        (!lines.is_empty()).then_some(Transcript { tongue, lines })
+    }
+
+    /// Where `words` are spoken of most, and how well, `1000` for all of
+    /// them. `text`, the narration they are for, settles between two such
+    /// places, and finds one alone when much of it is said there. Nothing
+    /// of `seconds` from there is in `taken`. `None` where not enough is
+    /// said to go by.
+    pub fn moment(
+        &self,
+        words: &str,
+        text: &str,
+        seconds: f64,
+        taken: &[(f64, f64)],
+    ) -> Option<(f64, usize)> {
+        let wanted = Wanted::new(words, self.tongue);
+        let narrated = heard(text);
+        let pairs: std::collections::BTreeSet<(&str, &str)> = (narrated.windows(2))
+            .filter(|_| self.tongue == Tongue::Vietnamese && crate::script::vietnamese(text))
+            .map(|pair| (pair[0].as_str(), pair[1].as_str()))
+            .filter(|(a, b)| !crate::script::loose(a) && !crate::script::loose(b))
+            .collect();
+        let score = |nth: usize| {
+            let start = self.lines[nth].0;
+            if (taken.iter()).any(|(from, to)| start < *to && start + seconds > *from) {
+                return 0;
+            }
+            let said: Vec<&str> = (self.lines[nth..].iter())
+                .take_while(|(at, _)| at - start < STRETCH)
+                .flat_map(|(_, words)| words.iter().map(String::as_str))
+                .collect();
+            let base = wanted.found(&said);
+            let there: std::collections::BTreeSet<(&str, &str)> = (said.windows(2))
+                .map(|pair| (pair[0], pair[1]))
+                .filter(|pair| pairs.contains(pair))
+                .collect();
+            if base == 0 && there.len() < 3 {
+                return 0;
+            }
+            base + there.len() * 500 / pairs.len().max(1)
+        };
+        let scores: Vec<usize> = (0..self.lines.len()).map(score).collect();
+        let best = *scores.iter().max().filter(|best| **best > 0)?;
+        // The first of the best, and in it the last line that still has it
+        // all: where they are said, not some seconds before.
+        let first = scores.iter().position(|score| *score == best)?;
+        let long = (scores[first..].iter())
+            .take_while(|score| **score == best)
+            .count();
+        let within = (first..first + long)
+            .take_while(|nth| self.lines[*nth].0 - self.lines[first].0 < STRETCH)
+            .last()?;
+        Some((self.lines[within].0, best))
+    }
+}
+
+/// What is said in a video in each of `tongues`, those that have it.
+pub fn transcripts(details: &Details, tongues: &[Tongue]) -> Vec<Transcript> {
+    (tongues.iter())
+        .filter_map(|tongue| {
+            (details.captions.iter())
+                .filter(|caption| caption.tongue == *tongue)
+                .take(2)
+                .find_map(|caption| {
+                    let bytes = crate::stock::get(&caption.url, None, 8 << 20).ok()?;
+                    Transcript::read(&serde_json::from_slice(&bytes).ok()?, *tongue)
+                })
+        })
+        .collect()
+}
+
 /// The moment of a video where words are spoken of most, by what is said
-/// in it: where that stretch starts. Each of `wanted` is held against the
-/// captions of its own language alone, the first of them first. `None` for
-/// a video with nothing written, or that does not say enough of them.
+/// in it. Each of `wanted` is held against the captions of its own language
+/// alone, the first of them first. `None` for a video with nothing written,
+/// or that does not say enough of them.
 pub fn said(details: &Details, wanted: &[(Tongue, String)]) -> Option<f64> {
     wanted.iter().find_map(|(tongue, words)| {
-        (details.captions.iter())
-            .filter(|caption| caption.tongue == *tongue)
-            .take(2)
-            .find_map(|caption| {
-                let bytes = crate::stock::get(&caption.url, None, 8 << 20).ok()?;
-                spoken(&serde_json::from_slice(&bytes).ok()?, words, *tongue)
-            })
+        let said = transcripts(details, &[*tongue]);
+        said.first()?.moment(words, "", 0.0, &[]).map(|(at, _)| at)
     })
 }
 
@@ -876,7 +987,7 @@ pub fn said(details: &Details, wanted: &[(Tongue, String)]) -> Option<f64> {
 const STRETCH: f64 = 12.0;
 
 /// `text` in words, small, each letter written one way.
-fn heard(text: &str) -> Vec<String> {
+pub(crate) fn heard(text: &str) -> Vec<String> {
     use unicode_normalization::UnicodeNormalization;
     let text: String = text.to_lowercase().nfc().collect();
     text.split(|c: char| !c.is_alphanumeric())
@@ -996,42 +1107,6 @@ fn share(phrase: &[String], said: &[&str]) -> usize {
     }
 }
 
-fn spoken(answer: &Value, words: &str, tongue: Tongue) -> Option<f64> {
-    let wanted = Wanted::new(words, tongue);
-    let lines: Vec<(f64, Vec<String>)> = (answer["events"].as_array()?.iter())
-        .filter_map(|event| {
-            let text: String = (event["segs"].as_array()?.iter())
-                .filter_map(|part| part["utf8"].as_str())
-                .collect();
-            let line = heard(&text);
-            // An automatic caption has a bare line's end between its lines.
-            (!line.is_empty()).then_some(())?;
-            Some((event["tStartMs"].as_f64()? / 1000.0, line))
-        })
-        .collect();
-    let score = |nth: usize| {
-        let start = lines[nth].0;
-        let said: Vec<&str> = (lines[nth..].iter())
-            .take_while(|(at, _)| at - start < STRETCH)
-            .flat_map(|(_, words)| words.iter().map(String::as_str))
-            .collect();
-        wanted.found(&said)
-    };
-    let scores: Vec<usize> = (0..lines.len()).map(score).collect();
-    let best = *scores.iter().max().filter(|best| **best > 0)?;
-    // The first of the best, and in it the last line that still has it all:
-    // where they are said, not some seconds before.
-    let first = scores.iter().position(|score| *score == best)?;
-    let last = scores[first..]
-        .iter()
-        .take_while(|score| **score == best)
-        .count();
-    let within = (first..first + last)
-        .take_while(|nth| lines[*nth].0 - lines[first].0 < STRETCH)
-        .last()?;
-    Some(lines[within].0)
-}
-
 /// The sheets, of a format that is them.
 fn board(format: &Value) -> Option<Board> {
     let count = |key: &str| Some(format[key].as_f64()? as u32).filter(|count| *count > 0);
@@ -1113,7 +1188,8 @@ impl Details {
 
     /// Whether the files' addresses still answer.
     pub fn fresh(&self) -> bool {
-        self.asked.elapsed() < ANSWERS_FOR
+        self.asked
+            .is_some_and(|asked| asked.elapsed() < ANSWERS_FOR)
     }
 
     /// The files a cut of at most `lines` reads: the picture, and the sound
@@ -1774,6 +1850,42 @@ mod tests {
 
     fn line(at: u32, text: &str) -> Value {
         serde_json::json!({"tStartMs": at, "segs": [{"utf8": text}]})
+    }
+
+    fn spoken(answer: &Value, words: &str, tongue: Tongue) -> Option<f64> {
+        let said = Transcript::read(answer, tongue)?;
+        said.moment(words, "", 0.0, &[]).map(|(at, _)| at)
+    }
+
+    #[test]
+    fn the_narration_settles_which_place_and_none_is_used_twice() {
+        let answer = serde_json::json!({"events": [
+            line(10_000, "tàu sân bay Mỹ thăm cảng Đà Nẵng"),
+            line(60_000, "tàu sân bay Mỹ bị tên lửa Houthi bắn trượt ngoài khơi Yemen"),
+            line(120_000, "bảng tin thời tiết hôm nay"),
+        ]});
+        let said = Transcript::read(&answer, Tongue::Vietnamese).expect("reads");
+        let text = "Houthi nói đã phóng tên lửa vào tàu sân bay Mỹ ngoài khơi Yemen.";
+        let (at, score) = said
+            .moment("tàu sân bay Mỹ", text, 5.0, &[])
+            .expect("found");
+        assert_eq!(at, 60.0);
+        assert!(score > 1000);
+        // That one used: the other place, then none.
+        let once = [(58.0, 63.0)];
+        assert_eq!(
+            said.moment("tàu sân bay Mỹ", text, 5.0, &once)
+                .map(|one| one.0),
+            Some(10.0)
+        );
+        let twice = [(58.0, 63.0), (10.0, 15.0)];
+        assert_eq!(said.moment("tàu sân bay Mỹ", text, 5.0, &twice), None);
+        // The words are not said, and much of the narration is.
+        assert_eq!(
+            said.moment("chiến hạm", text, 5.0, &[]).map(|one| one.0),
+            Some(60.0)
+        );
+        assert_eq!(said.moment("chiến hạm", "Trời đẹp.", 5.0, &[]), None);
     }
 
     #[test]

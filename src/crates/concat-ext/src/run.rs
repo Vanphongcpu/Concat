@@ -42,6 +42,9 @@ pub struct Scene {
     pub locked: HashSet<String>,
     /// Where the playhead is, in seconds.
     pub playhead: f64,
+    /// What the window calls the transitions, by id, where not as their
+    /// packages do.
+    pub names: HashMap<String, String>,
 }
 
 /// What a run came to.
@@ -208,9 +211,12 @@ fn give(
             .map_or(concat_doc::Rate::FPS_30, |sequence| sequence.frame.rate);
         rate.den() as f64 / rate.num() as f64
     });
-    engine.register_fn("transitions", || -> Array {
+    let held = with(bench);
+    engine.register_fn("transitions", move || -> Array {
+        let names = &held.borrow().scene.names;
         (transitions().into_iter())
             .map(|(id, name)| {
+                let name = names.get(&id).cloned().unwrap_or(name);
                 let mut map = Map::new();
                 map.insert("id".into(), id.into());
                 map.insert("name".into(), name.into());
@@ -462,6 +468,7 @@ mod tests {
             selected: HashSet::new(),
             locked: HashSet::new(),
             playhead: 0.0,
+            names: HashMap::new(),
         };
         let make = |scene: &mut Scene, edit: Edit| {
             let (after, applied) = commands::made(&scene.document, &edit).expect("is taken");

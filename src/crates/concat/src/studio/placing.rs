@@ -623,7 +623,7 @@ impl Studio {
     pub fn apply_transition(&mut self, id: &str) {
         let label = Catalogue::builtin()
             .get(id)
-            .map(|package| package.manifest.effect.name.clone())
+            .map(crate::i18n::package_name)
             .unwrap_or_default();
         let duration = f64::from(TRANSITION_DURATION);
         let playhead = f64::from(self.playhead.max(0.0));
