@@ -27,6 +27,7 @@ use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use concat_core::frame::Signal;
 use concat_media::decode::{DecodeOptions, Decoder, FrameSource};
@@ -146,10 +147,8 @@ pub fn ensure(
     }
     let source = media.to_owned();
     let size = size_for(width, height);
-    set_progress(&source, Some(0.0));
     crate::scheduler().submit(Priority::Proxy, move || {
         let written = write(&source, &target, size, range);
-        set_progress(&source, None);
         match written {
             Ok(()) => {
                 crate::scheduler()
@@ -174,45 +173,24 @@ fn writing() -> &'static Mutex<HashSet<PathBuf>> {
     WRITING.get_or_init(|| Mutex::new(HashSet::new()))
 }
 
-/// How far each file's proxy is, 0 to 1, by the file's path: queued at 0,
-/// moved on as its frames are written, gone once it is there or has
-/// failed. What a card says while a scrub over the file still lags.
-fn preparing() -> &'static Mutex<std::collections::HashMap<String, f32>> {
-    static PREPARING: OnceLock<Mutex<std::collections::HashMap<String, f32>>> = OnceLock::new();
-    PREPARING.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+/// When the person last did something, as milliseconds since the first.
+static TOUCHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn since_first() -> u64 {
+    static FIRST: OnceLock<Instant> = OnceLock::new();
+    FIRST.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
 }
 
-/// How far the proxy of the file at `media` is, 0 to 1, while it is queued
-/// or being written; None once it is there, or for a file that gets none.
-pub fn progress(media: &str) -> Option<f32> {
-    preparing()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .get(media)
-        .copied()
+/// Someone is at work - a click, a drag, the monitor playing - so a copy
+/// being written makes way; see [`write`].
+pub fn touch() {
+    TOUCHED.store(since_first(), std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Whether any proxy is queued or being written: while one is, a window
-/// showing [`progress`] has something to redraw.
-pub fn any_preparing() -> bool {
-    !preparing()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .is_empty()
-}
-
-fn set_progress(media: &str, done: Option<f32>) {
-    let mut preparing = preparing()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    match done {
-        Some(fraction) => {
-            preparing.insert(media.to_owned(), fraction.clamp(0.0, 1.0));
-        }
-        None => {
-            preparing.remove(media);
-        }
-    }
+/// Whether [`touch`] was called in the last two seconds.
+fn at_work() -> bool {
+    let last = TOUCHED.load(std::sync::atomic::Ordering::Relaxed);
+    last > 0 && since_first().saturating_sub(last) < 2_000
 }
 
 /// Removes the proxies under `project` that `keep` does not name: the
@@ -304,26 +282,19 @@ pub fn write(
         Encoder::create(&partial, width, height, rate, &encoding)
     }
     .map_err(|error| error.to_string())?;
-    // How many frames to expect, for the card's progress; a file whose
-    // length is unknown says nothing until it is done.
-    let expected = info
-        .duration
-        .map(|duration| duration.as_f64() * rate.fps().as_f64())
-        .filter(|frames| *frames >= 1.0);
     let result = (|| {
-        let mut written = 0u64;
+        let mut begun = Instant::now();
         while let Some(frame) = decoder.next_frame().map_err(|error| error.to_string())? {
+            // While someone is at work the copy takes a quarter of the
+            // time it could, and goes on: one that stopped would never be
+            // there in a day of editing.
+            if at_work() {
+                std::thread::sleep((begun.elapsed() * 3).min(Duration::from_millis(250)));
+            }
+            begun = Instant::now();
             encoder
                 .write_frame(&frame)
                 .map_err(|error| error.to_string())?;
-            written += 1;
-            // A percent at a time: the lock is shared with the window,
-            // which reads it on every publish of the bin.
-            if let Some(expected) = expected
-                && written.is_multiple_of((expected / 100.0).ceil().max(1.0) as u64)
-            {
-                set_progress(source, Some((written as f64 / expected) as f32));
-            }
         }
         encoder.finish().map_err(|error| error.to_string())
     })();

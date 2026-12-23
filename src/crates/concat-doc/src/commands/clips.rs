@@ -75,6 +75,26 @@ impl Ed<'_> {
         self.insert_item(item)
     }
 
+    /// [`Command::LayClip`].
+    pub(crate) fn lay_clip(
+        &mut self,
+        media: MediaId,
+        lane: LaneId,
+        start: Tick,
+        len: TickLen,
+    ) -> Result<ItemId, CommandError> {
+        let sequence = self.sequence_of(lane)?;
+        let start = floor_zero(start);
+        let mut item = self.cut(media, lane, start)?;
+        let still = self.media(media)?.length.is_none();
+        item.len = if still { len } else { item.len.min(len) }.max(MIN_LEN);
+        item.sound.muted = true;
+        if !is_free(self.d, lane, start, item.len, &[]) {
+            item.lane = self.new_lane(sequence, Stack::Above(lane))?;
+        }
+        self.insert_item(item)
+    }
+
     /// `addClipAtFirstFree`.
     pub(crate) fn add_clip_first_free(
         &mut self,

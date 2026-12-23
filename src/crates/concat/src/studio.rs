@@ -86,6 +86,7 @@ mod monitor;
 mod placing;
 mod project_files;
 mod publish;
+mod silence;
 mod speech;
 #[cfg(test)]
 mod speed_curve_tests;
@@ -853,6 +854,7 @@ pub struct Models {
     pub footage_videos: Rc<VecModel<crate::ui::FootageVideoData>>,
     pub footage_scenes: Rc<VecModel<crate::ui::FootageSceneData>>,
     pub footage_marks: Rc<VecModel<crate::ui::HeatMarkData>>,
+    pub footage_passages: Rc<VecModel<crate::ui::PassageData>>,
     pub voices_saved: Rc<VecModel<crate::ui::VoiceCardData>>,
     pub sounds_concat: Rc<VecModel<crate::ui::SoundCardData>>,
     pub voices_builtin: Rc<VecModel<crate::ui::VoiceCardData>>,
@@ -944,6 +946,7 @@ impl Models {
             footage_videos: Rc::new(VecModel::default()),
             footage_scenes: Rc::new(VecModel::default()),
             footage_marks: Rc::new(VecModel::default()),
+            footage_passages: Rc::new(VecModel::default()),
             voices_saved: Rc::new(VecModel::default()),
             sounds_concat: Rc::new(VecModel::default()),
             voices_builtin: Rc::new(VecModel::default()),
@@ -1317,6 +1320,8 @@ pub struct Studio {
     pub sounds: crate::panes::sounds::SoundsPane,
     /// The library's Footage page: YouTube and the free shelves.
     pub footage: crate::panes::footage::FootagePane,
+    /// A clip is being listened to for its pauses.
+    pub(crate) cutting_pauses: bool,
     /// A file from the library lent the monitor and the speakers; see
     /// `crate::source`.
     pub source: Option<crate::source::Source>,
@@ -1994,6 +1999,7 @@ fn command_kind(command: &Command) -> &'static str {
         Command::Batch { .. } => "Several edits",
         Command::AddClip { .. }
         | Command::AddClipAtFirstFree { .. }
+        | Command::LayClip { .. }
         | Command::AddClipsInSequence { .. } => "Add to timeline",
         Command::AddTextClip { .. } => "Add text",
         Command::AddShapeClip { .. } => "Add shape",
@@ -2177,6 +2183,7 @@ fn command_words(command: &Command) -> String {
             format!("{kind} at {:.2} s{how}", secs(start))
         }
         Command::AddClipAtFirstFree { start, .. }
+        | Command::LayClip { start, .. }
         | Command::AddTextClip { start, .. }
         | Command::AddShapeClip { start, .. } => format!("{kind} at {:.2} s", secs(start)),
         Command::AddClipsInSequence { media, start, .. } => {
@@ -2865,6 +2872,10 @@ pub enum Confirm {
     /// Applying a new address for the server, which restarts it and so
     /// stops the `jobs` scripts and apps have running.
     StopServerJobs { jobs: usize },
+    /// Every setting back to how Concat ships, and a restart.
+    ResetSettings,
+    /// The settings from before that put back, and a restart.
+    ReturnSettings,
 }
 
 /// One clip on the clipboard: the clip as it was when copied, the place
@@ -3080,6 +3091,7 @@ impl Studio {
             speech: crate::panes::speech::SpeechPane::with_saved(&host.dirs),
             sounds: crate::panes::sounds::SoundsPane::open(&host.dirs),
             footage: crate::panes::footage::FootagePane::open(&host.dirs),
+            cutting_pauses: false,
             source: None,
             meters: crate::meters::MeterFeed::default(),
             voiceover: crate::panes::voiceover::VoiceoverPane::default(),

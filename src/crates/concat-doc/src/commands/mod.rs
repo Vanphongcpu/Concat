@@ -392,6 +392,19 @@ pub enum Command {
         /// Where; below zero is zero.
         start: Tick,
     },
+    /// A clip of a file laid for a stretch of a lane, as a narration's
+    /// pictures are: no longer than `len` - a still, exactly that - and
+    /// silent. Where the lane is taken it goes on a new one just above.
+    LayClip {
+        /// The file.
+        media: MediaId,
+        /// The lane.
+        lane: LaneId,
+        /// Where; below zero is zero.
+        start: Tick,
+        /// The stretch.
+        len: TickLen,
+    },
     /// `addClipsInSequence`: several files end to end. On a lane named,
     /// each lands as [`Command::AddClip`] lands one; with none, the run
     /// goes on the lowest lane free for all of it, or a new one on top.
@@ -958,7 +971,9 @@ impl Command {
                 [one] => return one.label(),
                 _ => "Edit",
             },
-            Command::AddClip { .. } | Command::AddClipAtFirstFree { .. } => "Add clip",
+            Command::AddClip { .. }
+            | Command::AddClipAtFirstFree { .. }
+            | Command::LayClip { .. } => "Add clip",
             Command::AddClipsInSequence { .. } => "Add clips",
             Command::AddTextClip { .. } => "Add title",
             Command::AddShapeClip { .. } => "Add shape",
@@ -1226,6 +1241,16 @@ impl Ed<'_> {
                 ripple,
             } => {
                 let id = self.add_clip(*media, *lane, *start, *ripple)?;
+                self.created_item(id);
+                Ok(())
+            }
+            C::LayClip {
+                media,
+                lane,
+                start,
+                len,
+            } => {
+                let id = self.lay_clip(*media, *lane, *start, *len)?;
                 self.created_item(id);
                 Ok(())
             }

@@ -1969,6 +1969,10 @@ impl Studio {
             same_settings,
             |data| app.set_settings(data),
         );
+        if app.get_settings().open {
+            app.global::<crate::ui::SettingsReset>()
+                .set_can_return(crate::prefs::Preferences::can_give_back(&self.host.dirs));
+        }
         sync(&models.transcribers, self.settings.transcriber_rows());
         sync(&models.voices, self.settings.voice_rows());
         sync(&models.versions, self.settings.version_rows());
@@ -2082,6 +2086,7 @@ impl Studio {
             sync(&models.footage_videos, self.footage.video_rows());
             sync(&models.footage_scenes, self.footage.scene_rows());
             sync(&models.footage_marks, self.footage.marks());
+            sync(&models.footage_passages, self.footage.passages());
             self.footage
                 .publish(&app.global::<crate::ui::Footage>(), self);
         }

@@ -671,6 +671,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         page.set_videos(ModelRc::from(models.footage_videos.clone()));
         page.set_scenes(ModelRc::from(models.footage_scenes.clone()));
         page.set_marks(ModelRc::from(models.footage_marks.clone()));
+        page.set_passages(ModelRc::from(models.footage_passages.clone()));
         app.global::<Sounds>()
             .set_mine(ModelRc::from(models.sounds_mine.clone()));
         app.global::<Sounds>()
@@ -895,6 +896,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     macro_rules! handler {
         ($publish:ident, |$state:ident $(, $arg:ident : $ty:ty)*| $body:block) => {{
             move |$($arg : $ty),*| {
+                concat_host::proxy::touch();
                 Shell::with(|shell, app| {
                     let began = std::time::Instant::now();
                     {
@@ -1650,6 +1652,17 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_beats_cut(on_window!(|state| {
         state.cut_on_beats();
     }));
+    let reset = app.global::<ui::SettingsReset>();
+    reset.on_reset(on_window!(|state| {
+        state.confirm = Some(crate::studio::Confirm::ResetSettings);
+    }));
+    reset.on_give_back(on_window!(|state| {
+        state.confirm = Some(crate::studio::Confirm::ReturnSettings);
+    }));
+    app.global::<ui::Pauses>()
+        .on_cut(on_window!(|state, choice: i32| {
+            state.cut_pauses(choice);
+        }));
     editor.on_chain_toggle(on_window!(|state, audio: bool, index: i32| {
         state.chain_toggle(audio, index);
     }));
@@ -1810,8 +1823,68 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
 
     // ── the Footage page ──
     {
-        use crate::panes::footage::FootageMsg;
+        use crate::panes::footage::{FootageMsg, ScriptMsg};
         let page = app.global::<ui::Footage>();
+        page.on_script_edited(on_window!(|state, text: SharedString| {
+            let msg = ScriptMsg::TextEdited(text.to_string());
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_script_split(on_window!(|state| {
+            let msg = ScriptMsg::Split;
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_script_rewrite(on_window!(|state| {
+            let msg = ScriptMsg::Rewrite;
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_look_all(on_window!(|state| {
+            let msg = ScriptMsg::LookAll;
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_look_stop(on_window!(|state| {
+            let msg = ScriptMsg::Stop;
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_lay(on_window!(|state| {
+            let msg = ScriptMsg::Lay;
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_tube_picked(on_window!(|state, on: bool| {
+            let msg = ScriptMsg::YouTube(on);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_photos_picked(on_window!(|state, on: bool| {
+            let msg = ScriptMsg::Photos(on);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_look(on_window!(|state, id: i32| {
+            let msg = ScriptMsg::Look(id);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_passage_opened(on_window!(|state, id: i32| {
+            let msg = ScriptMsg::Open(id);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_unpick(on_window!(|state, id: i32| {
+            let msg = ScriptMsg::Unpick(id);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_passage_removed(on_window!(|state, id: i32| {
+            let msg = ScriptMsg::Remove(id);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_passage_words(on_window!(|state, id: i32, text: SharedString| {
+            let msg = ScriptMsg::Words(id, text.to_string());
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_passage_nudged(on_window!(|state, id: i32, by: f32| {
+            let msg = ScriptMsg::Nudge(id, by);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_pick(on_window!(|state, card: SharedString| {
+            let msg = ScriptMsg::Pick(card.to_string());
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
         page.on_words_edited(on_window!(|state, text: SharedString| {
             state.handle(Msg::Footage(FootageMsg::WordsEdited(text.to_string())));
         }));
@@ -3237,23 +3310,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // on the card, and the card is what ran out (#873).
     // Every stall of the window's thread, in the log; see the function.
     let _window_watch = watch_window_thread();
-
-    // The bin's "Preparing" while scrub copies are written: its cards
-    // redrawn twice a second as long as any copy is under way, and once
-    // more after the last, so the words go when the copy is there.
-    let preparing = slint::Timer::default();
-    let was_preparing = std::cell::Cell::new(false);
-    preparing.start(
-        slint::TimerMode::Repeated,
-        std::time::Duration::from_millis(500),
-        move || {
-            let now = concat_host::proxy::any_preparing();
-            let before = was_preparing.replace(now);
-            if now || before {
-                Shell::with(|shell, _| shell.studio.borrow().publish_bin(&shell.models));
-            }
-        },
-    );
 
     let reader_sweep = slint::Timer::default();
     let quiet = std::cell::Cell::new((u64::MAX, false));

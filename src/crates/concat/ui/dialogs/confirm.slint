@@ -73,7 +73,10 @@ export component ConfirmDialog inherits Modal {
                 wrap: word-wrap;
             }
 
-            ActionPair {
+            // Made anew for each question: buttons made while there was
+            // none kept the width of an empty label, and showed a letter
+            // of the next one.
+            if root.data.open: ActionPair {
                 cancel-label: root.data.cancel == "" ? I18n.t("common.cancel") : root.data.cancel;
                 action-label: root.data.action;
                 danger: !root.data.calm;

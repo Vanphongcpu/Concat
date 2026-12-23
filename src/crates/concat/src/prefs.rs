@@ -26,6 +26,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 const FILE: &str = "settings.json";
+/// The settings as they were before they were reset.
+const BEFORE: &str = "settings-before-reset.json";
 
 /// The pauses between tries at a settings file that is there and will not
 /// read: about a second in all, which outlasts the scan of an antivirus or
@@ -509,6 +511,10 @@ struct Seen {
     /// defaults, and nothing it saves may go over the file until a save
     /// has read it.
     unread: bool,
+    /// The file was put back to how Concat ships, or to how it was before
+    /// that, and a restart is on its way: this run's settings are over, and
+    /// none of its saves may be laid over the new file.
+    over: bool,
 }
 
 impl OnDisk {
@@ -850,8 +856,56 @@ impl Preferences {
         *self.disk.seen() = Seen {
             last: as_map(&self),
             unread,
+            over: false,
         };
         self
+    }
+
+    /// Puts the settings file back to how Concat ships and sets this one
+    /// aside for [`Preferences::give_back`]. The language stays, since one
+    /// who lost it could not read the way back, and so do the user's own
+    /// keys, the project folder and where each project exports: they are
+    /// what is the user's, not how Concat behaves. For the next launch.
+    pub fn reset(&self, dirs: &AppDirs) -> Result<(), String> {
+        self.save(dirs);
+        let path = dirs.config.join(FILE);
+        let kept = Preferences {
+            locale: self.locale.clone(),
+            pexels_key: self.pexels_key.clone(),
+            pixabay_key: self.pixabay_key.clone(),
+            last_project_location: self.last_project_location.clone(),
+            export_folders: self.export_folders.clone(),
+            hub_name: self.hub_name.clone(),
+            hub_username: self.hub_username.clone(),
+            hub_profile: self.hub_profile.clone(),
+            ..Preferences::default()
+        };
+        let mut seen = self.disk.seen();
+        let bytes = serde_json::to_vec_pretty(&kept).map_err(|error| error.to_string())?;
+        if path.exists() {
+            std::fs::copy(&path, dirs.config.join(BEFORE)).map_err(|error| error.to_string())?;
+        }
+        write_whole(&path, &bytes)?;
+        seen.over = true;
+        log::info!("settings: back to how Concat ships; the ones before are in {BEFORE}");
+        Ok(())
+    }
+
+    /// Whether there are settings from before a [`Preferences::reset`].
+    pub fn can_give_back(dirs: &AppDirs) -> bool {
+        dirs.config.join(BEFORE).is_file()
+    }
+
+    /// Puts the settings from before the last reset back, for the next
+    /// launch.
+    pub fn give_back(&self, dirs: &AppDirs) -> Result<(), String> {
+        let mut seen = self.disk.seen();
+        let bytes = std::fs::read(dirs.config.join(BEFORE)).map_err(|error| error.to_string())?;
+        write_whole(&dirs.config.join(FILE), &bytes)?;
+        seen.over = true;
+        let _ = std::fs::remove_file(dirs.config.join(BEFORE));
+        log::info!("settings: the ones from before the reset are back");
+        Ok(())
     }
 
     /// Writes the file. Best effort: a preference that did not stick is
@@ -883,6 +937,9 @@ impl Preferences {
         // Held to the end: a clone saving at the same moment waits, rather
         // than both laying their changes over the same reading.
         let mut seen = self.disk.seen();
+        if seen.over {
+            return false;
+        }
         let mut merged = match read(&path) {
             Ok(bytes) => match serde_json::from_slice(&bytes) {
                 Ok(Value::Object(mut found)) => {
@@ -930,19 +987,27 @@ impl Preferences {
         let Ok(encoded) = serde_json::to_vec_pretty(&merged) else {
             return false;
         };
-        let staging = dirs
-            .config
-            .join(format!("{FILE}.{}.part", std::process::id()));
-        if write_private(&staging, &encoded).is_err() || std::fs::rename(&staging, &path).is_err() {
-            let _ = std::fs::remove_file(&staging);
+        if write_whole(&path, &encoded).is_err() {
             return false;
         }
         *seen = Seen {
             last: Some(now),
             unread: false,
+            over: false,
         };
         true
     }
+}
+
+/// Writes `path` beside itself and moves it into place whole.
+fn write_whole(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let staging = path.with_extension(format!("json.{}.part", std::process::id()));
+    write_private(&staging, bytes)
+        .and_then(|()| std::fs::rename(&staging, path))
+        .map_err(|error| {
+            let _ = std::fs::remove_file(&staging);
+            error.to_string()
+        })
 }
 
 /// Preferences in the file's shape: a key per setting.
@@ -1631,6 +1696,34 @@ mod tests {
     /// A write that fails half way leaves the file as it was and nothing
     /// beside it: the new settings go to a file of their own first, and
     /// only a whole one is moved over the old.
+    #[test]
+    fn a_reset_keeps_what_is_the_users_and_can_be_taken_back() {
+        let root = std::env::temp_dir().join(format!("concat-prefs-reset-{}", std::process::id()));
+        let dirs = AppDirs::under(&root);
+        let prefs = Preferences {
+            locale: Some("vi".into()),
+            pexels_key: Some("mine".into()),
+            magnetic: true,
+            ..Preferences::default()
+        };
+        prefs.save(&dirs);
+        assert!(!Preferences::can_give_back(&dirs));
+        prefs.reset(&dirs).expect("resets");
+        // The close that follows saves the layout: nothing comes back by it.
+        prefs.save(&dirs);
+        let after = Preferences::load(&dirs);
+        assert_eq!(after.locale.as_deref(), Some("vi"));
+        assert_eq!(after.pexels_key.as_deref(), Some("mine"));
+        assert!(!after.magnetic);
+
+        assert!(Preferences::can_give_back(&dirs));
+        after.give_back(&dirs).expect("gives back");
+        after.save(&dirs);
+        assert!(Preferences::load(&dirs).magnetic);
+        assert!(!Preferences::can_give_back(&dirs));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn a_save_that_cannot_finish_leaves_the_file_whole() {
         let dirs = scratch("settings-atomic");

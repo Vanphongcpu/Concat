@@ -229,6 +229,9 @@ impl Studio {
     /// event of a scrub, a drag, a trim or a knob.
     pub fn publish_lanes(&self, app: &App, models: &Models) {
         let editor = app.global::<Editor>();
+        let pauses = app.global::<crate::ui::Pauses>();
+        pauses.set_shown(self.pauses_shown());
+        pauses.set_busy(self.cutting_pauses);
         let beats = self.beats_shown();
         editor.set_beats_shown(beats.shown);
         editor.set_beats_tempo(beats.tempo.into());

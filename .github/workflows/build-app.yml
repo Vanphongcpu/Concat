@@ -364,6 +364,19 @@ jobs:
             echo "CARGO_PROFILE_APP_CODEGEN_UNITS=16"
           } >> "$GITHUB_ENV"
 
+      # The same on Windows, for time: fat LTO is one long pass on one of
+      # the runner's four cores, over the whole program, for the last
+      # stretch of a build that was thirty-seven minutes. Thin LTO still
+      # inlines across crates, and does it on all four.
+      - name: Thin LTO (Windows)
+        if: matrix.platform == 'windows'
+        shell: bash
+        run: |
+          {
+            echo "CARGO_PROFILE_APP_LTO=thin"
+            echo "CARGO_PROFILE_APP_CODEGEN_UNITS=16"
+          } >> "$GITHUB_ENV"
+
       # ── Windows ────────────────────────────────────────────────────────
       # LLVM: libclang for bindgen on both architectures, the C/C++
       # compiler on arm64, and llvm-objdump for the instruction-set scan.
@@ -510,6 +523,35 @@ jobs:
           key: ${{ matrix.target }}
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST GGML ORT
 
+      # A crate that has not changed since the last build is fetched rather
+      # than compiled, each by itself, keyed by what went into it. The
+      # target folder the step above keeps came back without the crates in
+      # it (453 of them compiled anew in run 51246489308, fifteen of its
+      # thirty-seven minutes). Used only once its server has answered: a
+      # cache that is down costs time, never the build.
+      - name: Compiler cache (Windows)
+        if: matrix.platform == 'windows'
+        id: sccache
+        continue-on-error: true
+        uses: mozilla-actions/sccache-action@7d986dd989559c6ecdb630a3fd2557667be217ad # v0.0.9
+      - name: Use the compiler cache (Windows)
+        if: matrix.platform == 'windows' && steps.sccache.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        env:
+          SCCACHE_GHA_ENABLED: "true"
+          SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
+        run: |
+          set -euo pipefail
+          sccache --start-server
+          sccache --show-stats
+          {
+            echo "SCCACHE_GHA_ENABLED=true"
+            echo "SCCACHE_IGNORE_SERVER_IO_ERROR=1"
+            echo "SCCACHE_IDLE_TIMEOUT=0"
+            echo "RUSTC_WRAPPER=sccache"
+          } >> "$GITHUB_ENV"
+
       # Compiling the window's crate takes about 20 GB at its peak - measured,
       # 14 GB before any code is generated and 20 GB as the units are handed
       # to LLVM - and the final whole-program pass 15 GB. A Linux runner has
@@ -560,6 +602,12 @@ jobs:
         run: |
           set -o pipefail
           cargo build --profile app -p concat --target ${{ matrix.target }} 2>&1 | tee build.log
+
+      - name: What the compiler cache saved (Windows)
+        if: always() && env.RUSTC_WRAPPER == 'sccache'
+        continue-on-error: true
+        shell: bash
+        run: sccache --show-stats
 
       - name: Build log to the summary (failure only)
         if: failure()
@@ -1219,4 +1267,4 @@ jobs:
           gh release create "$tag" stage/*-setup.exe stage/*.msi stage/manifest.json \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Concat ${VERSION} (bản ${GITHUB_RUN_NUMBER})" \
-            --notes "Bản gốc Concat ${VERSION}, thêm xuất chỉ âm thanh (MP3 / M4A / WAV) và tăng tốc xuất hình, xuất tiếng. Từ bản 6, trang Version trong Cài đặt chỉ cập nhật từ kho này. Từ bản 7 có trang Kho cảnh: tìm video YouTube và cắt đúng đoạn cần dùng, tìm video và ảnh miễn phí ở Pexels, Pixabay, Wikimedia, NASA, Openverse."
+            --notes "Bản gốc Concat ${VERSION}, thêm xuất chỉ âm thanh (MP3 / M4A / WAV) và tăng tốc xuất hình, xuất tiếng. Từ bản 6, trang Version trong Cài đặt chỉ cập nhật từ kho này. Từ bản 7 có trang Kho cảnh: tìm video YouTube và cắt đúng đoạn cần dùng, tìm video và ảnh miễn phí ở Pexels, Pixabay, Wikimedia, NASA, Openverse. Từ bản 8 có tìm cảnh theo kịch bản, cắt khoảng lặng, khôi phục cài đặt ban đầu, và thả video vào là dùng ngay."

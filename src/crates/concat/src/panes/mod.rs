@@ -102,7 +102,8 @@ pub fn activity(msg: &Msg) -> Option<Activity> {
             | footage::FootageMsg::Found(..)
             | footage::FootageMsg::Videos(..)
             | footage::FootageMsg::Opened(..)
-            | footage::FootageMsg::Kept(_),
+            | footage::FootageMsg::Kept(_)
+            | footage::FootageMsg::Script(_),
         )
         | Msg::Export(ExportMsg::Progress { .. })
         | Msg::Captions(CaptionsMsg::Progress(_))

@@ -157,6 +157,8 @@ pub struct Details {
     pub heat: Vec<Heat>,
     pub license: String,
     pub board: Option<Board>,
+    /// Where what is said in it is written, the likeliest to be read first.
+    captions: Vec<String>,
     streams: Vec<Stream>,
     asked: Instant,
 }
@@ -746,9 +748,85 @@ fn details(answer: &Value) -> Details {
             .iter()
             .filter_map(board)
             .max_by_key(|board| board.width),
+        captions: captions(answer),
         streams: formats.iter().filter_map(stream).collect(),
         asked: Instant::now(),
     }
+}
+
+/// The files of what is said, as `json3`: English ones, which the words
+/// looked for are in, and the video's own; written by hand before heard.
+fn captions(answer: &Value) -> Vec<String> {
+    let mut found: Vec<(usize, String)> = Vec::new();
+    for (nth, list) in ["subtitles", "automatic_captions"].iter().enumerate() {
+        for (language, files) in answer[*list].as_object().into_iter().flatten() {
+            let rank = match language.as_str() {
+                "en" | "en-US" | "en-GB" | "en-orig" => 0,
+                other if other.ends_with("-orig") => 1,
+                "vi" => 2,
+                _ => continue,
+            };
+            let file = (files.as_array().into_iter().flatten())
+                .find(|file| file["ext"] == "json3")
+                .and_then(|file| file["url"].as_str());
+            if let Some(url) = file {
+                found.push((rank * 2 + nth, url.to_owned()));
+            }
+        }
+    }
+    found.sort();
+    found.into_iter().map(|(_, url)| url).collect()
+}
+
+/// The moment of a video where `words` are spoken of most, by what is said
+/// in it: where that stretch starts. `None` for a video with nothing
+/// written, or that does not say enough of them.
+pub fn said(details: &Details, words: &str) -> Option<f64> {
+    details.captions.iter().take(2).find_map(|url| {
+        let bytes = crate::stock::get(url, None, 8 << 20).ok()?;
+        spoken(&serde_json::from_slice(&bytes).ok()?, words)
+    })
+}
+
+/// How long a stretch is read together.
+const STRETCH: f64 = 12.0;
+
+fn spoken(answer: &Value, words: &str) -> Option<f64> {
+    let stem = |word: &str| {
+        let word = word.to_lowercase();
+        word.strip_suffix('s')
+            .filter(|short| short.len() > 2)
+            .map_or(word.clone(), str::to_owned)
+    };
+    let split = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_alphanumeric())
+            .filter(|word| word.chars().count() > 2)
+            .map(stem)
+            .collect()
+    };
+    let wanted: std::collections::BTreeSet<String> = split(words).into_iter().collect();
+    let lines: Vec<(f64, Vec<String>)> = (answer["events"].as_array()?.iter())
+        .filter_map(|event| {
+            let text: String = (event["segs"].as_array()?.iter())
+                .filter_map(|part| part["utf8"].as_str())
+                .collect();
+            Some((event["tStartMs"].as_f64()? / 1000.0, split(&text)))
+        })
+        .collect();
+    let (score, at) = (lines.iter().enumerate())
+        .map(|(nth, (start, _))| {
+            let heard: std::collections::BTreeSet<&String> = lines[nth..]
+                .iter()
+                .take_while(|(at, _)| at - start < STRETCH)
+                .flat_map(|(_, words)| words)
+                .filter(|word| wanted.contains(*word))
+                .collect();
+            (heard.len(), *start)
+        })
+        // The first of the best.
+        .max_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)))?;
+    // Half of them at least, and two where there are two.
+    (score >= wanted.len().div_ceil(2).max(wanted.len().min(2)) && score > 0).then_some(at)
 }
 
 /// The sheets, of a format that is them.
@@ -1493,6 +1571,27 @@ mod tests {
 
     /// The programs really fetched, a search really made, and seconds out of
     /// a file on the network really cut.
+    #[test]
+    fn a_moment_is_found_by_what_is_said_there() {
+        let line =
+            |at: u32, text: &str| serde_json::json!({"tStartMs": at, "segs": [{"utf8": text}]});
+        let answer = serde_json::json!({"events": [
+            line(0, "welcome to the channel"),
+            {"tStartMs": 500, "dDurationMs": 10},
+            line(40_000, "the aircraft"), line(44_000, "carriers left port"),
+            line(90_000, "an aircraft landed"),
+        ]});
+        assert_eq!(spoken(&answer, "aircraft carrier"), Some(40.0));
+        assert_eq!(spoken(&answer, "aircraft carrier red sea"), Some(40.0));
+        assert_eq!(spoken(&answer, "deep whales"), None);
+
+        let answer = serde_json::json!({
+            "subtitles": {"fr": [{"ext": "json3", "url": "f"}]},
+            "automatic_captions": {"vi-orig": [{"ext": "json3", "url": "o"}], "en": [{"ext": "vtt", "url": "x"}, {"ext": "json3", "url": "e"}]},
+        });
+        assert_eq!(captions(&answer), ["e", "o"]);
+    }
+
     #[test]
     #[ignore = "asks the network"]
     fn youtube_answers() {

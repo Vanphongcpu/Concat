@@ -362,6 +362,9 @@ impl MonitorPane {
         }
         let time = studio.preview_time();
         let moving = studio.playing || studio.source.as_ref().is_some_and(|source| source.playing);
+        if moving {
+            concat_host::proxy::touch();
+        }
         let nearest = !refine && !moving && self.scrubbing(studio);
         if self.moved.is_none_or(|(at, _)| at != time) {
             self.moved = Some((time, std::time::Instant::now()));

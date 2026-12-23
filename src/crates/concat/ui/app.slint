@@ -33,6 +33,7 @@ import {
 } from "workspace/audio-page.slint";
 import {
     Footage,
+    PassageData,
     FootageCardData,
     FootageSceneData,
     FootageVideoData,
@@ -48,6 +49,7 @@ import {
     ModelData,
     SettingsData,
     SettingsDialog,
+    SettingsReset,
     SystemFactData,
 } from "dialogs/settings.slint";
 import { ProjectDialog, ProjectSheetData } from "dialogs/project.slint";
@@ -82,6 +84,7 @@ import {
     LibraryViewData,
     ChainChoiceData,
     TransitionChoiceData,
+    Pauses,
 } from "inspector/clip-inspector.slint";
 import { ParamFormat } from "inspector/controls.slint";
 import { ToastData, ToastLayer } from "primitives/toast.slint";
@@ -200,10 +203,13 @@ export {
     Sounds,
     VoiceCardData,
     Footage,
+    PassageData,
     FootageCardData,
     FootageSceneData,
     FootageVideoData,
     HeatMarkData,
+    Pauses,
+    SettingsReset,
     NewVoiceData,
 }
 export component App inherits Window {

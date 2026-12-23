@@ -654,6 +654,15 @@ component ShortcutRow inherits Rectangle {
     }
 }
 
+/// Settings > General's last row: every setting back to how Concat ships,
+/// and back from that.
+export global SettingsReset {
+    /// The settings from before the last reset are kept.
+    in property <bool> can-return;
+    callback reset();
+    callback give-back();
+}
+
 export component SettingsDialog inherits Sheet {
     in property <SettingsData> data;
     in property <[ModelData]> transcribers;
@@ -1107,6 +1116,29 @@ export component SettingsDialog inherits Sheet {
                     switched(on) => { root.gpu-changed(on); }
                 }
 
+                // The way out of any tangle of settings, and the way back
+                // from it. Last on the page, as the one that undoes all of
+                // the others.
+                DialogSection {
+                    ruled: false;
+                    title: I18n.t("settings.reset");
+                    hint: I18n.t("settings.resetHint");
+
+                    HorizontalLayout {
+                        alignment: start;
+                        spacing: 8px;
+                        Button {
+                            label: I18n.t("settings.resetButton");
+                            glyph: Glyph.reset;
+                            danger: true;
+                            clicked => { SettingsReset.reset(); }
+                        }
+                        if SettingsReset.can-return: Button {
+                            label: I18n.t("settings.returnButton");
+                            clicked => { SettingsReset.give-back(); }
+                        }
+                    }
+                }
             }
 
             // Read straight off the Theme global rather than through

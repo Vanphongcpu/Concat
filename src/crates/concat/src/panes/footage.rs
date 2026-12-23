@@ -35,6 +35,9 @@ use slint::SharedString;
 use crate::i18n::{t, tf};
 use crate::panes::Msg;
 use crate::studio::Studio;
+mod script;
+pub use script::ScriptMsg;
+
 use crate::ui::{FootageCardData, FootageSceneData, FootageVideoData, HeatMarkData};
 
 /// Seconds a still stays when it is dropped, for the drag's ghost.
@@ -42,6 +45,8 @@ const STILL: f64 = 3.0;
 /// The shelf of what was fetched before; those between it and YouTube, the
 /// first, are `Source::ALL`.
 const KEPT: usize = Source::ALL.len() + 1;
+/// The narration's.
+const SCRIPT: usize = KEPT + 1;
 /// How many videos a search brings, and how many more each time.
 const VIDEOS: usize = 20;
 
@@ -56,6 +61,13 @@ pub enum Then {
     Bin,
     /// Onto this lane, or the first with room, at this moment.
     Place(Option<String>, f64),
+    /// One of a script's: on its lane, at its moment, held to its length
+    /// and silent.
+    Lay {
+        lane: String,
+        start: f64,
+        seconds: f64,
+    },
 }
 
 /// Why something came to nothing, in the page's words.
@@ -64,6 +76,8 @@ type Failed = Option<String>;
 /// Everything that can happen to the page.
 #[derive(Clone, Debug)]
 pub enum FootageMsg {
+    /// To the narration's shelf.
+    Script(ScriptMsg),
     /// A library is showing the page.
     Shown(bool),
     Shelf(i32),
@@ -207,6 +221,7 @@ pub struct FootagePane {
     hover: Option<f64>,
     jobs: HashMap<String, Job>,
     kept: Vec<Kept>,
+    script: script::Script,
     /// The small pictures here, and those asked for. Behind a cell, since
     /// a picture is asked for by the row that shows it.
     pictures: RefCell<HashMap<String, slint::Image>>,
@@ -262,6 +277,7 @@ impl FootagePane {
     pub fn update(&mut self, msg: FootageMsg, studio: &mut Studio) {
         self.dirty.set(true);
         match msg {
+            FootageMsg::Script(msg) => self.update_script(msg, studio),
             FootageMsg::Shown(on) => {
                 if on && !self.tidied {
                     self.tidied = true;
@@ -272,7 +288,8 @@ impl FootagePane {
                 }
             }
             FootageMsg::Shelf(shelf) => {
-                self.shelf = (shelf.max(0) as usize).min(KEPT);
+                self.shelf = (shelf.max(0) as usize).min(SCRIPT);
+                self.read_script();
                 self.forget_results();
                 self.keyless = false;
                 self.key.clear();
@@ -281,7 +298,7 @@ impl FootagePane {
                 }
                 if self.shelf == KEPT {
                     self.read_kept();
-                } else if !self.words.trim().is_empty() && !self.keyless {
+                } else if self.shelf != SCRIPT && !self.words.trim().is_empty() && !self.keyless {
                     self.search(studio, false);
                 }
             }
@@ -477,10 +494,13 @@ impl FootagePane {
             }
             FootageMsg::Bin(card) => self.want(&card, Then::Bin, studio),
             FootageMsg::Page(card) => {
-                let page = card
-                    .strip_prefix("item-")
-                    .and_then(|id| self.items.iter().find(|item| item.id == id))
-                    .map(|item| item.page.clone());
+                let page = match card.strip_prefix("tube-") {
+                    Some(id) => Some(format!("https://www.youtube.com/watch?v={id}")),
+                    None => card
+                        .strip_prefix("item-")
+                        .and_then(|id| self.item(id))
+                        .map(|item| item.page.clone()),
+                };
                 if let Some(page) = page {
                     visit(&page, studio);
                 }
@@ -722,15 +742,32 @@ impl FootagePane {
         }
     }
 
+    /// The scene a card is, and the video it is of: one of the open
+    /// video's, or a script's.
+    fn cut_of(&self, card: &str) -> Option<(Scene, Arc<Details>)> {
+        match card.strip_prefix("scene-") {
+            Some(id) => {
+                let scene = self.scene(id.parse().ok()?)?.clone();
+                Some((scene, Arc::clone(self.details.as_ref()?)))
+            }
+            None => self.script_cut(card),
+        }
+    }
+
+    /// An item of a free library, of the search or offered for a script.
+    fn item(&self, id: &str) -> Option<&Item> {
+        (self.items.iter())
+            .find(|item| item.id == id)
+            .or_else(|| self.script_item(id))
+    }
+
     /// The file a card stands for, when it is here whole.
     fn file_of(&self, card: &str) -> Option<PathBuf> {
         let dirs = self.dirs.as_ref()?;
-        let path = if let Some(id) = card.strip_prefix("scene-") {
-            let scene = self.scene(id.parse().ok()?)?;
-            let video = &self.details.as_ref()?.video;
-            footage::path_of(dirs, video, scene.start, scene.end, self.most())
+        let path = if let Some((scene, details)) = self.cut_of(card) {
+            footage::path_of(dirs, &details.video, scene.start, scene.end, self.most())
         } else if let Some(id) = card.strip_prefix("item-") {
-            let item = self.items.iter().find(|item| item.id == id)?;
+            let item = self.item(id)?;
             stock::path_of(dirs, item, self.most(), false)
         } else {
             let kept = self.kept.iter().find(|kept| kept.card() == card)?;
@@ -741,13 +778,11 @@ impl FootagePane {
 
     /// A card's name, length and whether it moves, for a drag.
     pub fn summary(&self, card: &str) -> Option<(String, f64, bool)> {
-        if let Some(id) = card.strip_prefix("scene-") {
-            let scene = self.scene(id.parse().ok()?)?;
-            let title = self.details.as_ref()?.video.title.clone();
-            return Some((title, scene.end - scene.start, true));
+        if let Some((scene, details)) = self.cut_of(card) {
+            return Some((details.video.title.clone(), scene.end - scene.start, true));
         }
         if let Some(id) = card.strip_prefix("item-") {
-            let item = self.items.iter().find(|item| item.id == id)?;
+            let item = self.item(id)?;
             let video = item.kind == Kind::Video;
             let long = if !video {
                 STILL
@@ -796,16 +831,12 @@ impl FootagePane {
         let work: Box<dyn FnOnce() -> Result<PathBuf, Failed> + Send> = if let Some(id) =
             card.strip_prefix("item-")
         {
-            let Some(item) = self.items.iter().find(|item| item.id == id).cloned() else {
+            let Some(item) = self.item(id).cloned() else {
                 return;
             };
             let (cancel, job) = (Arc::clone(&cancel), job.clone());
             Box::new(move || in_turn(|| get_item(&dirs, &item, lines, small, &cancel, &job)))
-        } else if let Some(id) = card.strip_prefix("scene-") {
-            let scene = id.parse().ok().and_then(|id| self.scene(id)).cloned();
-            let (Some(scene), Some(details)) = (scene, self.details.clone()) else {
-                return;
-            };
+        } else if let Some((scene, details)) = self.cut_of(card) {
             let (cancel, job) = (Arc::clone(&cancel), job.clone());
             Box::new(move || in_turn(|| get_scene(&dirs, &details, &scene, lines, &cancel, &job)))
         } else {
@@ -840,7 +871,7 @@ impl FootagePane {
                     .unwrap_or_default();
                 studio.preview_file(card, &name, path);
             }
-            Then::Bin | Then::Place(..) => adopt(path.to_owned(), then, studio),
+            Then::Bin | Then::Place(..) | Then::Lay { .. } => adopt(path.to_owned(), then, studio),
         }
     }
 
@@ -892,9 +923,13 @@ impl FootagePane {
 
     /// The picture of the open video at `seconds`.
     fn picture_at(&self, seconds: f64) -> slint::Image {
-        let Some(details) = self.details.as_ref() else {
-            return slint::Image::default();
-        };
+        (self.details.as_ref()).map_or_else(slint::Image::default, |details| {
+            self.picture_of(details, seconds)
+        })
+    }
+
+    /// The picture of `details`' video at `seconds`.
+    fn picture_of(&self, details: &Details, seconds: f64) -> slint::Image {
         // Every place along one picture is that picture.
         let key = (details.board.as_ref())
             .map(|board| format!("board-{}-{}", details.video.id, board.nth(seconds)));
@@ -938,37 +973,39 @@ impl FootagePane {
                         video: kept.video,
                         ready: true,
                         kept: true,
+                        chosen: false,
+                        tube: false,
                         progress: -1.0,
                     }
                 })
                 .collect();
         }
-        let Some(dirs) = self.dirs.as_ref() else {
-            return Vec::new();
+        if self.shelf == SCRIPT {
+            return self.script_cards();
+        }
+        self.items.iter().map(|item| self.item_card(item)).collect()
+    }
+
+    fn item_card(&self, item: &Item) -> FootageCardData {
+        let card = format!("item-{}", item.id);
+        let detail = match (item.author.as_str(), item.license.as_str()) {
+            ("", license) => license.to_owned(),
+            (author, license) if license.starts_with("CC") => format!("{author} · {license}"),
+            (author, _) => author.to_owned(),
         };
-        (self.items.iter())
-            .map(|item| {
-                let card = format!("item-{}", item.id);
-                let detail = match (item.author.as_str(), item.license.as_str()) {
-                    ("", license) => license.to_owned(),
-                    (author, license) if license.starts_with("CC") => {
-                        format!("{author} · {license}")
-                    }
-                    (author, _) => author.to_owned(),
-                };
-                FootageCardData {
-                    thumb: self.picture(&card, || Some(From::Url(item.thumb.clone()))),
-                    name: item.title.as_str().into(),
-                    detail: detail.into(),
-                    duration: item.duration as f32,
-                    video: item.kind == Kind::Video,
-                    ready: stock::path_of(dirs, item, self.most(), false).is_file(),
-                    kept: false,
-                    progress: self.progress(&card),
-                    id: card.into(),
-                }
-            })
-            .collect()
+        FootageCardData {
+            thumb: self.picture(&card, || Some(From::Url(item.thumb.clone()))),
+            name: item.title.as_str().into(),
+            detail: detail.into(),
+            duration: item.duration as f32,
+            video: item.kind == Kind::Video,
+            ready: self.file_of(&card).is_some(),
+            kept: false,
+            chosen: false,
+            tube: false,
+            progress: self.progress(&card),
+            id: card.into(),
+        }
     }
 
     /// The videos a search found.
@@ -1024,6 +1061,7 @@ impl FootagePane {
     /// Hands the page everything but its rows.
     pub fn publish(&self, page: &crate::ui::Footage<'_>, studio: &Studio) {
         page.set_shelf(self.shelf as i32);
+        self.publish_script(page);
         page.set_kept_count(self.kept.len() as i32);
         page.set_busy(self.busy);
         page.set_asked(self.asked);
@@ -1070,6 +1108,15 @@ impl FootagePane {
                 let picture = self.opening.as_ref().map(|video| self.thumb(video));
                 page.set_hover_picture(picture.unwrap_or_default());
             }
+        }
+    }
+
+    /// The passages, for the shelf that has them.
+    pub fn passages(&self) -> Vec<crate::ui::PassageData> {
+        if self.shelf == SCRIPT {
+            self.passage_rows()
+        } else {
+            Vec::new()
         }
     }
 
@@ -1531,6 +1578,15 @@ impl Studio {
         let Some(media) = id else {
             return;
         };
+        if let Then::Lay {
+            lane,
+            start,
+            seconds,
+        } = then
+        {
+            self.lay_footage(media, &lane, start, seconds);
+            return;
+        }
         let Then::Place(track_id, start) = then else {
             self.notify(&tf("footage.inBin", &[&name]), false);
             return;

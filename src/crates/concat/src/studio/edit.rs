@@ -107,13 +107,15 @@ impl Studio {
                     crate::panes::export::ExportMsg::Overwrite,
                 ));
             }
-            Some(Confirm::Restart) => {
-                let project = self
-                    .session
-                    .as_ref()
-                    .map(|session| std::path::PathBuf::from(session.path()));
-                crate::panes::settings::restart(project);
-            }
+            Some(Confirm::Restart) => self.restart_here(),
+            Some(Confirm::ResetSettings) => match self.prefs.reset(&self.host.dirs) {
+                Ok(()) => self.restart_here(),
+                Err(why) => self.notify(&tf("settings.resetFailed", &[&why]), true),
+            },
+            Some(Confirm::ReturnSettings) => match self.prefs.give_back(&self.host.dirs) {
+                Ok(()) => self.restart_here(),
+                Err(why) => self.notify(&tf("settings.resetFailed", &[&why]), true),
+            },
             Some(Confirm::StopServerJobs { .. }) => {
                 self.handle(crate::panes::Msg::Settings(
                     crate::panes::settings::SettingsMsg::ServerApply { stop_jobs: true },
@@ -130,6 +132,13 @@ impl Studio {
             }
             None => {}
         }
+    }
+
+    /// Restarts, with the project that is open open again.
+    fn restart_here(&self) {
+        let project =
+            (self.session.as_ref()).map(|session| std::path::PathBuf::from(session.path()));
+        crate::panes::settings::restart(project);
     }
 
     /// The confirmation sheet, as Slint shows it.
@@ -175,6 +184,23 @@ impl Studio {
                 cancel: t("settings.restartLater").into(),
                 calm: true,
                 glyph: crate::ui::Glyph::Reset,
+            },
+            Confirm::ResetSettings => crate::ui::ConfirmData {
+                open: true,
+                title: t("settings.resetTitle").into(),
+                message: t("settings.resetMessage").into(),
+                action: t("settings.resetNow").into(),
+                glyph: crate::ui::Glyph::Reset,
+                ..Default::default()
+            },
+            Confirm::ReturnSettings => crate::ui::ConfirmData {
+                open: true,
+                title: t("settings.returnTitle").into(),
+                message: t("settings.returnMessage").into(),
+                action: t("settings.returnNow").into(),
+                calm: true,
+                glyph: crate::ui::Glyph::Reset,
+                ..Default::default()
             },
             Confirm::StopServerJobs { jobs } => crate::ui::ConfirmData {
                 open: true,

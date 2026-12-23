@@ -10,7 +10,7 @@ import { Pane, PaneBody, PaneScroll } from "pane.slint";
 import { PaneKind, PaneSwitcher } from "pane-switcher.slint";
 import { EffectData } from "../demo/effects-panel.slint";
 import {
-    AdjustPanel, AppliedEntryData, AppliedParamData, AudioPanel, BackgroundRows, BeatsPanel, ProcessorRows,
+    AdjustPanel, AppliedEntryData, AppliedParamData, AudioPanel, BackgroundRows, BeatsPanel, Pauses, PausesPanel, ProcessorRows,
     TransitionChoiceData,
     AnimatePanel, CatalogueEntryData, ChainChoiceData, ColourKnobData, EnhancePanel, FilterPanel, PresetStack,
     TransitionPanel, VideoPanel,
@@ -1008,6 +1008,7 @@ export component ConfigPane inherits Rectangle {
                         }
                         commit => { root.clip-commit(); }
                     }
+                    if Pauses.shown && !root.selected.batch-volume: PausesPanel { }
                     // The file's beats: what was heard, the marks and Cut
                     // on beats - a song's, or a video's soundtrack. Its own
                     // switch: another file's beats are another matter.

@@ -6,6 +6,7 @@ import { Theme, Fmt, Glyph, Icon, Payload, Tip } from "../primitives/primitives.
 import { SearchField, Check } from "../inspector/controls.slint";
 import { Button, Field, Progress } from "../primitives/modal.slint";
 import { Select } from "../primitives/select.slint";
+import { ResizeBox } from "../primitives/resize-box.slint";
 import { NumberField } from "../primitives/number-field.slint";
 import { SegmentedControl } from "../primitives/segmented-control.slint";
 import { SourcePreview } from "source-preview.slint";
@@ -32,6 +33,10 @@ export struct FootageCardData {
     ready: bool,
     /// Of the "Downloaded" shelf, which can be cleared of it.
     kept: bool,
+    /// Picked for the script's passage it was offered for.
+    chosen: bool,
+    /// A whole video of YouTube's, which is looked at there.
+    tube: bool,
     /// How far a fetch has got, `0..=1`, or below zero when none runs.
     progress: float,
 }
@@ -61,6 +66,29 @@ export struct FootageSceneData {
     progress: float,
 }
 
+/// One passage of a script and the picture picked for it.
+export struct PassageData {
+    id: int,
+    number: int,
+    text: string,
+    /// What is looked for.
+    words: string,
+    seconds: float,
+    busy: bool,
+    /// How many pictures are offered; below nought before it is looked for.
+    found: int,
+    note: string,
+    picked: bool,
+    /// The picked one's card, once there is one to look at.
+    card: string,
+    name: string,
+    thumb: image,
+    /// Where in a video of YouTube's the scene starts; else empty.
+    at: string,
+    ready: bool,
+    progress: float,
+}
+
 /// A scene over the graph, as parts of its width.
 export struct HeatMarkData {
     at: float,
@@ -70,7 +98,7 @@ export struct HeatMarkData {
 
 export global Footage {
     /// 0 YouTube, 1 Pexels, 2 Pixabay, 3 Wikimedia, 4 NASA, 5 Openverse,
-    /// 6 what was fetched before.
+    /// 6 what was fetched before, 7 a script's passages.
     in property <int> shelf;
     in property <int> kept-count;
     /// What is typed. Two-way, so it is there again on the next shelf.
@@ -123,6 +151,35 @@ export global Footage {
     /// there - the video's own while the pointer is elsewhere.
     in property <string> hover-time;
     in property <image> hover-picture;
+
+    // ── by script ──
+    /// The narration, as typed or pasted.
+    in-out property <string> script;
+    /// What to ask an assistant for better words.
+    in property <string> request;
+    in property <[PassageData]> passages;
+    /// The passage whose pictures `cards` are.
+    in property <int> open-passage;
+    in property <bool> tube-wanted: true;
+    in property <bool> photos-wanted;
+    in property <bool> looking;
+    /// How many passages have a picture.
+    in property <int> picked;
+    callback script-edited(text: string);
+    callback script-split();
+    callback script-rewrite();
+    callback tube-picked(on: bool);
+    callback photos-picked(on: bool);
+    callback look-all();
+    callback look-stop();
+    callback look(id: int);
+    callback passage-words(id: int, text: string);
+    callback passage-opened(id: int);
+    callback passage-nudged(id: int, seconds: float);
+    callback passage-removed(id: int);
+    callback pick(card: string);
+    callback unpick(id: int);
+    callback lay();
 
     callback shown(on: bool);
     callback shelf-picked(shelf: int);
@@ -259,6 +316,8 @@ component Fetching inherits Rectangle {
 // on the lanes, the plus lays it at the playhead.
 component FootageCard inherits Rectangle {
     in property <FootageCardData> item;
+    /// Offered for a passage: a click picks it.
+    in property <bool> offered;
     property <string> payload: "footage:\{root.item.id}:\{root.item.name}";
     property <bool> up: SourcePreview.card == root.item.id && root.item.id != "";
     opacity: drag.dragging ? 0.45 : 1.0;
@@ -272,16 +331,26 @@ component FootageCard inherits Rectangle {
 
         card := TouchArea {
             mouse-cursor: pointer;
-            clicked => { Footage.preview(root.item.id); }
-            double-clicked => { Footage.add(root.item.id); }
+            clicked => {
+                if (root.offered) {
+                    Footage.pick(root.item.id);
+                } else {
+                    Footage.preview(root.item.id);
+                }
+            }
+            double-clicked => {
+                if (!root.offered) {
+                    Footage.add(root.item.id);
+                }
+            }
 
             tile := Rectangle {
                 y: 0;
                 height: root.width * 9 / 16;
                 border-radius: Theme.r;
                 background: root.item.video ? Theme.kind-video-well : Theme.kind-image-well;
-                border-width: root.up ? 2px : 1px;
-                border-color: root.up ? Theme.accent
+                border-width: root.up || root.item.chosen ? 2px : 1px;
+                border-color: root.up || root.item.chosen ? Theme.accent
                     : card.has-hover ? Theme.line-strong : Theme.line;
                 clip: true;
 
@@ -341,13 +410,19 @@ component FootageCard inherits Rectangle {
                         glyph: Glyph.trash;
                         clicked => { Footage.remove(root.item.id); }
                     }
-                    Mini {
+                    if root.offered && !root.item.tube: Mini {
+                        over: true;
+                        glyph: Glyph.play;
+                        label: I18n.t("footage.look");
+                        clicked => { Footage.preview(root.item.id); }
+                    }
+                    if !root.offered: Mini {
                         over: true;
                         glyph: Glyph.import;
                         label: I18n.t("footage.toProject");
                         clicked => { Footage.bin(root.item.id); }
                     }
-                    Mini {
+                    if !root.offered: Mini {
                         over: true;
                         glyph: Glyph.plus;
                         label: I18n.t("footage.toTimeline");
@@ -388,8 +463,9 @@ component FootageCard inherits Rectangle {
 
 component CardGrid inherits Rectangle {
     in property <length> room;
+    in property <bool> offered;
     property <length> gap: 8px;
-    property <int> columns: Math.max(1, Math.floor((root.room + root.gap) / 112px));
+    property <int> columns: Math.max(1, Math.floor((root.room + root.gap) / (root.offered ? 100px : 112px)));
     property <length> cell: (root.room - (root.columns - 1) * root.gap) / root.columns;
     property <length> step: root.cell * 9 / 16 + 40px;
     height: Math.ceil(Footage.cards.length / root.columns) * root.step;
@@ -400,6 +476,7 @@ component CardGrid inherits Rectangle {
         width: root.cell;
         height: root.step - root.gap;
         item: item;
+        offered: root.offered;
     }
 }
 
@@ -1072,6 +1149,304 @@ component StockSearch inherits VerticalLayout {
     }
 }
 
+// A switch's box and the words beside it.
+component Choice inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> on;
+    callback toggled(on: bool);
+    spacing: 8px;
+    VerticalLayout {
+        alignment: start;
+        Check {
+            checked: root.on;
+            toggled(on) => { root.toggled(on); }
+        }
+    }
+    Words {
+        horizontal-stretch: 1;
+        text: root.text;
+    }
+}
+
+// One passage: what is said, what is looked for, and the picture picked.
+// Open, it holds what is offered for it.
+component PassageRow inherits Rectangle {
+    in property <PassageData> item;
+    in property <length> room;
+    property <bool> open: Footage.open-passage == root.item.id;
+    border-radius: Theme.r;
+    background: Theme.field;
+    border-width: 1px;
+    border-color: root.open ? Theme.accent : Colors.transparent;
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            spacing: 6px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: said.preferred-height;
+                said := Text {
+                    width: parent.width;
+                    text: "\{root.item.number}. \{root.item.text}";
+                    color: Theme.fg;
+                    font-size: Theme.fs-sm;
+                    wrap: word-wrap;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Footage.passage-opened(root.item.id); }
+                }
+            }
+            VerticalLayout {
+                alignment: start;
+                Mini {
+                    glyph: Glyph.trash;
+                    danger: true;
+                    clicked => { Footage.passage-removed(root.item.id); }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            Field {
+                placeholder: I18n.t("footage.passageWords");
+                value: root.item.words;
+                commits: true;
+                committed(text) => { Footage.passage-words(root.item.id, text); }
+            }
+            VerticalLayout {
+                alignment: center;
+                Mini {
+                    glyph: Glyph.search;
+                    label: I18n.t("footage.lookAgain");
+                    clicked => { Footage.look(root.item.id); }
+                }
+            }
+        }
+
+        if root.item.picked: HorizontalLayout {
+            height: 46px;
+            spacing: 6px;
+            Rectangle {
+                width: 72px;
+                border-radius: Theme.r-sm;
+                background: Theme.kind-video-well;
+                clip: true;
+                if root.item.thumb.width > 0: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.item.thumb;
+                    image-fit: cover;
+                }
+                if root.item.at != "": Stamp {
+                    x: 3px;
+                    y: parent.height - self.height - 3px;
+                    text: root.item.at;
+                }
+                if root.item.progress >= 0: Fetching {
+                    x: 0;
+                    y: parent.height - 3px;
+                    width: parent.width;
+                    progress: root.item.progress;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: space-between;
+                Text {
+                    text: root.item.name;
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-xs;
+                    overflow: elide;
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 3px;
+                    if root.item.at != "": Mini {
+                        glyph: Glyph.chevron-left;
+                        label: I18n.t("footage.fiveEarlier");
+                        clicked => { Footage.passage-nudged(root.item.id, -5); }
+                    }
+                    if root.item.at != "": Mini {
+                        glyph: Glyph.chevron-right;
+                        label: I18n.t("footage.fiveLater");
+                        clicked => { Footage.passage-nudged(root.item.id, 5); }
+                    }
+                    if root.item.card != "": Mini {
+                        glyph: SourcePreview.card == root.item.card && SourcePreview.playing
+                            ? Glyph.pause : Glyph.play;
+                        label: I18n.t("footage.look");
+                        clicked => { Footage.preview(root.item.card); }
+                    }
+                    Mini {
+                        glyph: Glyph.close;
+                        clicked => { Footage.unpick(root.item.id); }
+                    }
+                }
+            }
+        }
+
+        if root.item.busy: Text {
+            text: root.item.picked ? I18n.t("footage.opening") : I18n.t("footage.searching");
+            color: Theme.fg-dim;
+            font-size: Theme.fs-xs;
+        }
+        if root.item.note != "": Words { text: root.item.note; }
+        if !root.item.busy && root.item.found == 0: Words { text: I18n.t("footage.passageNone"); }
+        if !root.open && !root.item.picked && root.item.found > 0: Text {
+            text: I18n.t1("footage.passageFound", root.item.found);
+            color: Theme.accent;
+            font-size: Theme.fs-xs;
+        }
+        if root.open && root.item.found > 0: CardGrid {
+            room: root.room - 16px;
+            offered: true;
+        }
+    }
+}
+
+component ScriptShelf inherits VerticalLayout {
+    in property <length> room;
+    spacing: 8px;
+
+    if Footage.passages.length == 0: VerticalLayout {
+        spacing: 8px;
+        Words { text: I18n.t("footage.scriptHint"); }
+        box := ResizeBox {
+            box-height: 180px;
+            content-height: words.preferred-height;
+            focused: words.has-focus;
+            words := TextInput {
+                x: 0;
+                y: box.pad-y;
+                width: box.width - 2 * box.pad-x - 4px;
+                height: Math.max(self.preferred-height, box.view-height);
+                cursor-position-changed(at) => { box.reveal(at.y, self.font-size * 1.4); }
+                text <=> Footage.script;
+                color: Theme.fg;
+                font-size: Theme.fs;
+                single-line: false;
+                wrap: word-wrap;
+                selection-background-color: Theme.accent;
+                selection-foreground-color: Theme.on-accent;
+                edited => { Footage.script-edited(self.text); }
+            }
+            if Footage.script == "" && !words.has-focus: Text {
+                x: 0;
+                y: box.pad-y;
+                width: parent.width;
+                text: I18n.t("footage.scriptPaste");
+                color: Theme.fg-dim;
+                font-size: Theme.fs;
+                wrap: word-wrap;
+            }
+        }
+        Button {
+            block: true;
+            primary: true;
+            label: I18n.t("footage.scriptSplit");
+            enabled: Footage.script != "";
+            clicked => { Footage.script-split(); }
+        }
+        Words { text: I18n.t("footage.requestHint"); }
+        Rectangle {
+            height: 28px;
+            property <bool> copied;
+            hidden := TextInput {
+                x: 0;
+                y: 0;
+                width: 1px;
+                height: 1px;
+                opacity: 0;
+                text: Footage.request;
+                read-only: true;
+            }
+            Button {
+                x: 0;
+                width: parent.width;
+                block: true;
+                label: parent.copied ? I18n.t("modal.copied") : I18n.t("footage.requestCopy");
+                enabled: Footage.script != "";
+                clicked => {
+                    hidden.select-all();
+                    hidden.copy();
+                    parent.copied = true;
+                }
+            }
+            Timer {
+                interval: 2s;
+                running: parent.copied;
+                triggered => { parent.copied = false; }
+            }
+        }
+    }
+
+    if Footage.passages.length > 0: VerticalLayout {
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 6px;
+            Button {
+                block: true;
+                label: I18n.t("footage.scriptRewrite");
+                glyph: Glyph.chevron-left;
+                clicked => { Footage.script-rewrite(); }
+            }
+            Button {
+                block: true;
+                primary: Footage.picked == 0;
+                label: Footage.looking ? I18n.t("footage.stop") : I18n.t("footage.lookAll");
+                clicked => {
+                    if (Footage.looking) {
+                        Footage.look-stop();
+                    } else {
+                        Footage.look-all();
+                    }
+                }
+            }
+        }
+        Choice {
+            text: I18n.t("footage.withTube");
+            on: Footage.tube-wanted;
+            toggled(on) => { Footage.tube-picked(on); }
+        }
+        Choice {
+            text: I18n.t("footage.withPhotos");
+            on: Footage.photos-wanted;
+            toggled(on) => { Footage.photos-picked(on); }
+        }
+        if Footage.setup >= 0: Setup { }
+        for item in Footage.passages: PassageRow {
+            item: item;
+            room: root.room;
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                text: I18n.t("footage.quality");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                vertical-alignment: center;
+            }
+            Quality { }
+        }
+        Button {
+            block: true;
+            primary: true;
+            enabled: Footage.picked > 0;
+            label: I18n.t1("footage.lay", Footage.picked);
+            clicked => { Footage.lay(); }
+        }
+        Words { text: I18n.t("footage.layHint"); }
+        if Footage.tube-wanted: Words {
+            text: I18n.t("footage.rights");
+            color: Theme.fg-dim;
+        }
+    }
+}
+
 export component FootagePage inherits VerticalLayout {
     /// The width it is given: what the cards are laid out in.
     in property <length> room;
@@ -1081,6 +1456,7 @@ export component FootagePage inherits VerticalLayout {
     if Footage.shelf == 0 && !Footage.opened: VideoSearch { }
     if Footage.shelf == 0 && Footage.opened: VideoOpen { }
     if Footage.shelf >= 1 && Footage.shelf <= 5: StockSearch { room: root.room - 16px; }
+    if Footage.shelf == 7: ScriptShelf { room: root.room - 16px; }
     if Footage.shelf == 6: VerticalLayout {
         spacing: 8px;
         Words {

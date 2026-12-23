@@ -483,6 +483,29 @@ fn add_clip_at_first_free_makes_a_lane_when_none_is_free() {
 }
 
 #[test]
+fn a_laid_clip_is_held_to_its_stretch_and_silent() {
+    let mut h = project();
+    let a = add_media(&mut h, video("a", 9.0));
+    let lane = lanes(&h)[0];
+    let mut lay = |start: f64, seconds: f64| -> ItemId {
+        created(&exec(
+            &mut h,
+            Command::LayClip {
+                media: a,
+                lane,
+                start: secs(start),
+                len: len(seconds),
+            },
+        ))
+    };
+    let (one, two, long) = (lay(0.0, 2.0), lay(2.0, 3.0), lay(5.0, 20.0));
+    assert_eq!(item(&h, one).len, len(2.0));
+    assert_eq!(item(&h, two).lane, lane, "one ends where the next begins");
+    assert!(item(&h, two).sound.muted);
+    assert_eq!(item(&h, long).len, len(9.0), "no longer than its file");
+}
+
+#[test]
 fn add_clip_on_a_taken_lane_goes_to_a_new_lane_above_it() {
     let mut h = project();
     let a = add_media(&mut h, video("a", 2.0));

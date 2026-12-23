@@ -214,7 +214,7 @@ fn keep_model(threads: usize, model: Model) {
 /// Decodes `path` to mono at [`RATE`]: both channels at the rate, then
 /// their mean, which is the model's downmix (a mono file comes back as
 /// two equal channels, whose mean is itself).
-fn decode(path: &Path, stream: Option<usize>, cancel: &AtomicBool) -> Result<Vec<f32>, Halt> {
+pub(crate) fn decode(path: &Path, stream: Option<usize>, cancel: &AtomicBool) -> Result<Vec<f32>, Halt> {
     let mut decoder = AudioDecoder::open(
         path,
         &AudioOptions {
