@@ -1,0 +1,26 @@
+[package]
+name = "concat-ext"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Extensions: small scripts the user adds to Concat while it runs, each able to edit the open project and nothing else."
+
+[dependencies]
+concat-api.workspace = true
+concat-doc.workspace = true
+# The transitions an extension may choose from.
+concat-effects.workspace = true
+concat-host.workspace = true
+# The language extensions are written in: interpreted, in Rust throughout,
+# and with no way to a file, the network or another program unless it is
+# given one. `no_module` takes out the one it comes with, `import`, which
+# would read a file.
+rhai = { version = "1.27", features = ["no_module", "no_custom_syntax", "serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+log = "0.4"
+
+[lints]
+workspace = true

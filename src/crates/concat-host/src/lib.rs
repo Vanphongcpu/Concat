@@ -36,6 +36,7 @@ pub mod enhance;
 pub mod export;
 pub mod export_apart;
 pub mod footage;
+pub mod gemini;
 pub mod jobs;
 pub mod lock;
 pub mod logs;

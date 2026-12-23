@@ -1061,7 +1061,7 @@ impl FootagePane {
     /// Hands the page everything but its rows.
     pub fn publish(&self, page: &crate::ui::Footage<'_>, studio: &Studio) {
         page.set_shelf(self.shelf as i32);
-        self.publish_script(page);
+        self.publish_script(page, studio);
         page.set_kept_count(self.kept.len() as i32);
         page.set_busy(self.busy);
         page.set_asked(self.asked);

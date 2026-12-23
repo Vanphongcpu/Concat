@@ -157,10 +157,24 @@ pub struct Details {
     pub heat: Vec<Heat>,
     pub license: String,
     pub board: Option<Board>,
-    /// Where what is said in it is written, the likeliest to be read first.
-    captions: Vec<String>,
+    /// Where what is said in it is written, the likeliest to be right first.
+    captions: Vec<Caption>,
     streams: Vec<Stream>,
     asked: Instant,
+}
+
+/// A language words are looked for in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Tongue {
+    Vietnamese,
+    English,
+}
+
+/// A file of what is said in a video, in one language.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Caption {
+    tongue: Tongue,
+    url: String,
 }
 
 /// Why something came to nothing, as the page tells it.
@@ -591,6 +605,68 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
+/// The channel `text` names, as it is kept: `@handle`, or the part of an
+/// address that says which. None for what is no channel.
+pub fn channel_in(text: &str) -> Option<String> {
+    let text = text.trim();
+    let text = match text.split_once("youtube.com/") {
+        Some((_, path)) => {
+            let mut parts = path.split(['/', '?', '#']).filter(|part| !part.is_empty());
+            let first = parts.next()?;
+            if matches!(first, "channel" | "c" | "user") {
+                format!("{first}/{}", parts.next()?)
+            } else {
+                first.strip_prefix('@')?.to_owned()
+            }
+        }
+        None if text.contains("youtu.be") || text.contains("://") => return None,
+        None => text.trim_start_matches('@').to_owned(),
+    };
+    let text = unescaped(&text);
+    let fits = |part: &str| {
+        !part.is_empty()
+            && (part.chars()).all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '·'))
+    };
+    match text.split_once('/') {
+        Some((_, name)) => fits(name).then(|| format!("https://www.youtube.com/{text}")),
+        None => fits(&text).then(|| format!("@{text}")),
+    }
+}
+
+/// `%C3%A0` as the letters it is, in an address copied from a browser.
+fn unescaped(text: &str) -> String {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((first, after)) = rest.split_first() {
+        let pair = after
+            .get(..2)
+            .and_then(|pair| std::str::from_utf8(pair).ok());
+        let byte = pair.and_then(|pair| u8::from_str_radix(pair, 16).ok());
+        match byte.filter(|_| *first == b'%') {
+            Some(byte) => {
+                bytes.push(byte);
+                rest = &after[2..];
+            }
+            None => {
+                bytes.push(*first);
+                rest = after;
+            }
+        }
+    }
+    String::from_utf8(bytes).unwrap_or_else(|_| text.to_owned())
+}
+
+/// Whether a video's name speaks of any of `words`, each a phrase: for
+/// putting those that do before those that do not.
+pub fn names(title: &str, words: &str, tongue: Tongue) -> bool {
+    let title = heard(title);
+    let title: Vec<&str> = title.iter().map(String::as_str).collect();
+    match Wanted::new(words, tongue) {
+        Wanted::Phrases(phrases) => phrases.iter().any(|phrase| share(phrase, &title) > 0),
+        Wanted::Words(words) => title.iter().any(|word| words.contains(&stem(word))),
+    }
+}
+
 /// The address a search is made at.
 fn address(search: &Search) -> String {
     let words = encoded(search.words.trim());
@@ -754,79 +830,206 @@ fn details(answer: &Value) -> Details {
     }
 }
 
-/// The files of what is said, as `json3`: English ones, which the words
-/// looked for are in, and the video's own; written by hand before heard.
-fn captions(answer: &Value) -> Vec<String> {
-    let mut found: Vec<(usize, String)> = Vec::new();
+/// The files of what is said, as `json3`, in the two languages words are
+/// looked for in: written by hand, then heard in the video's own language,
+/// then what YouTube translates from that.
+fn captions(answer: &Value) -> Vec<Caption> {
+    let mut found: Vec<(usize, Caption)> = Vec::new();
     for (nth, list) in ["subtitles", "automatic_captions"].iter().enumerate() {
         for (language, files) in answer[*list].as_object().into_iter().flatten() {
-            let rank = match language.as_str() {
-                "en" | "en-US" | "en-GB" | "en-orig" => 0,
-                other if other.ends_with("-orig") => 1,
-                "vi" => 2,
+            let tongue = match language.split('-').next() {
+                Some("vi") => Tongue::Vietnamese,
+                Some("en") => Tongue::English,
                 _ => continue,
             };
             let file = (files.as_array().into_iter().flatten())
                 .find(|file| file["ext"] == "json3")
                 .and_then(|file| file["url"].as_str());
             if let Some(url) = file {
-                found.push((rank * 2 + nth, url.to_owned()));
+                let made = nth * 2 + usize::from(nth == 1 && !language.ends_with("-orig"));
+                let url = url.to_owned();
+                found.push((made, Caption { tongue, url }));
             }
         }
     }
-    found.sort();
-    found.into_iter().map(|(_, url)| url).collect()
+    found.sort_by(|a, b| (a.0, &a.1.url).cmp(&(b.0, &b.1.url)));
+    found.into_iter().map(|(_, caption)| caption).collect()
 }
 
-/// The moment of a video where `words` are spoken of most, by what is said
-/// in it: where that stretch starts. `None` for a video with nothing
-/// written, or that does not say enough of them.
-pub fn said(details: &Details, words: &str) -> Option<f64> {
-    details.captions.iter().take(2).find_map(|url| {
-        let bytes = crate::stock::get(url, None, 8 << 20).ok()?;
-        spoken(&serde_json::from_slice(&bytes).ok()?, words)
+/// The moment of a video where words are spoken of most, by what is said
+/// in it: where that stretch starts. Each of `wanted` is held against the
+/// captions of its own language alone, the first of them first. `None` for
+/// a video with nothing written, or that does not say enough of them.
+pub fn said(details: &Details, wanted: &[(Tongue, String)]) -> Option<f64> {
+    wanted.iter().find_map(|(tongue, words)| {
+        (details.captions.iter())
+            .filter(|caption| caption.tongue == *tongue)
+            .take(2)
+            .find_map(|caption| {
+                let bytes = crate::stock::get(&caption.url, None, 8 << 20).ok()?;
+                spoken(&serde_json::from_slice(&bytes).ok()?, words, *tongue)
+            })
     })
 }
 
 /// How long a stretch is read together.
 const STRETCH: f64 = 12.0;
 
-fn spoken(answer: &Value, words: &str) -> Option<f64> {
-    let stem = |word: &str| {
-        let word = word.to_lowercase();
-        word.strip_suffix('s')
-            .filter(|short| short.len() > 2)
-            .map_or(word.clone(), str::to_owned)
+/// `text` in words, small, each letter written one way.
+fn heard(text: &str) -> Vec<String> {
+    use unicode_normalization::UnicodeNormalization;
+    let text: String = text.to_lowercase().nfc().collect();
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(toned)
+        .collect()
+}
+
+/// The two ways of placing a tone, `hoà` and `hòa`, brought to one.
+fn toned(word: &str) -> String {
+    const PAIRS: [(&str, &str); 15] = [
+        ("oà", "òa"),
+        ("oá", "óa"),
+        ("oả", "ỏa"),
+        ("oã", "õa"),
+        ("oạ", "ọa"),
+        ("oè", "òe"),
+        ("oé", "óe"),
+        ("oẻ", "ỏe"),
+        ("oẽ", "õe"),
+        ("oẹ", "ọe"),
+        ("uỳ", "ùy"),
+        ("uý", "úy"),
+        ("uỷ", "ủy"),
+        ("uỹ", "ũy"),
+        ("uỵ", "ụy"),
+    ];
+    (PAIRS.iter())
+        // After a q the u is the consonant's: "quý" has one spelling.
+        .filter(|_| !word.starts_with('q'))
+        .find_map(|(old, new)| Some(format!("{}{new}", word.strip_suffix(old)?)))
+        .unwrap_or_else(|| word.to_owned())
+}
+
+/// What is looked for in what is said.
+enum Wanted {
+    /// English: words, each on its own, less their plurals.
+    Words(std::collections::BTreeSet<String>),
+    /// Vietnamese: phrases of syllables, which say nothing one by one -
+    /// "tàu sân bay" is no "bay".
+    Phrases(Vec<Vec<String>>),
+}
+
+fn stem(word: &str) -> String {
+    let short = word.strip_suffix('s').filter(|short| short.len() > 2);
+    short.unwrap_or(word).to_owned()
+}
+
+impl Wanted {
+    fn new(words: &str, tongue: Tongue) -> Wanted {
+        match tongue {
+            Tongue::English => Wanted::Words(
+                (heard(words).iter())
+                    .filter(|word| word.chars().count() > 2)
+                    .map(|word| stem(word))
+                    .collect(),
+            ),
+            Tongue::Vietnamese => Wanted::Phrases(
+                (words.split([',', ';', '|']))
+                    .map(heard)
+                    .filter(|phrase| !phrase.is_empty())
+                    .collect(),
+            ),
+        }
+    }
+
+    /// How much of it is in `said`, in thousandths; nought where that is
+    /// not enough to go by.
+    fn found(&self, said: &[&str]) -> usize {
+        match self {
+            Wanted::Words(wanted) => {
+                let held = (wanted.iter())
+                    .filter(|word| said.iter().any(|said| stem(said) == **word))
+                    .count();
+                // Half of them at least, and two where there are two.
+                let least = wanted.len().div_ceil(2).max(wanted.len().min(2)).max(1);
+                if held < least {
+                    0
+                } else {
+                    held * 1000 / wanted.len()
+                }
+            }
+            Wanted::Phrases(wanted) => {
+                let shares = wanted.iter().map(|phrase| share(phrase, said));
+                shares.sum::<usize>() / wanted.len().max(1)
+            }
+        }
+    }
+}
+
+/// How much of `phrase` is said, in thousandths: all of a short one or
+/// nothing; of a longer one the runs of two syllables and more that are
+/// there, when they come to more than half.
+fn share(phrase: &[String], said: &[&str]) -> usize {
+    let run = |part: &[String]| {
+        said.windows(part.len())
+            .any(|window| window.iter().zip(part).all(|(a, b)| *a == b))
     };
-    let split = |text: &str| -> Vec<String> {
-        text.split(|c: char| !c.is_alphanumeric())
-            .filter(|word| word.chars().count() > 2)
-            .map(stem)
-            .collect()
-    };
-    let wanted: std::collections::BTreeSet<String> = split(words).into_iter().collect();
+    if run(phrase) {
+        return 1000;
+    }
+    if phrase.len() <= 3 {
+        return 0;
+    }
+    let (mut at, mut held) = (0, 0);
+    while at < phrase.len() {
+        let long = (2..=phrase.len() - at)
+            .rev()
+            .find(|long| run(&phrase[at..at + long]));
+        held += long.unwrap_or(0);
+        at += long.unwrap_or(1);
+    }
+    if held * 2 > phrase.len() {
+        held * 1000 / phrase.len()
+    } else {
+        0
+    }
+}
+
+fn spoken(answer: &Value, words: &str, tongue: Tongue) -> Option<f64> {
+    let wanted = Wanted::new(words, tongue);
     let lines: Vec<(f64, Vec<String>)> = (answer["events"].as_array()?.iter())
         .filter_map(|event| {
             let text: String = (event["segs"].as_array()?.iter())
                 .filter_map(|part| part["utf8"].as_str())
                 .collect();
-            Some((event["tStartMs"].as_f64()? / 1000.0, split(&text)))
+            let line = heard(&text);
+            // An automatic caption has a bare line's end between its lines.
+            (!line.is_empty()).then_some(())?;
+            Some((event["tStartMs"].as_f64()? / 1000.0, line))
         })
         .collect();
-    let (score, at) = (lines.iter().enumerate())
-        .map(|(nth, (start, _))| {
-            let heard: std::collections::BTreeSet<&String> = lines[nth..]
-                .iter()
-                .take_while(|(at, _)| at - start < STRETCH)
-                .flat_map(|(_, words)| words)
-                .filter(|word| wanted.contains(*word))
-                .collect();
-            (heard.len(), *start)
-        })
-        // The first of the best.
-        .max_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)))?;
-    // Half of them at least, and two where there are two.
-    (score >= wanted.len().div_ceil(2).max(wanted.len().min(2)) && score > 0).then_some(at)
+    let score = |nth: usize| {
+        let start = lines[nth].0;
+        let said: Vec<&str> = (lines[nth..].iter())
+            .take_while(|(at, _)| at - start < STRETCH)
+            .flat_map(|(_, words)| words.iter().map(String::as_str))
+            .collect();
+        wanted.found(&said)
+    };
+    let scores: Vec<usize> = (0..lines.len()).map(score).collect();
+    let best = *scores.iter().max().filter(|best| **best > 0)?;
+    // The first of the best, and in it the last line that still has it all:
+    // where they are said, not some seconds before.
+    let first = scores.iter().position(|score| *score == best)?;
+    let last = scores[first..]
+        .iter()
+        .take_while(|score| **score == best)
+        .count();
+    let within = (first..first + last)
+        .take_while(|nth| lines[*nth].0 - lines[first].0 < STRETCH)
+        .last()?;
+    Some(lines[within].0)
 }
 
 /// The sheets, of a format that is them.
@@ -1569,29 +1772,106 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// The programs really fetched, a search really made, and seconds out of
-    /// a file on the network really cut.
+    fn line(at: u32, text: &str) -> Value {
+        serde_json::json!({"tStartMs": at, "segs": [{"utf8": text}]})
+    }
+
     #[test]
     fn a_moment_is_found_by_what_is_said_there() {
-        let line =
-            |at: u32, text: &str| serde_json::json!({"tStartMs": at, "segs": [{"utf8": text}]});
         let answer = serde_json::json!({"events": [
             line(0, "welcome to the channel"),
             {"tStartMs": 500, "dDurationMs": 10},
+            line(35_000, "and then one day"),
             line(40_000, "the aircraft"), line(44_000, "carriers left port"),
             line(90_000, "an aircraft landed"),
         ]});
-        assert_eq!(spoken(&answer, "aircraft carrier"), Some(40.0));
-        assert_eq!(spoken(&answer, "aircraft carrier red sea"), Some(40.0));
-        assert_eq!(spoken(&answer, "deep whales"), None);
-
-        let answer = serde_json::json!({
-            "subtitles": {"fr": [{"ext": "json3", "url": "f"}]},
-            "automatic_captions": {"vi-orig": [{"ext": "json3", "url": "o"}], "en": [{"ext": "vtt", "url": "x"}, {"ext": "json3", "url": "e"}]},
-        });
-        assert_eq!(captions(&answer), ["e", "o"]);
+        let at = |words| spoken(&answer, words, Tongue::English);
+        assert_eq!(at("aircraft carrier"), Some(40.0));
+        assert_eq!(at("aircraft carrier red sea"), Some(40.0));
+        assert_eq!(at("deep whales"), None);
+        assert_eq!(at(""), None);
     }
 
+    #[test]
+    fn vietnamese_is_heard_by_the_phrase() {
+        let answer = serde_json::json!({"events": [
+            line(0, "xin chào các bạn"),
+            // Each syllable of "tàu sân bay", and no aircraft carrier.
+            line(10_000, "con tàu rời bến ra sân ga rồi chim bay"),
+            line(30_000, "đường phố"), line(33_000, "nước Mỹ"),
+            line(50_000, "đèn đỏ thì dừng"),
+            line(70_000, "chiếc tàu sân"), {"tStartMs": 71_000, "segs": [{"utf8": "\n"}]},
+            line(72_000, "bay của Mỹ tới Biển Đỏ"),
+            // The tone placed the old way, and letters in two characters.
+            line(100_000, "vua hoà bình"),
+            line(120_000, "ca\u{301} mâ\u{323}p tră\u{301}ng"),
+        ]});
+        let at = |words| spoken(&answer, words, Tongue::Vietnamese);
+        assert_eq!(at("tàu sân bay"), Some(70.0));
+        assert_eq!(at("tàu sân bay Mỹ, Biển Đỏ"), Some(70.0));
+        assert_eq!(at("Mỹ"), Some(33.0), "two letters are a word");
+        assert_eq!(at("đỏ"), Some(50.0));
+        assert_eq!(at("hòa bình"), Some(100.0));
+        assert_eq!(at("cá mập trắng"), Some(120.0));
+        assert_eq!(at("sân bay quốc tế"), None);
+        assert_eq!(at("ma"), None, "a syllable is not a part of another");
+    }
+
+    #[test]
+    fn each_language_has_its_own_captions() {
+        let file = |url: &str| serde_json::json!([{"ext": "vtt", "url": "x"}, {"ext": "json3", "url": url}]);
+        let answer = serde_json::json!({
+            "subtitles": {"fr": file("f"), "vi": file("hand")},
+            "automatic_captions": {
+                "vi-orig": file("own"), "vi": file("a-again"), "en": file("translated"), "de": file("g"),
+            },
+        });
+        let of = |tongue| -> Vec<String> {
+            (captions(&answer).into_iter())
+                .filter(|caption| caption.tongue == tongue)
+                .map(|caption| caption.url)
+                .collect()
+        };
+        assert_eq!(of(Tongue::Vietnamese), ["hand", "own", "a-again"]);
+        assert_eq!(of(Tongue::English), ["translated"]);
+    }
+
+    #[test]
+    fn a_favourite_channel_is_kept_by_its_handle() {
+        for (text, kept) in [
+            ("VTV24", Some("@VTV24")),
+            (" @VTV24 ", Some("@VTV24")),
+            ("https://www.youtube.com/@VTV24/videos", Some("@VTV24")),
+            ("youtube.com/@VTV24?si=abc", Some("@VTV24")),
+            (
+                "https://www.youtube.com/@b%C3%A1o-m%E1%BB%9Bi",
+                Some("@báo-mới"),
+            ),
+            (
+                "https://www.youtube.com/channel/UCabseRyTV24OA/featured",
+                Some("https://www.youtube.com/channel/UCabseRyTV24OA"),
+            ),
+            ("https://www.youtube.com/watch?v=UeiCf6FAETM", None),
+            ("https://vimeo.com/abc", None),
+            ("Báo Thanh Niên", None),
+            ("", None),
+        ] {
+            assert_eq!(channel_in(text).as_deref(), kept, "{text}");
+        }
+        assert!(names(
+            "Siêu tàu sân bay Mỹ áp sát",
+            "tàu sân bay",
+            Tongue::Vietnamese
+        ));
+        assert!(!names(
+            "Sân ga và chuyến bay",
+            "tàu sân bay",
+            Tongue::Vietnamese
+        ));
+    }
+
+    /// The programs really fetched, a search really made, and seconds out of
+    /// a file on the network really cut.
     #[test]
     #[ignore = "asks the network"]
     fn youtube_answers() {

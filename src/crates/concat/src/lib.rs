@@ -1821,8 +1821,60 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
 
     // ── the library's Audio page ──
 
+    // ── the Extensions page ──
+    {
+        use crate::panes::extensions::ExtensionsMsg;
+        let page = app.global::<ui::Extensions>();
+        page.on_shown(on_window!(|state| {
+            state.handle(Msg::Extensions(ExtensionsMsg::Shown));
+        }));
+        page.on_add(on_window!(|state| {
+            state.handle(Msg::Extensions(ExtensionsMsg::Add(None)));
+        }));
+        page.on_replace(on_window!(|state, id: SharedString| {
+            state.handle(Msg::Extensions(ExtensionsMsg::Add(Some(id.to_string()))));
+        }));
+        page.on_opened(on_window!(|state, id: SharedString| {
+            state.handle(Msg::Extensions(ExtensionsMsg::Open(id.to_string())));
+        }));
+        page.on_turned(on_window!(|state, id: SharedString, on: bool| {
+            state.handle(Msg::Extensions(ExtensionsMsg::Turn(id.to_string(), on)));
+        }));
+        page.on_removed(on_window!(|state, id: SharedString| {
+            state.handle(Msg::Extensions(ExtensionsMsg::Remove(id.to_string())));
+        }));
+        page.on_restore(on_window!(|state| {
+            state.handle(Msg::Extensions(ExtensionsMsg::Restore));
+        }));
+        page.on_run(on_window!(|state, id: SharedString| {
+            state.handle(Msg::Extensions(ExtensionsMsg::Run(id.to_string())));
+        }));
+        page.on_said(on_window!(
+            |state, id: SharedString, name: SharedString, text: SharedString| {
+                let msg = ExtensionsMsg::Said(id.to_string(), name.to_string(), text.to_string());
+                state.handle(Msg::Extensions(msg));
+            }
+        ));
+        page.on_switched(on_window!(|state,
+                                     id: SharedString,
+                                     name: SharedString,
+                                     on: bool| {
+            let msg = ExtensionsMsg::Switched(id.to_string(), name.to_string(), on);
+            state.handle(Msg::Extensions(msg));
+        }));
+        page.on_chosen(on_window!(|state,
+                                   id: SharedString,
+                                   name: SharedString,
+                                   index: i32| {
+            let msg = ExtensionsMsg::Chosen(id.to_string(), name.to_string(), index);
+            state.handle(Msg::Extensions(msg));
+        }));
+    }
+
     // ── the Footage page ──
     {
+        use concat_host::footage::Tongue;
+
         use crate::panes::footage::{FootageMsg, ScriptMsg};
         let page = app.global::<ui::Footage>();
         page.on_script_edited(on_window!(|state, text: SharedString| {
@@ -1874,7 +1926,39 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             state.handle(Msg::Footage(FootageMsg::Script(msg)));
         }));
         page.on_passage_words(on_window!(|state, id: i32, text: SharedString| {
-            let msg = ScriptMsg::Words(id, text.to_string());
+            let msg = ScriptMsg::Words(id, Tongue::English, text.to_string());
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_passage_vi(on_window!(|state, id: i32, text: SharedString| {
+            let msg = ScriptMsg::Words(id, Tongue::Vietnamese, text.to_string());
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_split_stop(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::Script(ScriptMsg::SplitStop)));
+        }));
+        page.on_gemini_edited(on_window!(|state, text: SharedString| {
+            let msg = ScriptMsg::KeyEdited(text.to_string());
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_gemini_saved(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::Script(ScriptMsg::KeySaved)));
+        }));
+        page.on_gemini_forgotten(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::Script(ScriptMsg::KeyForgotten)));
+        }));
+        page.on_gemini_page(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::Script(ScriptMsg::KeyPage)));
+        }));
+        page.on_tongue_picked(on_window!(|state, index: i32| {
+            let msg = ScriptMsg::TonguePicked(index);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_channel_added(on_window!(|state, text: SharedString| {
+            let msg = ScriptMsg::ChannelAdded(text.to_string());
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_channel_removed(on_window!(|state, index: i32| {
+            let msg = ScriptMsg::ChannelRemoved(index);
             state.handle(Msg::Footage(FootageMsg::Script(msg)));
         }));
         page.on_passage_nudged(on_window!(|state, id: i32, by: f32| {

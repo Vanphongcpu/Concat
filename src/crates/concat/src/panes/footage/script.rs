@@ -7,9 +7,12 @@
 //!
 //! It offers and the person picks: a search goes by words, not by what a
 //! picture shows, and a wrong picture under a piece of news is worse than
-//! none. See `concat_host::script` for the passages and their words.
+//! none. See `concat_host::script` for the passages and their words, and
+//! `concat_host::gemini` for who cuts and words them best.
 
 use concat_doc::model::LaneId;
+use concat_host::footage::Tongue;
+use concat_host::gemini;
 use concat_host::script::{self, Passage as Written};
 
 use super::*;
@@ -20,13 +23,27 @@ use crate::ui::PassageData;
 #[derive(Clone, Debug)]
 pub enum ScriptMsg {
     TextEdited(String),
-    /// The text cut into passages, whatever was picked before gone.
+    /// The text cut into passages, whatever was picked before gone: by
+    /// Gemini where there is a key, else here.
     Split,
+    /// Gemini is not waited for any longer.
+    SplitStop,
+    /// Gemini's answer, and the asking it is to.
+    Cut(u64, gemini::Split),
+    KeyEdited(String),
+    KeySaved,
+    KeyForgotten,
+    KeyPage,
+    /// What YouTube is searched in: a place in [`TONGUES`].
+    TonguePicked(i32),
+    ChannelAdded(String),
+    ChannelRemoved(i32),
     /// Back to the text, to change it.
     Rewrite,
     YouTube(bool),
     Photos(bool),
-    Words(i32, String),
+    /// A passage's words, in one language or the other.
+    Words(i32, Tongue, String),
     Look(i32),
     LookAll,
     Stop,
@@ -42,6 +59,14 @@ pub enum ScriptMsg {
     Remove(i32),
     Lay,
 }
+
+/// The settings' names for what YouTube is searched in, as the page lists
+/// them: the first is what it is until someone picks.
+const TONGUES: [&str; 3] = ["vi", "en", "both"];
+/// The most favourite channels: each is a search of its own.
+const CHANNELS: usize = 20;
+/// How many of YouTube's are offered for a passage in one language.
+const OFFERED: usize = 6;
 
 /// A picture offered for a passage.
 #[derive(Clone, Debug)]
@@ -63,7 +88,9 @@ impl Find {
 struct Passage {
     id: i32,
     text: String,
+    /// In English, and in Vietnamese.
     words: String,
+    vi: String,
     seconds: f64,
     /// None until it has been looked for.
     finds: Option<Vec<Find>>,
@@ -75,6 +102,47 @@ struct Passage {
     /// the scene starts.
     details: Option<Arc<Details>>,
     at: f64,
+}
+
+/// What a passage is looked for by.
+#[derive(Clone, Debug)]
+struct Sought {
+    vi: String,
+    en: String,
+    seconds: f64,
+}
+
+impl Passage {
+    fn sought(&self) -> Sought {
+        Sought {
+            vi: self.vi.clone(),
+            en: self.words.clone(),
+            seconds: self.seconds,
+        }
+    }
+}
+
+impl Sought {
+    /// The words for YouTube in each language picked; the other language's
+    /// where the one picked has none.
+    fn spoken(&self, tongue: usize) -> Vec<(Tongue, String)> {
+        let vi = (Tongue::Vietnamese, self.vi.clone());
+        let en = (Tongue::English, self.en.clone());
+        let (first, second) = if tongue == 1 { (en, vi) } else { (vi, en) };
+        let both = tongue == 2 || first.1.is_empty();
+        let mut words = vec![first];
+        words.extend(both.then_some(second));
+        words.retain(|(_, words)| !words.is_empty());
+        words
+    }
+}
+
+/// Which of [`TONGUES`] the settings hold.
+fn tongue_of(studio: &Studio) -> usize {
+    let held = studio.prefs.footage_tongue.as_deref();
+    (TONGUES.iter())
+        .position(|name| Some(*name) == held)
+        .unwrap_or(0)
 }
 
 /// The shelf's state.
@@ -89,6 +157,13 @@ pub struct Script {
     photos: bool,
     run: u64,
     running: Option<Arc<AtomicBool>>,
+    /// Gemini being asked: which asking, and its stop.
+    cut: u64,
+    cutting: Option<Arc<AtomicBool>>,
+    /// Who cut the passages, and why not Gemini.
+    note: String,
+    /// A key being typed.
+    key: String,
     read: bool,
 }
 
@@ -128,6 +203,7 @@ impl FootagePane {
                 .map(|passage| Written {
                     text: passage.text.clone(),
                     words: passage.words.clone(),
+                    vi: passage.vi.clone(),
                     seconds: passage.seconds,
                 })
                 .collect(),
@@ -151,6 +227,7 @@ impl FootagePane {
                 id: self.script.next,
                 text: written.text,
                 words: written.words,
+                vi: written.vi,
                 seconds: written.seconds,
                 finds: None,
                 busy: false,
@@ -186,24 +263,82 @@ impl FootagePane {
     pub(super) fn update_script(&mut self, msg: ScriptMsg, studio: &mut Studio) {
         match msg {
             ScriptMsg::TextEdited(text) => self.script.text = text,
-            ScriptMsg::Split => {
-                let found = script::passages(&self.script.text);
-                if found.is_empty() {
-                    studio.notify(&t("footage.scriptEmpty"), true);
+            ScriptMsg::Split => self.split(studio),
+            ScriptMsg::SplitStop => self.stop_cutting(),
+            ScriptMsg::Cut(cut, split) => {
+                if cut != self.script.cut {
                     return;
                 }
-                self.take_passages(found);
-                self.save_script();
+                self.script.cutting = None;
+                let note = match (&split.short, split.read) {
+                    (None, _) => t("footage.geminiDid"),
+                    (Some(why), 0) => tf("footage.geminiDidNot", &[&gemini_words(why)]),
+                    (Some(why), read) => tf("footage.geminiDidPart", &[&read, &gemini_words(why)]),
+                };
+                self.cut_as(split.passages, note, studio);
+            }
+            ScriptMsg::KeyEdited(key) => self.script.key = key.trim().to_owned(),
+            ScriptMsg::KeySaved => {
+                let key = std::mem::take(&mut self.script.key);
+                // What a header cannot carry is no key.
+                if key.is_empty() || !key.chars().all(|c| c.is_ascii_graphic()) {
+                    studio.notify(&t("footage.notAKey"), true);
+                    return;
+                }
+                studio.prefs.gemini_key = Some(key);
+                studio.prefs.save(&studio.host.dirs);
+            }
+            ScriptMsg::KeyForgotten => {
+                self.stop_cutting();
+                studio.prefs.forget_gemini(&studio.host.dirs);
+            }
+            ScriptMsg::KeyPage => visit(gemini::KEY_PAGE, studio),
+            ScriptMsg::TonguePicked(nth) => {
+                let name = TONGUES[(nth.max(0) as usize).min(TONGUES.len() - 1)];
+                studio.prefs.footage_tongue = Some(name.to_owned());
+                studio.prefs.save(&studio.host.dirs);
+            }
+            ScriptMsg::ChannelAdded(text) => {
+                let Some(channel) = footage::channel_in(&text) else {
+                    studio.notify(&t("footage.notAChannel"), true);
+                    return;
+                };
+                let held = &mut studio.prefs.footage_channels;
+                if held.len() >= CHANNELS {
+                    studio.notify(&tf("footage.channelsFull", &[&CHANNELS]), true);
+                    return;
+                }
+                if (held.iter()).all(|held| held.to_lowercase() != channel.to_lowercase()) {
+                    held.push(channel);
+                    studio.prefs.save(&studio.host.dirs);
+                }
+            }
+            ScriptMsg::ChannelRemoved(nth) => {
+                let nth = nth.max(0) as usize;
+                if nth < studio.prefs.footage_channels.len() {
+                    studio.prefs.footage_channels.remove(nth);
+                    studio.prefs.save(&studio.host.dirs);
+                }
             }
             ScriptMsg::Rewrite => {
+                self.script.note.clear();
                 self.take_passages(Vec::new());
                 self.save_script();
             }
             ScriptMsg::YouTube(on) => self.script.without_tube = !on,
             ScriptMsg::Photos(on) => self.script.photos = on,
-            ScriptMsg::Words(id, words) => {
+            ScriptMsg::Words(id, tongue, words) => {
                 if let Some(passage) = self.passage(id) {
-                    passage.words = words.trim().to_owned();
+                    let held = match tongue {
+                        Tongue::Vietnamese => &mut passage.vi,
+                        Tongue::English => &mut passage.words,
+                    };
+                    let words = words.trim();
+                    // Left as it was: nothing to look for again.
+                    if held == words {
+                        return;
+                    }
+                    *held = words.to_owned();
                 }
                 self.save_script();
                 self.look(vec![id], studio);
@@ -241,7 +376,7 @@ impl FootagePane {
             ScriptMsg::Open(id) => {
                 self.script.open = if self.script.open == id { 0 } else { id };
             }
-            ScriptMsg::Pick(card) => self.pick(&card),
+            ScriptMsg::Pick(card) => self.pick(&card, studio),
             ScriptMsg::Unpick(id) => {
                 if let Some(passage) = self.passage(id) {
                     passage.picked = None;
@@ -286,19 +421,71 @@ impl FootagePane {
         }
     }
 
+    /// The text into passages: Gemini's, where there is a key and the text
+    /// does not say itself what to look for.
+    fn split(&mut self, studio: &mut Studio) {
+        self.stop_cutting();
+        let text = self.script.text.clone();
+        if script::written(&text) {
+            self.cut_as(script::passages(&text), String::new(), studio);
+            return;
+        }
+        let key = studio.prefs.gemini_key.clone().unwrap_or_default();
+        if key.is_empty() || text.trim().is_empty() {
+            let note = tf("footage.geminiDidNot", &[&t("footage.geminiNoKey")]);
+            self.cut_as(script::passages(&text), note, studio);
+            return;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        self.script.cutting = Some(Arc::clone(&stop));
+        let cut = self.script.cut;
+        apart(
+            move || gemini::split(&key, &text, &stop),
+            move |studio, split| {
+                let msg = ScriptMsg::Cut(cut, split);
+                studio.handle(Msg::Footage(FootageMsg::Script(msg)));
+            },
+        );
+    }
+
+    /// An answer still to come is to nobody.
+    fn stop_cutting(&mut self) {
+        if let Some(stop) = self.script.cutting.take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+        self.script.cut += 1;
+    }
+
+    fn cut_as(&mut self, mut found: Vec<Written>, note: String, studio: &mut Studio) {
+        if found.is_empty() {
+            studio.notify(&t("footage.scriptEmpty"), true);
+            return;
+        }
+        if found.len() > script::PASSAGES {
+            let left = found.len() - script::PASSAGES;
+            studio.notify(&tf("footage.scriptLong", &[&script::PASSAGES, &left]), true);
+            found.truncate(script::PASSAGES);
+        }
+        self.take_passages(found);
+        self.script.note = note;
+        self.save_script();
+    }
+
     /// Looks for pictures for the passages `ids`, one after another.
     fn look(&mut self, ids: Vec<i32>, studio: &mut Studio) {
         let Some(dirs) = self.dirs.clone() else {
             return;
         };
-        let mut wanted: Vec<(i32, String, f64)> = Vec::new();
+        let mut wanted: Vec<(i32, Sought)> = Vec::new();
         self.stop_looking();
         for id in ids {
-            if let Some(passage) = self.passage(id).filter(|passage| !passage.words.is_empty()) {
+            if let Some(passage) = (self.passage(id))
+                .filter(|passage| !(passage.words.is_empty() && passage.vi.is_empty()))
+            {
                 passage.busy = true;
                 passage.note.clear();
                 passage.finds = None;
-                wanted.push((id, passage.words.clone(), passage.seconds));
+                wanted.push((id, passage.sought()));
             }
         }
         if wanted.is_empty() {
@@ -311,6 +498,9 @@ impl FootagePane {
             dirs,
             keys: [Source::Pexels, Source::Pixabay].map(|source| (source, key_of(studio, source))),
             tube: !self.script.without_tube,
+            tongue: tongue_of(studio),
+            channels: studio.prefs.footage_channels.clone(),
+            lost: Vec::new(),
             photos: self.script.photos,
             kit: None,
             shut: HashSet::new(),
@@ -319,24 +509,28 @@ impl FootagePane {
         };
         apart(
             move || {
-                for (id, words, seconds) in wanted {
+                for (id, sought) in wanted {
                     if asker.stop.load(Ordering::Relaxed) {
                         break;
                     }
-                    let found = asker.look(&words, seconds);
+                    let found = asker.look(&sought);
                     crate::host::on_ui(move |studio, _, _| {
                         let msg = ScriptMsg::Looked(run, id, found);
                         studio.handle(Msg::Footage(FootageMsg::Script(msg)));
                     });
                 }
+                asker.lost
             },
-            move |studio, ()| {
+            move |studio, lost: Vec<String>| {
+                if !lost.is_empty() {
+                    studio.notify(&tf("footage.channelsLost", &[&lost.join(", ")]), true);
+                }
                 studio.handle(Msg::Footage(FootageMsg::Script(ScriptMsg::Ended(run))));
             },
         );
     }
 
-    fn pick(&mut self, card: &str) {
+    fn pick(&mut self, card: &str, studio: &Studio) {
         let open = self.script.open;
         let Some(passage) = self.passage(open) else {
             return;
@@ -348,10 +542,18 @@ impl FootagePane {
         passage.details = None;
         passage.note.clear();
         passage.picked = Some(find.clone());
-        let (words, seconds) = (passage.words.clone(), passage.seconds);
+        let sought = passage.sought();
         if let Find::Tube(video) = find {
             passage.busy = true;
-            self.read_video(open, video.id, words, seconds);
+            let mut words = sought.spoken(tongue_of(studio));
+            // A video with nothing in the language picked may have the
+            // other's captions: held against that one's own words.
+            for other in sought.spoken(2) {
+                if !words.contains(&other) {
+                    words.push(other);
+                }
+            }
+            self.read_video(open, video.id, words, sought.seconds);
         }
         // On to the next that has none.
         let from = (self.script.passages.iter())
@@ -364,7 +566,7 @@ impl FootagePane {
 
     /// Reads a picked video, and finds where in it the scene is: where the
     /// words are spoken, else what is played again most, else a little in.
-    fn read_video(&self, passage: i32, id: String, words: String, seconds: f64) {
+    fn read_video(&self, passage: i32, id: String, words: Vec<(Tongue, String)>, seconds: f64) {
         let Some(dirs) = self.dirs.clone() else {
             return;
         };
@@ -564,6 +766,7 @@ impl FootagePane {
                     number: nth as i32 + 1,
                     text: passage.text.as_str().into(),
                     words: passage.words.as_str().into(),
+                    vi: passage.vi.as_str().into(),
                     seconds: passage.seconds as f32,
                     busy: passage.busy,
                     found: (passage.finds.as_ref()).map_or(-1, |finds| finds.len() as i32),
@@ -580,13 +783,24 @@ impl FootagePane {
             .collect()
     }
 
-    pub(super) fn publish_script(&self, page: &crate::ui::Footage<'_>) {
+    pub(super) fn publish_script(&self, page: &crate::ui::Footage<'_>, studio: &Studio) {
         let script = &self.script;
         if page.get_script() != script.text.as_str() {
             page.set_script(script.text.as_str().into());
         }
         page.set_request(script::request(&script.text).into());
         page.set_open_passage(script.open);
+        page.set_cutting(script.cutting.is_some());
+        page.set_script_note(script.note.as_str().into());
+        page.set_gemini_keyed(studio.prefs.gemini_key.is_some());
+        page.set_tongue(tongue_of(studio) as i32);
+        let channels: Vec<SharedString> = (studio.prefs.footage_channels.iter())
+            .map(|channel| {
+                let name = channel.trim_start_matches("https://www.youtube.com/");
+                SharedString::from(name)
+            })
+            .collect();
+        page.set_channels(slint::ModelRc::new(slint::VecModel::from(channels)));
         page.set_tube_wanted(!script.without_tube);
         page.set_photos_wanted(script.photos);
         page.set_looking(script.running.is_some());
@@ -598,11 +812,33 @@ impl FootagePane {
     }
 }
 
+/// Why Gemini gave nothing, in the page's words.
+fn gemini_words(trouble: &gemini::Trouble) -> String {
+    use gemini::Trouble;
+    match trouble {
+        Trouble::Cancelled => t("footage.stop"),
+        Trouble::Key => t("footage.geminiKey"),
+        Trouble::Spent => t("footage.geminiSpent"),
+        Trouble::Gone => t("footage.geminiGone"),
+        Trouble::Busy => t("footage.geminiBusy"),
+        Trouble::Offline(why) => tf("footage.geminiOffline", &[why]),
+        Trouble::Refused => t("footage.geminiRefused"),
+        Trouble::Wrong => t("footage.geminiWrong"),
+        Trouble::Other(why) => tf("footage.geminiFailed", &[why]),
+    }
+}
+
 /// Asks every shelf there is for one passage after another.
 struct Asker {
     dirs: AppDirs,
     keys: [(Source, String); 2],
     tube: bool,
+    /// What YouTube is searched in: a place in [`TONGUES`].
+    tongue: usize,
+    /// The channels searched before the whole of YouTube, and those that
+    /// turned out not to be there.
+    channels: Vec<String>,
+    lost: Vec<String>,
     photos: bool,
     kit: Option<footage::Kit>,
     /// The shelves that turned a search away: left alone for the rest.
@@ -613,23 +849,45 @@ struct Asker {
 }
 
 impl Asker {
-    fn look(&mut self, words: &str, seconds: f64) -> Result<Vec<Find>, Failed> {
+    fn look(&mut self, sought: &Sought) -> Result<Vec<Find>, Failed> {
         let mut why = None;
-        let mut found = self.ask(words, seconds, &mut why);
-        // Nothing has all of them: the first two are the thing itself.
-        let short: Vec<&str> = words.split_whitespace().take(2).collect();
-        if found.is_empty() && words.split_whitespace().count() > 2 {
-            found = self.ask(&short.join(" "), seconds, &mut why);
+        let mut found = Vec::new();
+        if self.tube {
+            for (tongue, words) in sought.spoken(self.tongue) {
+                if self.shut.contains("YouTube") {
+                    break;
+                }
+                match self.videos(tongue, &words, sought.seconds) {
+                    Ok(videos) => found.extend(videos.into_iter().map(Find::Tube)),
+                    Err(trouble) => {
+                        self.shut.insert("YouTube");
+                        why = trouble;
+                    }
+                }
+            }
         }
+        // The free libraries know English and no other.
+        let (words, seconds) = (sought.en.as_str(), sought.seconds);
+        if !words.is_empty() {
+            let mut free = self.free(words, seconds, &mut why);
+            // Nothing has all of them: the first two are the thing itself.
+            if free.is_empty() && words.split_whitespace().count() > 2 {
+                let short: Vec<&str> = words.split_whitespace().take(2).collect();
+                free = self.free(&short.join(" "), seconds, &mut why);
+            }
+            found.extend(free);
+        }
+        let mut held = HashSet::new();
+        found.retain(|find| held.insert(find.card()));
         if found.is_empty() && why.is_some() {
             return Err(why);
         }
         found.sort_by_key(|find| self.seen.contains(&find.card()));
-        self.seen.extend(found.iter().map(Find::card));
+        self.seen.extend(held);
         Ok(found)
     }
 
-    fn ask(&mut self, words: &str, seconds: f64, why: &mut Failed) -> Vec<Find> {
+    fn free(&mut self, words: &str, seconds: f64, why: &mut Failed) -> Vec<Find> {
         let mut found = Vec::new();
         let keyed: Vec<(Source, String)> = (self.keys.iter())
             .filter(|(_, key)| !key.is_empty())
@@ -638,34 +896,14 @@ impl Asker {
         for (source, key) in &keyed {
             found.extend(self.shelf(*source, Kind::Video, key, words, 4, seconds, why));
         }
-        if self.tube && !self.shut.contains("YouTube") {
-            match self.videos(words, seconds) {
-                Ok(videos) => found.extend(videos.into_iter().take(4).map(Find::Tube)),
-                Err(trouble) => {
-                    self.shut.insert("YouTube");
-                    *why = trouble;
-                }
-            }
-        }
         let few = if keyed.is_empty() { 4 } else { 2 };
         found.extend(self.shelf(Source::Commons, Kind::Video, "", words, few, seconds, why));
         if self.photos {
-            match keyed.first() {
-                Some((source, key)) => {
-                    found.extend(self.shelf(*source, Kind::Photo, key, words, 4, seconds, why));
-                }
-                None => {
-                    found.extend(self.shelf(
-                        Source::Openverse,
-                        Kind::Photo,
-                        "",
-                        words,
-                        4,
-                        seconds,
-                        why,
-                    ));
-                }
-            }
+            let (source, key) = match keyed.first() {
+                Some((source, key)) => (*source, key.as_str()),
+                None => (Source::Openverse, ""),
+            };
+            found.extend(self.shelf(source, Kind::Photo, key, words, 4, seconds, why));
         }
         found
     }
@@ -706,26 +944,88 @@ impl Asker {
         }
     }
 
-    fn videos(&mut self, words: &str, seconds: f64) -> Result<Vec<Video>, Failed> {
+    /// YouTube's for `words`: the favourite channels' first, and the whole
+    /// of YouTube's where those are too few.
+    fn videos(&mut self, tongue: Tongue, words: &str, seconds: f64) -> Result<Vec<Video>, Failed> {
         if self.kit.is_none() {
             self.kit = Some(the_kit(&self.dirs, false, &self.stop)?);
         }
         let Some(kit) = &self.kit else {
             return Ok(Vec::new());
         };
-        let search = Search {
-            words: words.to_owned(),
-            channel: String::new(),
-            form: Form::Long,
-            age: Age::Any,
-            order: Order::Relevance,
-            commons: false,
-            count: 6,
+        let search = |channel: &str, words: &str, count: usize| {
+            let search = Search {
+                words: words.replace([',', ';'], " "),
+                channel: channel.to_owned(),
+                form: Form::Long,
+                age: Age::Any,
+                order: Order::Relevance,
+                commons: false,
+                count,
+            };
+            footage::search(kit, &search, &self.stop)
         };
-        let mut videos =
-            footage::search(kit, &search, &self.stop).map_err(|trouble| video_words(&trouble))?;
-        videos.retain(|video| video.duration > seconds);
-        Ok(videos)
+        // Everything a passage names in one search is a search for nothing:
+        // the first two phrases, and of a channel, which has less, the one.
+        let first = words.split(',').next().unwrap_or(words);
+        let two = words.split(',').take(2).collect::<Vec<_>>().join(",");
+        let mut own: Vec<Video> = Vec::new();
+        // A few at a time: each is a program run, and a visit to YouTube.
+        for few in self.channels.chunks(4) {
+            let answers: Vec<_> = std::thread::scope(|scope| {
+                let asked: Vec<_> = (few.iter())
+                    .map(|channel| scope.spawn(|| search(channel, first, 5)))
+                    .collect();
+                asked.into_iter().map(|one| one.join()).collect()
+            });
+            for (channel, answer) in few.iter().zip(answers) {
+                match answer {
+                    Ok(Ok(videos)) => own.extend(videos),
+                    Ok(Err(
+                        trouble @ (footage::Trouble::Cancelled
+                        | footage::Trouble::Verify
+                        | footage::Trouble::Busy
+                        | footage::Trouble::Offline(_)),
+                    )) => return Err(video_words(&trouble)),
+                    // This channel alone.
+                    Ok(Err(_)) | Err(_) => self.lost.push(channel.clone()),
+                }
+            }
+            let named = |video: &&Video| footage::names(&video.title, words, tongue);
+            if own.iter().filter(named).count() >= OFFERED {
+                break;
+            }
+        }
+        self.channels.retain(|channel| !self.lost.contains(channel));
+        own.retain(|video| video.duration > seconds);
+        // A channel answers with something whatever it is asked: what does
+        // not speak of the words comes after what all of YouTube has.
+        let (mut found, astray): (Vec<Video>, Vec<Video>) =
+            (own.into_iter()).partition(|video| footage::names(&video.title, words, tongue));
+        found.truncate(OFFERED);
+        if found.len() < OFFERED {
+            let mut all = search("", &two, 8).map_err(|trouble| video_words(&trouble));
+            if matches!(&all, Ok(videos) if videos.is_empty()) && two != first {
+                all = search("", first, 8).map_err(|trouble| video_words(&trouble));
+            }
+            match all {
+                Ok(videos) => {
+                    found.extend(videos.into_iter().filter(|video| video.duration > seconds))
+                }
+                Err(why) if found.is_empty() => return Err(why),
+                Err(_) => {}
+            }
+            let mut held = HashSet::new();
+            found.retain(|video| held.insert(video.id.clone()));
+            found.truncate(OFFERED);
+            found.extend(
+                astray
+                    .into_iter()
+                    .filter(|video| !held.contains(&video.id))
+                    .take(2),
+            );
+        }
+        Ok(found)
     }
 }
 
@@ -791,5 +1091,29 @@ impl Studio {
                 len,
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn youtube_is_asked_in_the_language_picked() {
+        let sought = |vi: &str, en: &str| Sought {
+            vi: vi.into(),
+            en: en.into(),
+            seconds: 4.0,
+        };
+        let vi = |words: &str| (Tongue::Vietnamese, words.to_owned());
+        let en = |words: &str| (Tongue::English, words.to_owned());
+        let both = sought("tàu sân bay", "aircraft carrier");
+        assert_eq!(both.spoken(0), [vi("tàu sân bay")]);
+        assert_eq!(both.spoken(1), [en("aircraft carrier")]);
+        assert_eq!(both.spoken(2), [vi("tàu sân bay"), en("aircraft carrier")]);
+        // None in the one picked: the other rather than nothing.
+        assert_eq!(sought("", "ship").spoken(0), [en("ship")]);
+        assert_eq!(sought("tàu", "").spoken(1), [vi("tàu")]);
+        assert!(sought("", "").spoken(2).is_empty());
     }
 }

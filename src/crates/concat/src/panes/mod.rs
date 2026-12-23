@@ -17,6 +17,7 @@
 pub mod account;
 pub mod captions;
 pub mod export;
+pub mod extensions;
 pub mod footage;
 pub mod media_bin;
 pub mod monitor;
@@ -60,6 +61,8 @@ pub enum Msg {
     Sounds(sounds::SoundsMsg),
     /// To the library's Footage page.
     Footage(footage::FootageMsg),
+    /// To the library's Extensions page.
+    Extensions(extensions::ExtensionsMsg),
     /// To the account: who is signed in to the Hub.
     Account(account::AccountMsg),
 }

@@ -17,6 +17,7 @@ import { ContextMenu, MenuItemData } from "../primitives/context-menu.slint";
 import { SourcePreview } from "source-preview.slint";
 import { Sounds, SoundList, VoiceList } from "audio-page.slint";
 import { Footage, FootagePage } from "footage-page.slint";
+import { Extensions, ExtensionsPage } from "extensions-page.slint";
 import { CaptionsForm, CaptionsSheetData } from "../dialogs/captions.slint";
 
 export { SourcePreview }
@@ -1667,6 +1668,9 @@ export component MediaPane inherits Rectangle {
     changed tab => {
         Sounds.shown(root.tab == 8);
         Footage.shown(root.tab == 10);
+        if (root.tab == 11) {
+            Extensions.shown();
+        }
     }
     property <bool> footage-open: true;
     property <bool> free-open: true;
@@ -1807,6 +1811,12 @@ export component MediaPane inherits Rectangle {
                             label: I18n.t("footage.footage");
                             current: root.tab == 10;
                             clicked => { root.tab = 10; }
+                        }
+                        LibraryTab {
+                            glyph: Glyph.wand;
+                            label: I18n.t("extensions.extensions");
+                            current: root.tab == 11;
+                            clicked => { root.tab = 11; }
                         }
                         // Beside Media: the page
                         // number is the last one handed out, not the place.
@@ -2082,6 +2092,17 @@ export component MediaPane inherits Rectangle {
                             count: Footage.kept-count;
                             current: Footage.shelf == 6;
                             clicked => { Footage.shelf-picked(6); }
+                        }
+                    }
+
+                    // Extensions: those the user has.
+                    if root.tab == 11: VerticalLayout {
+                        spacing: 1px;
+                        for item in Extensions.rows: CategoryRow {
+                            height: 24px;
+                            label: item.name;
+                            current: item.open;
+                            clicked => { Extensions.opened(item.id); }
                         }
                     }
 
@@ -2483,6 +2504,9 @@ export component MediaPane inherits Rectangle {
 
                 // Footage from elsewhere.
                 if root.tab == 10: FootagePage { room: pages.width; }
+
+                // Functions the user added.
+                if root.tab == 11: ExtensionsPage { }
 
                 // Mine: the user's own sounds, copied in and kept across
                 // projects. The import is the page's head, and its rows

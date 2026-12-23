@@ -71,8 +71,9 @@ export struct PassageData {
     id: int,
     number: int,
     text: string,
-    /// What is looked for.
+    /// What is looked for, in English and in Vietnamese.
     words: string,
+    vi: string,
     seconds: float,
     busy: bool,
     /// How many pictures are offered; below nought before it is looked for.
@@ -158,6 +159,16 @@ export global Footage {
     /// What to ask an assistant for better words.
     in property <string> request;
     in property <[PassageData]> passages;
+    /// Gemini is being waited for.
+    in property <bool> cutting;
+    /// Who cut the passages, and why not Gemini.
+    in property <string> script-note;
+    /// There is a key to Gemini.
+    in property <bool> gemini-keyed;
+    /// What YouTube is searched in: 0 Vietnamese, 1 English, 2 both.
+    in property <int> tongue;
+    /// The YouTube channels looked in first.
+    in property <[string]> channels;
     /// The passage whose pictures `cards` are.
     in property <int> open-passage;
     in property <bool> tube-wanted: true;
@@ -174,6 +185,15 @@ export global Footage {
     callback look-stop();
     callback look(id: int);
     callback passage-words(id: int, text: string);
+    callback passage-vi(id: int, text: string);
+    callback split-stop();
+    callback gemini-edited(text: string);
+    callback gemini-saved();
+    callback gemini-forgotten();
+    callback gemini-page();
+    callback tongue-picked(index: int);
+    callback channel-added(text: string);
+    callback channel-removed(index: int);
     callback passage-opened(id: int);
     callback passage-nudged(id: int, seconds: float);
     callback passage-removed(id: int);
@@ -1168,6 +1188,154 @@ component Choice inherits HorizontalLayout {
     }
 }
 
+// What YouTube is searched in, and the channels it is searched in first.
+component WhereToLook inherits VerticalLayout {
+    property <bool> shown;
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            text: I18n.t("footage.searchBy");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            vertical-alignment: center;
+        }
+        SegmentedControl {
+            options: [I18n.t("footage.byVietnamese"), I18n.t("footage.byEnglish"), I18n.t("footage.byBoth")];
+            current: Footage.tongue;
+            changed(index) => { Footage.tongue-picked(index); }
+        }
+    }
+    Words {
+        text: I18n.t("footage.searchByHint");
+        color: Theme.fg-dim;
+    }
+    Button {
+        block: true;
+        label: I18n.t1("footage.channels", Footage.channels.length);
+        glyph: root.shown ? Glyph.chevron-down : Glyph.chevron-right;
+        clicked => { root.shown = !root.shown; }
+    }
+    if root.shown: VerticalLayout {
+        spacing: 6px;
+        for channel[i] in Footage.channels: Rectangle {
+            height: 28px;
+            border-radius: Theme.r;
+            background: Theme.field;
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 4px;
+                spacing: 6px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: channel;
+                    color: Theme.fg;
+                    font-size: Theme.fs-sm;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Mini {
+                        glyph: Glyph.trash;
+                        danger: true;
+                        label: I18n.t("footage.removeChannel");
+                        clicked => { Footage.channel-removed(i); }
+                    }
+                }
+            }
+        }
+        Field {
+            placeholder: I18n.t("footage.addChannel");
+            commits: true;
+            committed(text) => {
+                if (text != "") {
+                    Footage.channel-added(text);
+                }
+            }
+        }
+        Words {
+            text: I18n.t("footage.channelsHint");
+            color: Theme.fg-dim;
+        }
+    }
+}
+
+// The key to Gemini: had, pasted, forgotten.
+component GeminiPanel inherits VerticalLayout {
+    property <string> typed;
+    spacing: 8px;
+    if Footage.gemini-keyed: HorizontalLayout {
+        spacing: 6px;
+        Words {
+            horizontal-stretch: 1;
+            text: I18n.t("footage.geminiReady");
+            vertical-alignment: center;
+        }
+        Button {
+            ghost: true;
+            label: I18n.t("footage.forgetKey");
+            clicked => {
+                root.typed = "";
+                Footage.gemini-forgotten();
+            }
+        }
+    }
+    if !Footage.gemini-keyed: VerticalLayout {
+        spacing: 8px;
+        Words { text: I18n.t("footage.geminiWanted"); }
+        Button {
+            label: I18n.t1("footage.getKey", "Gemini");
+            glyph: Glyph.link;
+            clicked => { Footage.gemini-page(); }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Field {
+                technical: true;
+                secret: true;
+                placeholder: I18n.t("footage.pasteKey");
+                edited(text) => {
+                    root.typed = text;
+                    Footage.gemini-edited(text);
+                }
+            }
+            Button {
+                label: I18n.t("footage.saveKey");
+                primary: true;
+                enabled: root.typed != "";
+                clicked => { Footage.gemini-saved(); }
+            }
+        }
+    }
+    Words {
+        text: I18n.t("footage.geminiWarning");
+        color: Theme.fg-dim;
+    }
+}
+
+// A passage's words in one language, with the language before them.
+component WordsField inherits HorizontalLayout {
+    in property <string> tongue;
+    in property <string> value;
+    in property <string> placeholder;
+    callback committed(text: string);
+    spacing: 6px;
+    Text {
+        width: 18px;
+        text: root.tongue;
+        color: Theme.fg-dim;
+        font-size: Theme.fs-xs;
+        vertical-alignment: center;
+    }
+    Field {
+        placeholder: root.placeholder;
+        value: root.value;
+        commits: true;
+        committed(text) => { root.committed(text); }
+    }
+}
+
 // One passage: what is said, what is looked for, and the picture picked.
 // Open, it holds what is offered for it.
 component PassageRow inherits Rectangle {
@@ -1175,7 +1343,7 @@ component PassageRow inherits Rectangle {
     in property <length> room;
     property <bool> open: Footage.open-passage == root.item.id;
     border-radius: Theme.r;
-    background: Theme.field;
+    background: Theme.raised;
     border-width: 1px;
     border-color: root.open ? Theme.accent : Colors.transparent;
 
@@ -1211,11 +1379,21 @@ component PassageRow inherits Rectangle {
         }
         HorizontalLayout {
             spacing: 4px;
-            Field {
-                placeholder: I18n.t("footage.passageWords");
-                value: root.item.words;
-                commits: true;
-                committed(text) => { Footage.passage-words(root.item.id, text); }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                WordsField {
+                    tongue: "VI";
+                    placeholder: I18n.t("footage.passageVi");
+                    value: root.item.vi;
+                    committed(text) => { Footage.passage-vi(root.item.id, text); }
+                }
+                WordsField {
+                    tongue: "EN";
+                    placeholder: I18n.t("footage.passageWords");
+                    value: root.item.words;
+                    committed(text) => { Footage.passage-words(root.item.id, text); }
+                }
             }
             VerticalLayout {
                 alignment: center;
@@ -1346,11 +1524,19 @@ component ScriptShelf inherits VerticalLayout {
         }
         Button {
             block: true;
-            primary: true;
-            label: I18n.t("footage.scriptSplit");
+            primary: !Footage.cutting;
+            label: Footage.cutting ? I18n.t("footage.stop") : I18n.t("footage.scriptSplit");
             enabled: Footage.script != "";
-            clicked => { Footage.script-split(); }
+            clicked => {
+                if (Footage.cutting) {
+                    Footage.split-stop();
+                } else {
+                    Footage.script-split();
+                }
+            }
         }
+        if Footage.cutting: Words { text: I18n.t("footage.geminiReading"); }
+        GeminiPanel { }
         Words { text: I18n.t("footage.requestHint"); }
         Rectangle {
             height: 28px;
@@ -1407,6 +1593,8 @@ component ScriptShelf inherits VerticalLayout {
                 }
             }
         }
+        if Footage.script-note != "": Words { text: Footage.script-note; }
+        WhereToLook { }
         Choice {
             text: I18n.t("footage.withTube");
             on: Footage.tube-wanted;

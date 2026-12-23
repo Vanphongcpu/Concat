@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
+
+import { I18n } from "../i18n.slint";
+import { Theme, Glyph, Icon } from "../primitives/primitives.slint";
+import { Switch } from "../inspector/controls.slint";
+import { Button, Field } from "../primitives/modal.slint";
+import { Select } from "../primitives/select.slint";
+
+// The library's Extensions page: functions added to Concat while it runs.
+// A file is picked and is there; it does what it does when its button is
+// pressed. See concat's panes/extensions.rs.
+
+/// One thing an extension asks before it runs.
+export struct AskData {
+    name: string,
+    label: string,
+    /// 0 a number, 1 a switch, 2 one of a list.
+    kind: int,
+    value: string,
+    on: bool,
+    options: [string],
+    current: int,
+}
+
+export struct ExtensionData {
+    id: string,
+    name: string,
+    version: string,
+    about: string,
+    on: bool,
+    open: bool,
+    running: bool,
+    asks: [AskData],
+}
+
+export global Extensions {
+    in property <[ExtensionData]> rows;
+    /// One is running: another waits for its press.
+    in property <bool> busy;
+    /// One that comes with Concat was taken out.
+    in property <bool> lacks-shipped;
+
+    callback shown();
+    callback add();
+    callback replace(id: string);
+    callback opened(id: string);
+    callback turned(id: string, on: bool);
+    callback removed(id: string);
+    callback restore();
+    callback said(id: string, name: string, text: string);
+    callback switched(id: string, name: string, on: bool);
+    callback chosen(id: string, name: string, index: int);
+    callback run(id: string);
+}
+
+component Words inherits Text {
+    color: Theme.fg-muted;
+    font-size: Theme.fs-prose;
+    wrap: word-wrap;
+}
+
+component AskRow inherits VerticalLayout {
+    in property <string> id;
+    in property <AskData> ask;
+    spacing: 4px;
+    if root.ask.kind == 1: HorizontalLayout {
+        spacing: 8px;
+        Words {
+            horizontal-stretch: 1;
+            text: root.ask.label;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Switch {
+                checked: root.ask.on;
+                toggled(on) => { Extensions.switched(root.id, root.ask.name, on); }
+            }
+        }
+    }
+    if root.ask.kind == 0: HorizontalLayout {
+        spacing: 8px;
+        Words {
+            horizontal-stretch: 1;
+            text: root.ask.label;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: 64px;
+            height: 28px;
+            Field {
+                width: parent.width;
+                technical: true;
+                value: root.ask.value;
+                commits: true;
+                committed(text) => { Extensions.said(root.id, root.ask.name, text); }
+            }
+        }
+    }
+    if root.ask.kind == 2: Words { text: root.ask.label; }
+    if root.ask.kind == 2: Select {
+        options: root.ask.options;
+        current: root.ask.current;
+        changed(index) => { Extensions.chosen(root.id, root.ask.name, index); }
+    }
+}
+
+component ExtensionCard inherits Rectangle {
+    in property <ExtensionData> item;
+    /// Taking one out is asked twice.
+    property <bool> sure;
+    border-radius: Theme.r;
+    background: Theme.raised;
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: head.preferred-height;
+                head := HorizontalLayout {
+                    width: parent.width;
+                    spacing: 6px;
+                    VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            glyph: root.item.open ? Glyph.chevron-down : Glyph.chevron-right;
+                            size: 12px;
+                            tint: Theme.fg-dim;
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.item.name;
+                        color: root.item.on ? Theme.fg : Theme.fg-dim;
+                        font-size: Theme.fs;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Extensions.opened(root.item.id); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Switch {
+                    checked: root.item.on;
+                    toggled(on) => { Extensions.turned(root.item.id, on); }
+                }
+            }
+        }
+
+        if root.item.open: VerticalLayout {
+            spacing: 8px;
+            if root.item.about != "": Words { text: root.item.about; }
+            if root.item.on: VerticalLayout {
+                spacing: 8px;
+                for ask in root.item.asks: AskRow {
+                    id: root.item.id;
+                    ask: ask;
+                }
+            }
+            Button {
+                block: true;
+                primary: true;
+                glyph: Glyph.play;
+                label: root.item.running ? I18n.t("extensions.running") : I18n.t("extensions.run");
+                enabled: root.item.on && !Extensions.busy;
+                clicked => { Extensions.run(root.item.id); }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Button {
+                    block: true;
+                    label: I18n.t("extensions.replace");
+                    clicked => { Extensions.replace(root.item.id); }
+                }
+                Button {
+                    block: true;
+                    danger: true;
+                    label: root.sure ? I18n.t("extensions.removeSure") : I18n.t("extensions.remove");
+                    enabled: !root.item.running;
+                    clicked => {
+                        if (root.sure) {
+                            Extensions.removed(root.item.id);
+                        }
+                        root.sure = !root.sure;
+                    }
+                }
+            }
+            Timer {
+                interval: 4s;
+                running: root.sure;
+                triggered => { root.sure = false; }
+            }
+            Text {
+                text: I18n.t1("extensions.version", root.item.version);
+                color: Theme.fg-dim;
+                font-size: Theme.fs-xs;
+            }
+        }
+    }
+}
+
+export component ExtensionsPage inherits VerticalLayout {
+    padding: 8px;
+    spacing: 8px;
+
+    Button {
+        block: true;
+        glyph: Glyph.plus;
+        label: I18n.t("extensions.add");
+        clicked => { Extensions.add(); }
+    }
+    Words { text: I18n.t("extensions.hint"); }
+    for item in Extensions.rows: ExtensionCard { item: item; }
+    if Extensions.lacks-shipped: Button {
+        block: true;
+        ghost: true;
+        label: I18n.t("extensions.restore");
+        clicked => { Extensions.restore(); }
+    }
+}

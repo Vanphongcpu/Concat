@@ -460,6 +460,14 @@ pub struct Preferences {
     /// good for searching and nothing else.
     pub pexels_key: Option<String>,
     pub pixabay_key: Option<String>,
+    /// The user's own key to Gemini, which cuts and words a narration on
+    /// the Footage page. Kept here and nowhere else; never logged.
+    pub gemini_key: Option<String>,
+    /// What a script's pictures are looked for in on YouTube: `vi`, `en`
+    /// or `both`. `None` is Vietnamese.
+    pub footage_tongue: Option<String>,
+    /// The YouTube channels a script's pictures are looked for in first.
+    pub footage_channels: Vec<String>,
     /// The Concat API on a socket while the window is open.
     #[serde(default)]
     pub server: ServerPrefs,
@@ -873,6 +881,8 @@ impl Preferences {
             locale: self.locale.clone(),
             pexels_key: self.pexels_key.clone(),
             pixabay_key: self.pixabay_key.clone(),
+            gemini_key: self.gemini_key.clone(),
+            footage_channels: self.footage_channels.clone(),
             last_project_location: self.last_project_location.clone(),
             export_folders: self.export_folders.clone(),
             hub_name: self.hub_name.clone(),
@@ -889,6 +899,25 @@ impl Preferences {
         seen.over = true;
         log::info!("settings: back to how Concat ships; the ones before are in {BEFORE}");
         Ok(())
+    }
+
+    /// Forgets the key to Gemini, in the settings set aside by a reset as
+    /// well: a key asked to be gone does not come back with them.
+    pub fn forget_gemini(&mut self, dirs: &AppDirs) {
+        self.gemini_key = None;
+        self.save(dirs);
+        let path = dirs.config.join(BEFORE);
+        let held = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Map<String, Value>>(&bytes).ok());
+        if let Some(mut held) = held
+            && held.remove("geminiKey").is_some()
+        {
+            let written = serde_json::to_vec_pretty(&held).map_err(|error| error.to_string());
+            if let Err(why) = written.and_then(|bytes| write_whole(&path, &bytes)) {
+                log::warn!("settings: a key is left in {BEFORE}: {why}");
+            }
+        }
     }
 
     /// Whether there are settings from before a [`Preferences::reset`].
@@ -1703,6 +1732,8 @@ mod tests {
         let prefs = Preferences {
             locale: Some("vi".into()),
             pexels_key: Some("mine".into()),
+            gemini_key: Some("mine too".into()),
+            footage_channels: vec!["@mine".into()],
             magnetic: true,
             ..Preferences::default()
         };
@@ -1714,12 +1745,17 @@ mod tests {
         let after = Preferences::load(&dirs);
         assert_eq!(after.locale.as_deref(), Some("vi"));
         assert_eq!(after.pexels_key.as_deref(), Some("mine"));
+        assert_eq!(after.gemini_key.as_deref(), Some("mine too"));
+        assert_eq!(after.footage_channels, ["@mine"]);
         assert!(!after.magnetic);
 
         assert!(Preferences::can_give_back(&dirs));
+        let mut after = after;
+        after.forget_gemini(&dirs);
         after.give_back(&dirs).expect("gives back");
         after.save(&dirs);
         assert!(Preferences::load(&dirs).magnetic);
+        assert_eq!(Preferences::load(&dirs).gemini_key, None, "gone for good");
         assert!(!Preferences::can_give_back(&dirs));
         let _ = std::fs::remove_dir_all(&root);
     }

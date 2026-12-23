@@ -2090,6 +2090,10 @@ impl Studio {
             self.footage
                 .publish(&app.global::<crate::ui::Footage>(), self);
         }
+        // The Extensions page.
+        if self.extensions.changed() {
+            (self.extensions).publish(&app.global::<crate::ui::Extensions>());
+        }
         // The Audio page.
         sync(&models.sounds_mine, self.sounds.mine());
         sync(&models.sounds_concat, self.sounds.concat_rows());

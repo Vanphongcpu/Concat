@@ -1,0 +1,91 @@
+// @id      auto-transitions
+// @name    Tự chèn chuyển cảnh
+// @version 1.0
+// @about   Chèn hiệu ứng chuyển cảnh vào chỗ nối giữa các đoạn video, ảnh nằm sát nhau. Chỗ nào đã có thì bỏ qua.
+// @ask     kind    | transition | Kiểu chuyển cảnh | concat.dissolve
+// @ask     seconds | number | Dài bao nhiêu giây | 0.5 | 0.1..3
+// @ask     every   | number | Cứ mấy chỗ nối thì chèn một | 1 | 1..20
+// @ask     where   | choice | Chèn ở đâu | all | all = Cả dòng thời gian; selected = Chỉ các đoạn đang chọn
+// @ask     same    | switch | Bỏ qua chỗ cắt trong cùng một video | on
+
+// Các kiểu dùng luân phiên khi chọn "đổi kiểu liên tục": nhẹ mắt, hợp video kể chuyện.
+const TURNS = [
+    "concat.dissolve", "concat.push", "concat.fade-black", "concat.linear-wipe",
+    "concat.zoom-transition", "concat.slide", "concat.blur-dissolve", "concat.whip-pan",
+];
+
+let kind = answer("kind");
+let seconds = answer("seconds");
+let every = answer("every").to_int();
+let chosen = answer("where") == "selected";
+let skip_same = answer("same");
+
+let names = #{};
+for one in transitions() { names[one.id] = one.name; }
+let kinds = if kind == "*" { TURNS.filter(|id| id in names) } else { [kind] };
+if kinds.is_empty() || !(kinds[0] in names) {
+    throw "Kiểu chuyển cảnh đã chọn không còn trong Concat, hãy chọn kiểu khác.";
+}
+
+let all = clips();
+let laid = all.filter(|c| c.kind == "transition");
+let tiny = frame() / 2.0;
+
+if chosen && all.filter(|c| c.selected && (c.kind == "video" || c.kind == "image")).len() < 2 {
+    throw "Hãy chọn từ hai đoạn liền nhau trở lên trên dòng thời gian rồi chạy lại.";
+}
+
+let made = 0;
+let met = 0;
+let had = 0;
+let same = 0;
+
+for track in tracks() {
+    let row = all.filter(|c| c.track == track.id && (c.kind == "video" || c.kind == "image"));
+    // Làn đặt chuyển cảnh: lần đầu Concat tạo một làn ngay trên làn hình, các lần sau dùng lại làn đó.
+    let lane = track.id;
+    let nth = 0;
+    while nth + 1 < row.len() {
+        let before = row[nth];
+        let after = row[nth + 1];
+        nth += 1;
+        if (after.start - before.end).abs() > tiny { continue; }
+        if chosen && !(before.selected && after.selected) { continue; }
+        let cut = after.start;
+        if after.cutIn || laid.some(|t| t.start <= cut + tiny && t.end >= cut - tiny) {
+            had += 1;
+            continue;
+        }
+        if skip_same && "media" in before && "media" in after && before.media == after.media {
+            same += 1;
+            continue;
+        }
+        met += 1;
+        if (met - 1) % every != 0 { continue; }
+        // Không dài quá nửa đoạn mỗi bên, để hai chuyển cảnh không đè nhau.
+        let long = min(seconds, min(before.duration, after.duration));
+        if long < 0.1 { continue; }
+        let id = kinds[made % kinds.len()];
+        let clip = edit(#{
+            op: "addTransitionClip",
+            start: cut - long / 2.0,
+            duration: long,
+            transitionId: id,
+            name: names[id],
+            trackId: lane,
+        });
+        let placed = clips().filter(|c| c.id == clip);
+        lane = placed[0].track;
+        made += 1;
+    }
+}
+
+if made > 0 {
+    say(`Đã chèn ${made} chuyển cảnh. Bấm Ctrl+Z một lần để bỏ hết.`);
+} else if had > 0 && same == 0 {
+    say("Các chỗ nối đều đã có chuyển cảnh.");
+} else if same > 0 {
+    say(`Không chèn: ${same} chỗ cắt nằm trong cùng một video. Tắt mục "Bỏ qua chỗ cắt trong cùng một video" nếu vẫn muốn chèn.`);
+} else {
+    say("Không thấy hai đoạn video nào nằm sát nhau.");
+}

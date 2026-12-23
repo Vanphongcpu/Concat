@@ -4,24 +4,42 @@
 //! A narration cut into passages, each with the words to look for a
 //! picture by and about how long it takes to say.
 //!
-//! The libraries of footage answer to English, and to things that can be
-//! seen: "aircraft carrier", not "tension rises". A Vietnamese passage is
-//! read against a glossary of what narrations are about - armies, seas,
-//! cities, animals, money - which is plain and works with no key and no
-//! network. Someone who wants better has [`request`], which asks any
-//! assistant for the same passages with words of its own, in the shape
-//! [`passages`] reads back.
+//! Each passage has words in two languages. The free libraries of footage
+//! answer to English; YouTube answers to whatever its videos are named in,
+//! which for a Vietnamese narration is most often Vietnamese. Both are of
+//! things that can be seen: "aircraft carrier", not "tension rises".
+//!
+//! `crate::gemini` cuts and words them best. Without it a Vietnamese
+//! passage gives its own noun phrases and names ([`phrases`]), and a
+//! glossary of what narrations are about - armies, seas, cities, animals,
+//! money - gives the English ([`looked_for`]): plain, and with no key and
+//! no network. There is also [`request`], which asks any assistant for the
+//! same passages in the shape [`passages`] reads back.
 
 use serde::{Deserialize, Serialize};
 
 /// A piece of the narration.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Passage {
+    /// What is said.
     pub text: String,
-    /// What to look for.
+    /// What to look for, in English.
     pub words: String,
+    /// The same in Vietnamese: phrases, a comma between two.
+    #[serde(default)]
+    pub vi: String,
     /// About how long it is said for.
     pub seconds: f64,
+}
+
+/// A sentence of the narration, or a part of a long one: what passages are
+/// put together from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unit {
+    /// Which line it is on.
+    line: usize,
+    /// Its words.
+    pub text: String,
 }
 
 /// Fewer words than this join the sentence after.
@@ -29,49 +47,104 @@ const LEAST: usize = 12;
 /// More than this is cut at a comma.
 const MOST: usize = 34;
 /// The most passages one narration gives.
-pub const PASSAGES: usize = 200;
+pub const PASSAGES: usize = 400;
 
-/// The passages of `script`. Lines of `what is said | what to look for`
-/// are taken as they are; anything else is cut at its sentences.
+/// Whether `script` says itself what to look for, as an assistant's answer
+/// to [`request`] does.
+pub fn written(script: &str) -> bool {
+    script.lines().any(|line| line.contains('|'))
+}
+
+/// The passages of `script`. Lines of `what is said | Vietnamese words |
+/// English words`, or of `what is said | words`, are taken as they are;
+/// anything else is cut at its sentences.
 pub fn passages(script: &str) -> Vec<Passage> {
-    let lines = script.lines().map(plain).filter(|line| !line.is_empty());
-    let written = script.lines().filter(|line| line.contains('|')).count();
-    let mut found = Vec::new();
-    if written > 0 {
-        for line in lines {
-            let line = line.trim_matches('|').trim();
-            let (text, words) = line.rsplit_once('|').unwrap_or((line, ""));
-            let (text, words) = (text.trim(), words.trim());
-            // The head of a table, and the rule under it.
-            let rule = |part: &str| part.chars().all(|c| "-: |".contains(c));
-            if text.is_empty() || (rule(text) && rule(words)) {
-                continue;
-            }
-            found.push(passage(text, words));
-        }
-    } else {
-        for line in lines {
-            for text in sentences(line) {
-                found.push(passage(&text, ""));
-            }
-        }
+    if !written(script) {
+        return gathered(&units(script));
     }
-    found.truncate(PASSAGES);
+    let mut found: Vec<Passage> = Vec::new();
+    for line in script.lines().map(plain).filter(|line| !line.is_empty()) {
+        let parts: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+        // The rule under a table's head: what was above it is no passage.
+        if (parts.iter()).all(|part| part.chars().all(|c| "-: ".contains(c))) {
+            if found.len() == 1 {
+                found.clear();
+            }
+            continue;
+        }
+        let (text, vi, en) = match parts.as_slice() {
+            [text] => ((*text).to_owned(), "", ""),
+            [text, words] if vietnamese(words) => ((*text).to_owned(), *words, ""),
+            [text, words] => ((*text).to_owned(), "", *words),
+            [text @ .., vi, en] if vietnamese(en) && !vietnamese(vi) => {
+                (text.join(" | "), *en, *vi)
+            }
+            [text @ .., vi, en] => (text.join(" | "), *vi, *en),
+            [] => continue,
+        };
+        // The pattern's own line, given back with the answer.
+        if text.is_empty() || text.to_lowercase() == "lời của đoạn" {
+            continue;
+        }
+        found.push(passage(&text, vi, en));
+    }
     found
 }
 
-fn passage(text: &str, words: &str) -> Passage {
+/// Whether `text` is written with letters English has not.
+pub fn vietnamese(text: &str) -> bool {
+    text.chars().any(|c| c.is_alphabetic() && !c.is_ascii())
+}
+
+/// `text` with its words, those not given had from the text itself.
+pub(crate) fn passage(text: &str, vi: &str, en: &str) -> Passage {
+    let clean = |words: &str| {
+        words
+            .trim_matches(['"', '“', '”', '[', ']', '`', '*', ',', ' '])
+            .to_owned()
+    };
+    let (vi, en) = (clean(vi), clean(en));
     Passage {
         text: text.to_owned(),
-        words: if words.is_empty() {
-            looked_for(text)
-        } else {
-            words
-                .trim_matches(['"', '[', ']', '`', '*', ' '])
-                .to_owned()
-        },
+        words: if en.is_empty() { looked_for(text) } else { en },
+        vi: if vi.is_empty() { phrases(text) } else { vi },
         seconds: seconds(text),
     }
+}
+
+/// The narration in its sentences, the long ones cut at a comma: every
+/// word of it, in order.
+pub fn units(script: &str) -> Vec<Unit> {
+    let lines = script.lines().map(plain).filter(|line| !line.is_empty());
+    lines
+        .enumerate()
+        .flat_map(|(line, text)| {
+            (sentences(text).into_iter())
+                .flat_map(|text| halved(&text))
+                .map(move |text| Unit { line, text })
+        })
+        .collect()
+}
+
+/// `units` as passages: the short ones of a line joined.
+pub(crate) fn gathered(units: &[Unit]) -> Vec<Passage> {
+    let mut joined: Vec<Unit> = Vec::new();
+    for unit in units {
+        match joined.last_mut() {
+            Some(last)
+                if last.line == unit.line
+                    && count(&last.text) < LEAST
+                    && count(&last.text) + count(&unit.text) <= MOST =>
+            {
+                last.text.push(' ');
+                last.text.push_str(&unit.text);
+            }
+            _ => joined.push(unit.clone()),
+        }
+    }
+    (joined.iter())
+        .map(|unit| passage(&unit.text, "", ""))
+        .collect()
 }
 
 /// A line without a list's mark or number before it.
@@ -98,7 +171,7 @@ fn seconds(text: &str) -> f64 {
     (count(text) as f64 / pace).max(1.5)
 }
 
-/// `line` as passages: its sentences, short ones joined and long ones cut.
+/// The sentences of `line`.
 fn sentences(line: &str) -> Vec<String> {
     let mut parts: Vec<String> = Vec::new();
     let mut from = 0;
@@ -116,17 +189,7 @@ fn sentences(line: &str) -> Vec<String> {
             from = end;
         }
     }
-    let mut joined: Vec<String> = Vec::new();
-    for part in parts {
-        match joined.last_mut() {
-            Some(last) if count(last) < LEAST && count(last) + count(&part) <= MOST => {
-                last.push(' ');
-                last.push_str(&part);
-            }
-            _ => joined.push(part),
-        }
-    }
-    joined.iter().flat_map(|text| halved(text)).collect()
+    parts
 }
 
 /// `text` in pieces of [`MOST`] words or fewer where it has commas to be
@@ -152,7 +215,9 @@ fn halved(text: &str) -> Vec<String> {
 }
 
 /// The words to look for `text` by: what the glossary knows of it, in its
-/// order, a place last; an English text's own; or its names.
+/// order, a place last; an English text's own; or its names. Empty for
+/// a Vietnamese text the glossary knows nothing in: the libraries find
+/// nothing by Vietnamese words.
 pub fn looked_for(text: &str) -> String {
     let lower = text.to_lowercase();
     let mut taken = vec![false; lower.len()];
@@ -225,24 +290,148 @@ pub fn looked_for(text: &str) -> String {
         }
         opens = word.ends_with(['.', '!', '?', '…', ':']);
     }
-    if names.is_empty() {
-        text.split_whitespace()
-            .take(5)
-            .collect::<Vec<_>>()
-            .join(" ")
-    } else {
-        names.into_iter().take(4).collect::<Vec<_>>().join(" ")
-    }
+    names.truncate(4);
+    names.join(" ")
 }
+
+/// Words that open, join or colour a Vietnamese phrase and are in no
+/// picture. A phrase is what is left between two of them.
+const LOOSE: &str = "và là của thì mà đã đang sẽ bị được cho với từ đến tới ở trong ngoài trên dưới khi nếu vì nên \
+    những các một hai ba này kia đó ấy nọ rất quá lắm cũng vẫn còn chỉ không chưa chẳng có phải cần muốn như hơn \
+    nhất lại ra vào lên xuống đi về qua sau trước giữa theo bằng để do bởi tại rồi nữa thế vậy nào gì ai sao đâu \
+    mình tôi ta chúng họ nó anh chị ông bà em à ờ ờm ừ vâng nhé nhỉ thôi luôn ngay hết mọi mỗi từng nhiều ít vài \
+    cả toàn hay hoặc nhưng tuy dù vừa mới bao cứ hãy đừng khiến làm nói biết thấy nghĩ bảo gọi coi xem chiếc cái \
+    cuộc sự việc điều lúc năm ngày tháng giờ hôm nay kiểu tức chính bỗng đều cùng nhau mấy bạn kể nghe đây trở \
+    thành bắt đầu tiếp tục xảy đúng thật đột nhiên hiện dần gần khoảng tận suốt nhờ tuyệt";
+
+/// The Vietnamese words to look for `text` by: the things the glossary
+/// knows and the names, as the text writes them; where those are few, the
+/// phrases between its loose words. Empty for a text in English.
+pub fn phrases(text: &str) -> String {
+    const WANTED: usize = 3;
+    if !vietnamese(text) {
+        return String::new();
+    }
+    let loose: std::collections::HashSet<&str> = LOOSE.split_whitespace().collect();
+    // The syllables, and whether a mark or an end stands before each.
+    let mut said: Vec<(&str, bool)> = Vec::new();
+    let (mut cut, mut opens) = (true, true);
+    let mut opening = Vec::new();
+    for word in text.split_whitespace() {
+        let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
+        cut |= word.starts_with(['"', '“', '(', '\'', '‘']);
+        if !bare.is_empty() {
+            said.push((bare, cut));
+            opening.push(opens);
+            (cut, opens) = (false, false);
+        }
+        cut |= bare.is_empty() || !word.ends_with(char::is_alphanumeric);
+        opens |= word.ends_with(['.', '!', '?', '…', ':']);
+    }
+    let small: Vec<String> = said.iter().map(|(word, _)| word.to_lowercase()).collect();
+    let whole = |from: usize, to: usize| (from + 1..to).all(|at| !said[at].1);
+
+    // What is known: a glossary's phrase, the longest that is there.
+    let known: std::collections::HashMap<&str, bool> = (THINGS.iter().map(|(vi, _)| (*vi, false)))
+        .chain(PLACES.iter().map(|(vi, _)| (*vi, true)))
+        .collect();
+    let capital = |at: usize| said[at].0.chars().next().is_some_and(char::is_uppercase);
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut at = 0;
+    while at < said.len() {
+        let thing = (1..=5.min(said.len() - at)).rev().find(|long| {
+            let place = known.get(small[at..at + long].join(" ").as_str());
+            whole(at, at + long) && place.is_some_and(|place| !place || capital(at))
+        });
+        // A name: capitals in a row, a lone one only inside a sentence.
+        let name = (at..said.len())
+            .take_while(|next| capital(*next) && (*next == at || !said[*next].1))
+            .count();
+        let named = name > 1 && !(opening[at] && loose.contains(small[at].as_str()))
+            || name == 1 && !opening[at];
+        let long = thing.unwrap_or(0).max(if named { name } else { 0 });
+        if long == 0 {
+            at += 1;
+            continue;
+        }
+        match spans.last_mut() {
+            // "tàu sân bay" and "Mỹ" side by side are one.
+            Some((from, to))
+                if *to == at && !said[at].1 && capital(at) && at + long - *from <= 5 =>
+            {
+                *to = at + long;
+            }
+            _ => spans.push((at, at + long)),
+        }
+        at += long;
+    }
+    spans.truncate(WANTED);
+
+    if spans.len() < 2 {
+        let mut from = 0;
+        let mut chunks: Vec<(usize, usize)> = Vec::new();
+        let taken = |at: usize| spans.iter().any(|(from, to)| (*from..*to).contains(&at));
+        let number = |word: &str| {
+            word.chars()
+                .all(|c| c.is_ascii_digit() || ".,%".contains(c))
+        };
+        let mut close = |from: usize, to: usize| {
+            if to - from >= 2 {
+                chunks.push((from, to.min(from + 4)));
+            }
+        };
+        for at in 0..said.len() {
+            let breaks = loose.contains(small[at].as_str()) || taken(at) || number(&small[at]);
+            if said[at].1 || breaks {
+                close(from, at);
+                from = if breaks { at + 1 } else { at };
+            }
+        }
+        if from < said.len() {
+            close(from, said.len());
+        }
+        chunks.truncate(2 - spans.len());
+        spans.extend(chunks);
+        spans.sort_unstable();
+    }
+    let mut found: Vec<String> = Vec::new();
+    for (from, to) in spans {
+        let words: Vec<&str> = (from..to)
+            .map(|at| {
+                // The capital a sentence opens with is not the word's own.
+                if opening[at]
+                    && !(capital(at) && (at + 1 < to && capital(at + 1) || to - from == 1))
+                {
+                    small[at].as_str()
+                } else {
+                    said[at].0
+                }
+            })
+            .collect();
+        let phrase = words.join(" ");
+        if !found
+            .iter()
+            .any(|held| held.to_lowercase() == phrase.to_lowercase())
+        {
+            found.push(phrase);
+        }
+    }
+    found.join(", ")
+}
+
+/// How the words are to be chosen: said to an assistant, and to Gemini.
+pub(crate) const CHOOSING: &str = "Từ khóa tả thứ nhìn thấy được trong cảnh quay hợp với đoạn đó, không dùng ý trừu tượng, \
+    không lặp lại liên tục một cụm. Từ khóa tiếng Việt gồm 1 đến 2 cụm từ có dấu đầy đủ, mỗi cụm 2 đến 5 tiếng, \
+    cách nhau bằng dấu phẩy, viết như tên video trên YouTube tiếng Việt (ví dụ: tàu sân bay Mỹ, Biển Đỏ). \
+    Từ khóa tiếng Anh gồm 2 đến 4 từ (ví dụ: aircraft carrier at sea).";
 
 /// What to ask an assistant so that its answer can be pasted back.
 pub fn request(script: &str) -> String {
     format!(
         "Chia kịch bản dưới đây thành từng đoạn ngắn 1 đến 2 câu, giữ nguyên từng chữ, không bỏ câu nào. \
          Mỗi đoạn viết trên một dòng theo đúng mẫu:\n\
-         lời của đoạn | từ khóa tiếng Anh\n\n\
-         Từ khóa gồm 2 đến 4 từ tiếng Anh, tả thứ nhìn thấy được trong cảnh quay hợp với đoạn đó \
-         (ví dụ: aircraft carrier at sea), không dùng ý trừu tượng, không lặp lại liên tục một cụm. \
+         lời của đoạn | từ khóa tiếng Việt | từ khóa tiếng Anh\n\n\
+         {CHOOSING} \
          Chỉ trả về các dòng đó, không thêm lời dẫn hay đánh số.\n\n\
          KỊCH BẢN:\n{}",
         script.trim()
@@ -595,7 +784,7 @@ mod tests {
                 "Tàu sân bay Mỹ tiến vào Biển Đỏ.",
                 "aircraft carrier red sea",
             ),
-            ("Gu thẩm mỹ của thiên nga.", "Gu thẩm mỹ của thiên"),
+            ("Gu thẩm mỹ của thiên nga.", ""),
             (
                 "Nga phóng tên lửa siêu thanh từ một chiếc tàu ngầm.",
                 "hypersonic missile launch submarine russia",
@@ -634,21 +823,72 @@ mod tests {
     }
 
     #[test]
+    fn a_vietnamese_passage_is_looked_for_by_its_own_phrases() {
+        for (text, words) in [
+            (
+                "Tàu sân bay Mỹ tiến vào Biển Đỏ.",
+                "tàu sân bay Mỹ, Biển Đỏ",
+            ),
+            (
+                "Nga phóng tên lửa siêu thanh từ một chiếc tàu ngầm.",
+                "Nga, tên lửa siêu thanh, tàu ngầm",
+            ),
+            (
+                "Khi ấy ông Napoléon Bonaparte còn trẻ.",
+                "Napoléon Bonaparte",
+            ),
+            (
+                "Ờ thì con mèo hoang nằm ngủ trên mái nhà cũ.",
+                "con mèo hoang nằm, mái nhà cũ",
+            ),
+            ("The old lighthouse stood against heavy waves", ""),
+        ] {
+            assert_eq!(phrases(text), words, "{text}");
+        }
+    }
+
+    #[test]
     fn an_assistants_lines_are_read_back() {
-        let found = passages(
-            "| Lời | Từ khóa |\n|---|---|\n1. Tàu rời cảng. | cargo ship leaving port\n- Trời đổ mưa | \"heavy rain\"\nKhông có từ khóa ở dòng về cá mập",
-        );
-        let found: Vec<(&str, &str)> = (found.iter())
-            .map(|passage| (passage.text.as_str(), passage.words.as_str()))
-            .collect();
+        let read = |script: &str| -> Vec<(String, String, String)> {
+            (passages(script).into_iter())
+                .map(|passage| (passage.text, passage.vi, passage.words))
+                .collect()
+        };
+        let is = |text: &str, vi: &str, en: &str| (text.to_owned(), vi.to_owned(), en.to_owned());
+        // Both words, with a table's head and without, and the two swapped.
         assert_eq!(
-            found[1..],
+            read(
+                "| Lời | Việt | Anh |\n|---|---|---|\n1. Tàu rời cảng. | tàu hàng rời cảng | cargo ship leaving port\n\
+                 - Trời đổ mưa | \"heavy rain\" | \"mưa lớn, phố ngập\"\nKhông có từ khóa ở dòng về cá mập"
+            ),
             [
-                ("Tàu rời cảng.", "cargo ship leaving port"),
-                ("Trời đổ mưa", "heavy rain"),
-                ("Không có từ khóa ở dòng về cá mập", "shark underwater"),
+                is(
+                    "Tàu rời cảng.",
+                    "tàu hàng rời cảng",
+                    "cargo ship leaving port"
+                ),
+                is("Trời đổ mưa", "mưa lớn, phố ngập", "heavy rain"),
+                is(
+                    "Không có từ khóa ở dòng về cá mập",
+                    "cá mập",
+                    "shark underwater"
+                ),
+            ]
+        );
+        // The pattern before this one had one word, in English.
+        assert_eq!(
+            read(
+                "lời của đoạn | từ khóa tiếng Anh\nCá mập bơi. | great white shark\nCá mập bơi. | cá mập trắng"
+            ),
+            [
+                is("Cá mập bơi.", "cá mập", "great white shark"),
+                is("Cá mập bơi.", "cá mập trắng", "shark underwater"),
             ]
         );
         assert!(request(" a ").ends_with("KỊCH BẢN:\na"));
+        // What an earlier build kept.
+        let old: Passage =
+            serde_json::from_str(r#"{"text":"a","words":"b","seconds":2.0}"#).expect("reads");
+        assert_eq!((old.words.as_str(), old.vi.as_str()), ("b", ""));
     }
 }

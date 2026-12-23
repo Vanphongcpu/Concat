@@ -79,10 +79,10 @@ mod inspector;
 mod keyboard;
 mod keyframes;
 mod menus;
-mod paste_settings;
 #[cfg(test)]
 mod merge_words_tests;
 mod monitor;
+mod paste_settings;
 mod placing;
 mod project_files;
 mod publish;
@@ -1320,6 +1320,8 @@ pub struct Studio {
     pub sounds: crate::panes::sounds::SoundsPane,
     /// The library's Footage page: YouTube and the free shelves.
     pub footage: crate::panes::footage::FootagePane,
+    /// The library's Extensions page.
+    pub extensions: crate::panes::extensions::ExtensionsPane,
     /// A clip is being listened to for its pauses.
     pub(crate) cutting_pauses: bool,
     /// A file from the library lent the monitor and the speakers; see
@@ -3091,6 +3093,7 @@ impl Studio {
             speech: crate::panes::speech::SpeechPane::with_saved(&host.dirs),
             sounds: crate::panes::sounds::SoundsPane::open(&host.dirs),
             footage: crate::panes::footage::FootagePane::open(&host.dirs),
+            extensions: crate::panes::extensions::ExtensionsPane::default(),
             cutting_pauses: false,
             source: None,
             meters: crate::meters::MeterFeed::default(),

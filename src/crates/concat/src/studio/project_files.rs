@@ -557,6 +557,11 @@ impl Studio {
                 pane.update(msg, self);
                 self.footage = pane;
             }
+            crate::panes::Msg::Extensions(msg) => {
+                let mut pane = std::mem::take(&mut self.extensions);
+                pane.update(msg, self);
+                self.extensions = pane;
+            }
             crate::panes::Msg::Account(msg) => {
                 let mut pane = std::mem::take(&mut self.account);
                 pane.update(msg, self);
