@@ -62,6 +62,8 @@ pub enum ScriptMsg {
     Timed(u64, After, Result<Vec<f64>, Failed>),
     /// Whether what [`ScriptMsg::Auto`] chose is laid without being asked.
     AutoLay(bool),
+    /// What the run is at.
+    Doing(u64, String),
     /// What was chosen for a passage, and the run it is of.
     Settled(u64, i32, Settled),
     /// The run is over; with why, where it could not go on.
@@ -116,6 +118,8 @@ struct Passage {
     /// What its picture is to show, and whether any of the kind will do.
     see: String,
     common: bool,
+    /// Whose names tell that it is the right one.
+    who: String,
     seconds: f64,
     /// None until it has been looked for.
     finds: Option<Vec<Find>>,
@@ -159,6 +163,17 @@ fn shots(seconds: f64) -> usize {
     } else {
         ((seconds / 5.0).round() as usize).clamp(2, 3)
     }
+}
+
+/// The part of a video, `duration` long, that is one of `count` scenes a
+/// passage of `seconds` is shown in, from `at`: whoever cuts it is to cut
+/// the same, or it is cut twice.
+pub(super) fn span(at: f64, seconds: f64, count: usize, duration: f64) -> (f64, f64) {
+    let each = seconds / count.max(1) as f64;
+    let long = (each * 10.0 - 1e-6).ceil() / 10.0;
+    // The passage may have been found longer since it was chosen for.
+    let at = at.min((duration - long).max(0.0));
+    (at, at + long)
 }
 
 /// What a passage is looked for by.
@@ -301,6 +316,8 @@ pub struct Script {
     auto_next: bool,
     /// The user wants to see what was chosen before it is laid.
     look_first: bool,
+    /// What choosing for them is at.
+    doing: String,
     /// From when passages were laid, where some were.
     laid_from: Option<f64>,
     /// The narration being listened to, for when each passage is said.
@@ -322,17 +339,8 @@ struct Laying {
     total: usize,
     left: usize,
     missed: usize,
-    lane: Laned,
-}
-
-/// The lane scenes are laid on as they come.
-#[derive(Default)]
-struct Laned {
+    /// The lane they are laid on, once the first has made it.
     lane: Option<LaneId>,
-    /// What the step under way has laid: made again whole with each more.
-    laid: Vec<Laid>,
-    /// The step under way made the lane.
-    made: bool,
 }
 
 /// A scene here, and when it is shown.
@@ -350,6 +358,10 @@ pub enum After {
     Lay,
 }
 
+/// Which way of cutting a narration the passages kept with a project are
+/// of: 2 cuts them as long as a picture stays up.
+const CUT_BY: u32 = 2;
+
 /// Where a project's narration is kept: with the footage it brought in.
 fn kept_at(project: &str) -> PathBuf {
     PathBuf::from(project).join("footage").join("script.json")
@@ -366,6 +378,8 @@ struct Saved {
     text: String,
     passages: Vec<SavedPassage>,
     laid_from: Option<f64>,
+    /// See [`CUT_BY`]; nought before it was kept.
+    by: u32,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -382,6 +396,9 @@ struct SavedPassage {
     unsure: bool,
     #[serde(default)]
     laid: bool,
+    /// Why it was chosen.
+    #[serde(default)]
+    note: String,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -430,15 +447,24 @@ impl FootagePane {
             return;
         };
         self.script.text = saved.text;
+        // Cut the old way, some for half a minute, and nothing done with
+        // them yet: to be cut anew.
+        if saved.by < CUT_BY && saved.passages.iter().all(|passage| !passage.laid) {
+            self.save_script();
+            return;
+        }
         let mut scenes = Vec::new();
         let mut passages = Vec::new();
         for passage in saved.passages {
-            scenes.push((passage.scenes, passage.item, passage.unsure, passage.laid));
+            let kept = (passage.unsure, passage.laid, passage.note);
+            scenes.push((passage.scenes, passage.item, kept));
             passages.push(passage.written);
         }
         self.take_passages(passages);
         self.script.laid_from = saved.laid_from;
-        for (passage, (scenes, item, unsure, laid)) in self.script.passages.iter_mut().zip(scenes) {
+        for (passage, (scenes, item, kept)) in self.script.passages.iter_mut().zip(scenes) {
+            let (unsure, laid, note) = kept;
+            passage.note = note;
             let mut scenes = scenes.into_iter().map(|scene| Shot {
                 details: Arc::new(Details::kept(scene.video)),
                 at: scene.at,
@@ -467,6 +493,7 @@ impl FootagePane {
         let saved = Saved {
             text: self.script.text.clone(),
             laid_from: self.script.laid_from,
+            by: CUT_BY,
             passages: (self.script.passages.iter())
                 .map(|passage| {
                     let first = match (&passage.picked, &passage.details) {
@@ -480,6 +507,7 @@ impl FootagePane {
                             vi: passage.vi.clone(),
                             see: passage.see.clone(),
                             common: passage.common,
+                            who: passage.who.clone(),
                             seconds: passage.seconds,
                         },
                         scenes: (first.into_iter())
@@ -495,6 +523,11 @@ impl FootagePane {
                         },
                         unsure: passage.unsure,
                         laid: passage.laid,
+                        note: if passage.picked.is_some() {
+                            passage.note.clone()
+                        } else {
+                            String::new()
+                        },
                     }
                 })
                 .collect(),
@@ -528,6 +561,7 @@ impl FootagePane {
                 vi: written.vi,
                 see: written.see,
                 common: written.common,
+                who: written.who,
                 seconds: written.seconds,
                 finds: None,
                 busy: false,
@@ -552,6 +586,7 @@ impl FootagePane {
         }
         self.script.run += 1;
         self.script.auto = None;
+        self.script.doing.clear();
         if std::mem::take(&mut self.script.hearing) {
             concat_speech::apart::cancel();
         }
@@ -586,6 +621,11 @@ impl FootagePane {
                 }
             }
             ScriptMsg::AutoLay(on) => self.script.look_first = !on,
+            ScriptMsg::Doing(run, what) => {
+                if run == self.script.run {
+                    self.script.doing = what;
+                }
+            }
             ScriptMsg::Settled(run, id, settled) => {
                 if run != self.script.run {
                     return;
@@ -608,7 +648,7 @@ impl FootagePane {
                 };
                 match settled {
                     Settled::Found(chosen, more, spares) => {
-                        passage.note.clear();
+                        passage.note = chosen.why;
                         passage.picked = Some(Find::Tube(chosen.details.video.clone()));
                         passage.at = chosen.at;
                         passage.unsure = !chosen.sure;
@@ -920,6 +960,7 @@ impl FootagePane {
                 text: passage.text.clone(),
                 see: passage.see.clone(),
                 common: passage.common,
+                who: passage.who.clone(),
                 shots: shots(passage.seconds),
                 sought,
                 videos,
@@ -933,13 +974,15 @@ impl FootagePane {
         let stop = Arc::new(AtomicBool::new(false));
         self.script.running = Some(Arc::clone(&stop));
         self.script.auto = Some((0, tasks.len()));
+        // Why the run before stopped is no longer so.
+        self.script.note.clear();
         let mut asker = self.asker(dirs, stop, studio);
         asker.tube = true;
         // What the whole is about: enough of its opening to say.
         let whole: Vec<&str> = (self.script.passages.iter())
             .map(|passage| passage.text.as_str())
             .collect();
-        let about: String = whole.join(" ").chars().take(1500).collect();
+        let about: String = whole.join(" ").chars().take(5000).collect();
         apart(
             move || {
                 let tell = move |msg: ScriptMsg| {
@@ -962,6 +1005,9 @@ impl FootagePane {
 
     fn auto_ended(&mut self, why: Failed, studio: &mut Studio) {
         self.script.running = None;
+        self.script.doing.clear();
+        // What was cut on the way is on the kept shelf too.
+        self.read_kept();
         self.script.auto = None;
         self.setup = None;
         for passage in &mut self.script.passages {
@@ -971,6 +1017,7 @@ impl FootagePane {
         }
         if let Some(why) = why {
             self.script.note.clone_from(&why);
+            self.laying_over(studio);
             studio.notify(&why, true);
             return;
         }
@@ -1214,6 +1261,7 @@ impl FootagePane {
     fn asker(&self, dirs: AppDirs, stop: Arc<AtomicBool>, studio: &Studio) -> Asker {
         Asker {
             dirs,
+            lines: self.most(),
             keys: [Source::Pexels, Source::Pixabay].map(|source| (source, keys_of(studio, source))),
             gemini: studio.prefs.keys(Service::Gemini),
             avoided: studio.prefs.footage_avoided.clone(),
@@ -1367,13 +1415,12 @@ impl FootagePane {
                 (&shot.details, shot.at)
             }
         };
-        let long = (passage.each() * 10.0).ceil() / 10.0;
-        // The passage may have been found longer since it was chosen for.
-        let at = at.min((details.video.duration - long).max(0.0));
+        let count = 1 + passage.more.len();
+        let (start, end) = span(at, passage.seconds, count, details.video.duration);
         let scene = Scene {
             id: -1,
-            start: at,
-            end: at + long,
+            start,
+            end,
             peak: 0,
         };
         Some((scene, Arc::clone(details)))
@@ -1471,7 +1518,7 @@ impl FootagePane {
             total: 0,
             left: 0,
             missed: 0,
-            lane: Laned::default(),
+            lane: None,
         });
         laying.total += wanted.len();
         laying.left += wanted.len();
@@ -1498,6 +1545,9 @@ impl FootagePane {
         let mut stages = Vec::new();
         if let Some((done, total)) = script.auto {
             stages.push(tf("footage.autoProgress", &[&done, &total]));
+            if !script.doing.is_empty() {
+                stages.push(script.doing.clone());
+            }
         }
         if let Some(laying) = &script.laying {
             let done = laying.total - laying.left;
@@ -1679,7 +1729,7 @@ impl FootagePane {
 }
 
 /// Why Gemini gave nothing, in the page's words.
-fn gemini_words(trouble: &gemini::Trouble) -> String {
+pub(super) fn gemini_words(trouble: &gemini::Trouble) -> String {
     use gemini::Trouble;
     match trouble {
         Trouble::Cancelled => t("footage.stop"),
@@ -1698,6 +1748,8 @@ fn gemini_words(trouble: &gemini::Trouble) -> String {
 #[derive(Clone)]
 pub(super) struct Asker {
     pub(super) dirs: AppDirs,
+    /// How large a scene is cut at the most.
+    pub(super) lines: u32,
     keys: [(Source, Vec<String>); 2],
     pub(super) gemini: Vec<String>,
     /// The channels nothing is taken from.
@@ -2097,28 +2149,22 @@ impl Studio {
     /// everything, so titles and captions stay on top, or over it all where
     /// the timeline already has pictures they are to cover.
     ///
-    /// All that `step` has laid is one step to undo: it is made again whole
-    /// with each more, on the timeline as it was before, unless something
-    /// else was edited meanwhile; what comes after that is a step more.
+    /// All that `step` has laid is one step to undo, each added to those
+    /// before it, unless something else was edited meanwhile; what comes
+    /// after that is a step more.
     /// False when the user undid it: the lane is gone.
-    fn lay_scene(&mut self, step: &str, laned: &mut Laned, scene: Laid) -> bool {
+    fn lay_scene(&mut self, step: &str, on: &mut Option<LaneId>, scene: Laid) -> bool {
         use concat_doc::commands;
         self.flush_commit();
         let Some(session) = self.session.as_mut() else {
             return false;
         };
-        if let Some(lane) = laned.lane
+        if let Some(lane) = *on
             && !doc_view::lanes(&session.document()).contains(&lane)
         {
             return false;
         }
-        let before = session.under_way(step);
-        if before.is_none() {
-            laned.laid.clear();
-            laned.made = false;
-        }
-        let mut document = before.unwrap_or_else(|| session.document());
-        laned.laid.push(scene);
+        let mut document = session.document();
         let rate = doc_view::frame_rate(&document);
         let snapped = |seconds: f64| {
             let at = doc_view::tick(seconds);
@@ -2140,7 +2186,7 @@ impl Studio {
                 None
             }
         };
-        if laned.lane.is_none() || laned.made {
+        if on.is_none() {
             let pictures = doc_view::items(&document).iter().any(|(_, item)| {
                 matches!(
                     doc_view::kind(&document, item),
@@ -2149,31 +2195,28 @@ impl Studio {
             });
             let held = doc_view::lanes(&document);
             make(&mut document, Command::AddTrack { bottom: !pictures });
-            laned.lane = (doc_view::lanes(&document).into_iter()).find(|lane| !held.contains(lane));
-            laned.made = true;
+            *on = (doc_view::lanes(&document).into_iter()).find(|lane| !held.contains(lane));
         }
-        let Some(lane) = laned.lane else {
+        let Some(lane) = *on else {
             return false;
         };
-        for scene in &laned.laid {
-            let held = doc_view::bin(&document)
-                .find(|(_, media)| media.path == scene.media.path)
-                .map(|(id, _)| id);
-            let media = held.or_else(|| {
-                let media = scene.media.clone();
-                make(&mut document, Command::AddMedia { media }).and_then(|id| id.typed())
-            });
-            // To the frame, so one ends where the next begins.
-            let (from, to) = (snapped(scene.start), snapped(scene.start + scene.seconds));
-            if let (Some(media), Some(len)) = (media, (to - from).to_len()) {
-                let laid = Command::LayClip {
-                    media,
-                    lane,
-                    start: from,
-                    len,
-                };
-                make(&mut document, laid);
-            }
+        let held = doc_view::bin(&document)
+            .find(|(_, media)| media.path == scene.media.path)
+            .map(|(id, _)| id);
+        let media = held.or_else(|| {
+            let media = scene.media.clone();
+            make(&mut document, Command::AddMedia { media }).and_then(|id| id.typed())
+        });
+        // To the frame, so one ends where the next begins.
+        let (from, to) = (snapped(scene.start), snapped(scene.start + scene.seconds));
+        if let (Some(media), Some(len)) = (media, (to - from).to_len()) {
+            let laid = Command::LayClip {
+                media,
+                lane,
+                start: from,
+                len,
+            };
+            make(&mut document, laid);
         }
         // What the user has in hand meanwhile stays so.
         let selected = self.selection.clone();

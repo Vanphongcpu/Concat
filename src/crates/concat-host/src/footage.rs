@@ -236,6 +236,10 @@ pub struct Details {
     pub video: Video,
     pub heat: Vec<Heat>,
     pub license: String,
+    /// The opening of what its page says of it, and the day it was put up,
+    /// `2026-11-04`; empty where not told.
+    pub about: String,
+    pub day: String,
     pub board: Option<Board>,
     /// Where what is said in it is written, the likeliest to be right first.
     captions: Vec<Caption>,
@@ -265,6 +269,8 @@ impl Details {
             video,
             heat: Vec::new(),
             license: String::new(),
+            about: String::new(),
+            day: String::new(),
             board: None,
             captions: Vec::new(),
             streams: Vec::new(),
@@ -958,6 +964,8 @@ fn details(answer: &Value) -> Details {
             })
             .collect(),
         license: word(answer, "license"),
+        about: word(answer, "description").chars().take(800).collect(),
+        day: day(&word(answer, "upload_date")),
         board: formats
             .iter()
             .filter_map(board)
@@ -965,6 +973,15 @@ fn details(answer: &Value) -> Details {
         captions: captions(answer),
         streams: formats.iter().filter_map(stream).collect(),
         asked: Some(Instant::now()),
+    }
+}
+
+/// `20261104` as `2026-11-04`.
+fn day(text: &str) -> String {
+    if text.len() == 8 && text.bytes().all(|c| c.is_ascii_digit()) {
+        format!("{}-{}-{}", &text[..4], &text[4..6], &text[6..])
+    } else {
+        String::new()
     }
 }
 
@@ -1002,6 +1019,13 @@ pub struct Transcript {
 }
 
 impl Transcript {
+    /// One out of what a captions file holds, for a test of what is done
+    /// with it.
+    #[doc(hidden)]
+    pub fn sample(answer: &Value, tongue: Tongue) -> Option<Transcript> {
+        Transcript::read(answer, tongue)
+    }
+
     fn read(answer: &Value, tongue: Tongue) -> Option<Transcript> {
         let lines: Vec<(f64, Vec<String>)> = (answer["events"].as_array()?.iter())
             .filter_map(|event| {
@@ -1015,6 +1039,41 @@ impl Transcript {
             })
             .collect();
         (!lines.is_empty()).then_some(Transcript { tongue, lines })
+    }
+
+    /// What is being said at `at`: the few words before it and after it.
+    pub fn around(&self, at: f64) -> String {
+        const WORDS: usize = 18;
+        let words: Vec<&str> = (self.lines.iter())
+            .filter(|(start, _)| (at - 4.0..at + 6.0).contains(start))
+            .flat_map(|(_, words)| words.iter().map(String::as_str))
+            .take(WORDS)
+            .collect();
+        words.join(" ")
+    }
+
+    /// Which of `names`, a comma between two, is spoken within `near`
+    /// seconds of `at`.
+    pub fn speaks(&self, names: &str, at: f64, near: f64) -> Option<String> {
+        let said: Vec<&str> = (self.lines.iter())
+            .filter(|(start, _)| (start - at).abs() <= near)
+            .flat_map(|(_, words)| words.iter().map(String::as_str))
+            .collect();
+        name_in(names, &said)
+    }
+
+    /// Where any of `names` is spoken, each time.
+    pub fn times(&self, names: &str) -> Vec<f64> {
+        (0..self.lines.len())
+            .filter(|nth| {
+                let few = &self.lines[*nth..(nth + 2).min(self.lines.len())];
+                let said: Vec<&str> = (few.iter())
+                    .flat_map(|(_, words)| words.iter().map(String::as_str))
+                    .collect();
+                name_in(names, &said).is_some()
+            })
+            .map(|nth| self.lines[nth].0)
+            .collect()
     }
 
     /// Where `words` are spoken of most, and how well, `1000` for all of
@@ -1068,6 +1127,93 @@ impl Transcript {
             .last()?;
         Some((self.lines[within].0, best))
     }
+}
+
+/// The first of `names`, a comma between two, that `text` speaks of.
+pub fn speaks_of(names: &str, text: &str) -> Option<String> {
+    let said = heard(text);
+    let said: Vec<&str> = said.iter().map(String::as_str).collect();
+    name_in(names, &said)
+}
+
+/// A word in its bare letters: what is heard of a name loses its tones
+/// first.
+fn bare(word: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    word.nfd()
+        .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
+        .map(|c| if c == 'đ' { 'd' } else { c })
+        .collect()
+}
+
+/// How many letters are to be changed to make one of the other.
+fn apart(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, one) in a.chars().enumerate() {
+        let mut corner = row[0];
+        row[0] = i + 1;
+        for (j, other) in b.iter().enumerate() {
+            let least = (corner + usize::from(one != *other))
+                .min(row[j] + 1)
+                .min(row[j + 1] + 1);
+            corner = row[j + 1];
+            row[j + 1] = least;
+        }
+    }
+    row[b.len()]
+}
+
+/// The first of `names` that is in `said`. A Vietnamese name is several
+/// short words, which are to be there one after another, the last two at
+/// least: "Phan Văn Giang" is "đại tướng Văn Giang" too. A foreign one has
+/// a long word that is enough alone, near as it may have been heard.
+fn name_in(names: &str, said: &[&str]) -> Option<String> {
+    let said: Vec<String> = said.iter().map(|word| bare(word)).collect();
+    let like = |wanted: &str, there: &str| {
+        let slack = match wanted.chars().count() {
+            0..=4 => 0,
+            5..=6 => 1,
+            _ => 2,
+        };
+        wanted == there || slack > 0 && apart(wanted, there) <= slack
+    };
+    names
+        .split([',', ';'])
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .find(|name| {
+            let words: Vec<String> = heard(name).iter().map(|word| bare(word)).collect();
+            let run = |words: &[String]| {
+                said.windows(words.len()).any(|part| {
+                    part.iter()
+                        .zip(words)
+                        .all(|(there, word)| like(word, there))
+                })
+            };
+            if words.is_empty() {
+                return false;
+            }
+            // A word of six letters is no Vietnamese syllable worth missing
+            // for another.
+            let long = (words.iter())
+                .filter(|word| word.chars().count() >= 6 && !vietnamese_syllable(word))
+                .any(|word| run(std::slice::from_ref(word)));
+            long || run(&words[words
+                .len()
+                .saturating_sub(if words.len() > 3 { 3 } else { 2 })..])
+        })
+        .map(str::to_owned)
+}
+
+/// Whether bare `word` could be one Vietnamese syllable, "truong" or
+/// "nghieng": one run of vowels, and an end such a word has.
+fn vietnamese_syllable(word: &str) -> bool {
+    let vowel = |c: char| "aeiouy".contains(c);
+    let from = word.find(vowel).unwrap_or(word.len());
+    let rest = &word[from..];
+    let to = rest.find(|c| !vowel(c)).unwrap_or(rest.len());
+    ["", "c", "ch", "m", "n", "ng", "nh", "p", "t"].contains(&&rest[to..])
 }
 
 /// What is said in a video in each of `tongues`, those that have it.
@@ -1772,8 +1918,20 @@ fn short(said: &str) -> String {
 const STALLED: &str = "the video stopped coming";
 /// How long nothing new may come before it is: longer before the first
 /// picture, which has the most to be fetched for it.
-const QUIET: Duration = Duration::from_secs(12);
-const QUIET_AT_FIRST: Duration = Duration::from_secs(18);
+const QUIET: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 20 });
+const QUIET_AT_FIRST: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 35 });
+
+/// How far along FFmpeg is, as a part of what is asked for: its clock is of
+/// what it writes, which begins at nought - and at the video's own moment
+/// in the builds that keep the times they were given.
+fn along(clock: f64, from: f64, length: f64) -> f32 {
+    let done = if from > 0.0 && clock > length * 1.5 {
+        clock - from
+    } else {
+        clock
+    };
+    (done / length.max(0.1)).clamp(0.0, 1.0) as f32
+}
 
 /// Runs FFmpeg to its end. `Err(None)` when it was stopped, else what it
 /// complained of. What it writes begins at `from` and is `length` long.
@@ -1787,7 +1945,9 @@ fn run_cutter(
     // One that only trickles is asked for anew as well.
     let most = Duration::from_secs_f64(45.0 + length.max(0.0) * 6.0);
     let begun = Instant::now();
-    let (mut furthest, mut moved) = (0.0_f32, None::<Instant>);
+    // What came last, and when: that something comes is told by the bytes
+    // as well as by the clock, and not by how far along either is.
+    let (mut furthest, mut held, mut moved) = (0.0_f32, None, None::<Instant>);
     let mut child = command(cutter)
         .args(args)
         .stdout(Stdio::piped())
@@ -1801,15 +1961,17 @@ fn run_cutter(
         String::from_utf8_lossy(&bytes).into_owned()
     });
     let out = child.stdout.take().expect("piped");
-    let (say, hear) = std::sync::mpsc::channel::<f32>();
+    let (say, hear) = std::sync::mpsc::channel::<(u64, i64)>();
     let lines = std::thread::spawn(move || {
+        let mut bytes = 0;
         for line in BufReader::new(out).lines().map_while(Result::ok) {
-            let done = (line.strip_prefix("out_time_us="))
-                .and_then(|done| done.trim().parse::<f64>().ok());
-            if let Some(done) = done
-                && say
-                    .send(((done / 1e6 - from) / length).clamp(0.0, 1.0) as f32)
-                    .is_err()
+            if let Some(size) = line.strip_prefix("total_size=") {
+                bytes = size.trim().parse().unwrap_or(bytes);
+            }
+            let clock = (line.strip_prefix("out_time_us="))
+                .and_then(|clock| clock.trim().parse::<i64>().ok());
+            if let Some(clock) = clock
+                && say.send((bytes, clock)).is_err()
             {
                 break;
             }
@@ -1821,18 +1983,27 @@ fn run_cutter(
             let _ = lines.join();
             return Err(None);
         }
-        if let Some(done) = hear.try_iter().last() {
-            if done > furthest {
-                (furthest, moved) = (done, Some(Instant::now()));
+        if let Some(told) = hear.try_iter().last() {
+            // The first says only that it runs.
+            if held.replace(told).is_some_and(|before| before != told)
+                || told.1 > 0 && moved.is_none()
+            {
+                moved = Some(Instant::now());
             }
-            progress(done);
+            furthest = furthest.max(along(told.1 as f64 / 1e6, from, length));
+            progress(furthest);
         }
         let quiet = match moved {
             Some(at) => at.elapsed() > QUIET,
             None => begun.elapsed() > QUIET_AT_FIRST,
         };
         if quiet || begun.elapsed() > most {
-            log::info!("footage: a cut stopped at {:.0}%", furthest * 100.0);
+            log::info!(
+                "footage: a cut stopped at {:.0}% after {:.0} s, {} bytes in",
+                furthest * 100.0,
+                begun.elapsed().as_secs_f64(),
+                held.map_or(0, |(bytes, _)| bytes)
+            );
             stop(&mut child);
             let _ = lines.join();
             return Err(Some(STALLED.to_owned()));
@@ -2392,5 +2563,194 @@ mod tests {
                 eprintln!("{out:?} in {:?}", begun.elapsed());
             }
         }
+    }
+
+    /// A server of one file, `each` bytes twenty times a second; after
+    /// `most` of them, where that is said, nothing more.
+    fn slow(path: &Path, each: usize, most: Option<usize>) -> String {
+        use std::io::{Read as _, Write as _};
+        let whole = std::fs::read(path).expect("a file");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("binds");
+        let at = format!(
+            "http://{}/v.mp4",
+            listener.local_addr().expect("an address")
+        );
+        std::thread::spawn(move || {
+            for stream in listener.incoming().map_while(Result::ok) {
+                let whole = whole.clone();
+                std::thread::spawn(move || {
+                    let mut stream = stream;
+                    let mut held = Vec::new();
+                    loop {
+                        let mut part = [0_u8; 2048];
+                        while !held.windows(4).any(|four| four == b"\r\n\r\n") {
+                            match stream.read(&mut part) {
+                                Ok(read) if read > 0 => held.extend(&part[..read]),
+                                _ => return,
+                            }
+                        }
+                        let head = String::from_utf8_lossy(&held).to_lowercase();
+                        held.clear();
+                        let range = (head.split("range: bytes=").nth(1))
+                            .and_then(|rest| rest.lines().next())
+                            .unwrap_or("0-");
+                        let (from, to) = range.trim().split_once('-').unwrap_or(("0", ""));
+                        let from: usize = from.parse().unwrap_or(0);
+                        let last = whole.len() - 1;
+                        let to = to.parse().unwrap_or(last).min(last);
+                        if from > last {
+                            let _ =
+                                stream.write_all(b"HTTP/1.1 416 X\r\nContent-Length: 0\r\n\r\n");
+                            continue;
+                        }
+                        let head = format!(
+                            "HTTP/1.1 206 X\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\n\
+                             Content-Range: bytes {from}-{to}/{}\r\n\r\n",
+                            to + 1 - from,
+                            whole.len()
+                        );
+                        if stream.write_all(head.as_bytes()).is_err() {
+                            return;
+                        }
+                        let mut sent = 0;
+                        for few in whole[from..=to].chunks(each) {
+                            if most.is_some_and(|most| from > 0 && sent >= most) {
+                                std::thread::sleep(Duration::from_secs(60));
+                                return;
+                            }
+                            if stream.write_all(few).is_err() {
+                                return;
+                            }
+                            sent += few.len();
+                            std::thread::sleep(Duration::from_millis(50));
+                        }
+                    }
+                });
+            }
+        });
+        at
+    }
+
+    /// One that comes slowly from far into a video is waited for: it was
+    /// once taken for one that had stopped, whatever came of it. One that
+    /// did stop is given up.
+    #[test]
+    fn a_slow_video_is_waited_for_and_a_stopped_one_is_not() {
+        let Some(program) = cutter() else {
+            eprintln!("no ffmpeg on the path: nothing to test with");
+            return;
+        };
+        let root = std::env::temp_dir().join(format!("concat-slow-{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("a folder");
+        let whole = root.join("whole.mp4");
+        let made = Command::new(&program)
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc2=s=640x360:r=30:d=60")
+            .args(["-c:v", "libopenh264", "-g", "60", "-b:v", "2M"])
+            .args(["-movflags", "+faststart"])
+            .arg(&whole)
+            .status()
+            .expect("runs");
+        assert!(made.success());
+        let dirs = AppDirs::under(&root);
+        let of = |url: String| {
+            let mut from = details(&answer());
+            from.streams = vec![Stream {
+                url,
+                headers: Vec::new(),
+                lines: 360,
+                fps: 30.0,
+                sound: false,
+                avc: true,
+                rate: 0.0,
+                native: 0,
+            }];
+            from
+        };
+        let from = of(slow(&whole, 16 << 10, None));
+        let (begun, mut told) = (Instant::now(), Vec::new());
+        let cut = cut_within(
+            &dirs,
+            &from,
+            (40.0, 45.0),
+            1080,
+            &AtomicBool::new(false),
+            &mut |done| told.push(done),
+        );
+        let took = begun.elapsed();
+        assert!(cut.is_ok(), "{cut:?} after {took:?}");
+        assert!(took > QUIET_AT_FIRST, "too fast to say anything: {took:?}");
+        // It is told how far it is all along.
+        assert!(
+            told.iter().any(|done| (0.2..0.7).contains(done)),
+            "{told:?}"
+        );
+        let summary = crate::media::probe(&cut.expect("cut").to_string_lossy()).expect("probes");
+        assert!((summary.duration.unwrap_or(0.0) - 5.0).abs() < 0.12);
+
+        let from = of(slow(&whole, 16 << 10, Some(400 << 10)));
+        let begun = Instant::now();
+        let cut = cut_within(
+            &dirs,
+            &from,
+            (20.0, 25.0),
+            1080,
+            &AtomicBool::new(false),
+            &mut |_| {},
+        );
+        assert!(matches!(cut, Err(Trouble::Offline(_))), "{cut:?}");
+        assert!(
+            begun.elapsed() < Duration::from_secs(20),
+            "{:?}",
+            begun.elapsed()
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn how_far_a_fetch_is_does_not_hang_on_whose_clock_it_is() {
+        assert_eq!(along(7.0, 100.0, 14.0), 0.5);
+        assert_eq!(along(107.0, 100.0, 14.0), 0.5);
+        assert_eq!(along(0.0, 100.0, 14.0), 0.0);
+        assert_eq!(along(20.0, 0.0, 14.0), 1.0);
+    }
+
+    #[test]
+    fn a_name_is_heard_as_captions_write_it() {
+        let speaks = |names: &str, said: &str| speaks_of(names, said);
+        let giang = "Phan Văn Giang, Koizumi Shinjiro";
+        assert_eq!(
+            speaks(giang, "đại tướng phan văn giang đã tiếp"),
+            Some("Phan Văn Giang".into())
+        );
+        // Tones lost, and a foreign name heard as it may be.
+        assert!(speaks(giang, "dai tuong van giang hoi dam").is_some());
+        assert_eq!(
+            speaks(giang, "bộ trưởng quốc phòng nhật bản koizumy sinjiro"),
+            Some("Koizumi Shinjiro".into())
+        );
+        assert_eq!(speaks(giang, "ông giang nói về phan thiết"), None);
+        assert_eq!(
+            speaks("Nguyễn Trường Thắng", "nhà trường nghỉ, đội nhà thắng"),
+            None
+        );
+        assert_eq!(speaks("", "gì cũng được"), None);
+        assert!(speaks("ADMM+", "hội nghị admm mở rộng").is_some());
+        assert!(vietnamese_syllable("nghieng") && !vietnamese_syllable("koizumi"));
+    }
+
+    #[test]
+    fn what_is_said_beside_a_picture_is_known() {
+        let answer = serde_json::json!({"events": [
+            {"tStartMs": 10_000, "segs": [{"utf8": "Đại tướng Phan Văn"}]},
+            {"tStartMs": 12_000, "segs": [{"utf8": "Giang tới Tokyo"}]},
+            {"tStartMs": 90_000, "segs": [{"utf8": "thời tiết hôm nay"}]},
+        ]});
+        let said = Transcript::read(&answer, Tongue::Vietnamese).expect("read");
+        assert_eq!(said.around(13.0), "đại tướng phan văn giang tới tokyo");
+        assert_eq!(said.around(50.0), "");
+        assert!(said.speaks("Phan Văn Giang", 30.0, 30.0).is_some());
+        assert!(said.speaks("Phan Văn Giang", 90.0, 30.0).is_none());
+        assert_eq!(said.times("Phan Văn Giang"), [10.0]);
     }
 }

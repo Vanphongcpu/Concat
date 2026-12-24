@@ -1525,6 +1525,30 @@ fn get_scene(
     Ok(path)
 }
 
+/// A scene chosen by the app cut before it is told of, to be looked at:
+/// where it is, and whether it was not there before.
+fn cut_here(
+    asker: &script::Asker,
+    details: &Details,
+    (start, end): (f64, f64),
+) -> Result<(PathBuf, bool), Failed> {
+    let (dirs, lines, stop) = (&asker.dirs, asker.lines, &asker.stop);
+    let fresh = !footage::path_of(dirs, &details.video, start, end, lines).is_file();
+    let scene = Scene {
+        id: -1,
+        start,
+        end,
+        peak: 0,
+    };
+    in_turn(stop, || get_scene(dirs, details, &scene, lines, stop, "")).map(|path| (path, fresh))
+}
+
+/// One of those that turned out not to be what it was taken for.
+fn forget_cut(path: &Path) {
+    let _ = std::fs::remove_file(path);
+    let _ = std::fs::remove_file(credit_of(path));
+}
+
 /// Where who made a kept file is written, beside it.
 fn credit_of(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_owned();

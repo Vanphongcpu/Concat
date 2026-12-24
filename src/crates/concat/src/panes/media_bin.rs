@@ -215,7 +215,16 @@ impl MediaBin {
                 }
                 let added = commands.len();
                 if !commands.is_empty() {
+                    let paths: HashSet<String> = (commands.iter())
+                        .filter_map(|command| match command {
+                            Command::AddMedia { media } => Some(media.path.clone()),
+                            _ => None,
+                        })
+                        .collect();
                     studio.apply(Command::Batch { commands });
+                    // A sound brought in while the Video shelf is up would
+                    // seem not to have come.
+                    self.reveal(studio.committed(), &paths);
                 }
                 if let Some(error) = failures.first() {
                     studio.notify(&probe_error(error), true);
@@ -286,6 +295,17 @@ impl MediaBin {
             MediaFilter::Images => imported && item.kind == model::MediaKind::Image,
             MediaFilter::Speech => item.origin == Some(MediaOrigin::Speech),
             MediaFilter::Processed => item.origin == Some(MediaOrigin::Processed),
+        }
+    }
+
+    /// Turns to the shelf of everything where the one that is up hides any
+    /// of the files at `paths`.
+    fn reveal(&mut self, doc: &Model, paths: &HashSet<String>) {
+        let hidden = cards(doc)
+            .filter(|card| paths.contains(&card.path))
+            .any(|card| !Self::shows(self.filter, &card));
+        if hidden {
+            self.filter = MediaFilter::All;
         }
     }
 
@@ -573,6 +593,18 @@ mod tests {
             4,
             "an unknown sort keeps the order"
         );
+    }
+
+    #[test]
+    fn a_file_brought_in_is_on_the_shelf_that_is_up() {
+        let mut bin = MediaBin::default();
+        let project = project();
+        let path = |name: &str| HashSet::from([format!("/media/{name}")]);
+        bin.filter = MediaFilter::Video;
+        bin.reveal(project.doc(), &path("Zebra.mp4"));
+        assert_eq!(bin.filter, MediaFilter::Video);
+        bin.reveal(project.doc(), &path("alpha.wav"));
+        assert_eq!(bin.filter, MediaFilter::All);
     }
 
     #[test]

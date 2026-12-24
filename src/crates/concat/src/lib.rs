@@ -260,6 +260,9 @@ const SLOW_CALLBACK: std::time::Duration = std::time::Duration::from_millis(100)
 /// it stalled: a drag that sticks for a quarter of a second is a bug to
 /// the person dragging.
 const STALL: std::time::Duration = std::time::Duration::from_millis(250);
+/// And how long before it says so while it still does: one that never comes
+/// back is killed, and would leave nothing of it behind.
+const FROZEN: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// A callback's body as a short name for the log: its first statement,
 /// whitespace folded, at most 80 characters - enough to find it by.
@@ -296,6 +299,7 @@ fn watch_window_thread() -> slint::Timer {
         .name("concat window watch".into())
         .spawn(move || {
             let mut stalled_since: Option<u64> = None;
+            let mut told = false;
             loop {
                 std::thread::sleep(std::time::Duration::from_millis(50));
                 let now = started.elapsed().as_millis() as u64;
@@ -306,7 +310,15 @@ fn watch_window_thread() -> slint::Timer {
                 }
                 if now.saturating_sub(last) >= STALL.as_millis() as u64 {
                     stalled_since.get_or_insert(last);
+                    if !told && now.saturating_sub(last) >= FROZEN.as_millis() as u64 {
+                        told = true;
+                        log::error!(
+                            "window: the window's thread has not answered for {} s",
+                            FROZEN.as_secs()
+                        );
+                    }
                 } else if let Some(from) = stalled_since.take() {
+                    told = false;
                     log::warn!(
                         "window: the window's thread stalled for {} ms",
                         last.saturating_sub(from)

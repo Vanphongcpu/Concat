@@ -34,7 +34,7 @@ fn moments(length: f64, step: f64, wanted: &[f64]) -> Vec<f64> {
     let most = ACROSS * DOWN;
     let (from, to) = (length * 0.03, length * 0.95);
     let mut held: Vec<f64> = Vec::new();
-    let mut add = |at: f64, held: &mut Vec<f64>| {
+    let add = |at: f64, held: &mut Vec<f64>| {
         let apart = step.max(1.0) * 0.9;
         if held.len() < most
             && (0.0..length).contains(&at)
@@ -43,7 +43,7 @@ fn moments(length: f64, step: f64, wanted: &[f64]) -> Vec<f64> {
             held.push(at);
         }
     };
-    for at in wanted.iter().take(most / 2) {
+    for at in wanted.iter().take(most * 3 / 5) {
         add(*at, &mut held);
     }
     let left = most - held.len();
@@ -98,6 +98,23 @@ pub fn sheet(pictures: &[(f64, Frame)]) -> Option<Sheet> {
         );
         whole.blit(&small, x, y);
         whole.blit(&number(nth + 1)?, x, y);
+    }
+    Some(Sheet {
+        jpeg: concat_media::jpeg(&whole, 5).ok()?,
+        moments: pictures.iter().map(|(at, _)| *at).collect(),
+    })
+}
+
+/// A few `pictures` of one scene side by side, larger than on a sheet of a
+/// whole video: for someone to say whether it is what it was taken for.
+pub fn strip(pictures: &[(f64, Frame)]) -> Option<Sheet> {
+    const EACH: (u32, u32) = (512, 288);
+    if pictures.is_empty() {
+        return None;
+    }
+    let mut whole = Frame::black(EACH.0 * pictures.len() as u32, EACH.1);
+    for (nth, (_, picture)) in pictures.iter().enumerate() {
+        whole.blit(&fitted(picture, EACH.0, EACH.1)?, nth as u32 * EACH.0, 0);
     }
     Some(Sheet {
         jpeg: concat_media::jpeg(&whole, 5).ok()?,

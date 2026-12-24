@@ -327,7 +327,14 @@ impl Session {
         // to make room, and dragged back up left it pushed, the lane
         // emptied behind it (#967). Taken back first, the step is made
         // again whole; a move the rules refuse puts it back.
-        let rebased = gesture.is_some_and(|name| self.joins(name));
+        //
+        // One of a gesture that lasts is made on what there is, and added:
+        // each brings something of its own, and made again whole with
+        // everything before it, a hundred of them are five thousand, each
+        // new to all who draw it.
+        let lasts = gesture.is_some_and(|name| name.starts_with(LASTING));
+        let joined = gesture.is_some_and(|name| self.joins(name));
+        let rebased = joined && !lasts;
         if rebased {
             self.history.undo();
         }
@@ -355,7 +362,11 @@ impl Session {
             .unwrap_or_else(|| self.selection.clone());
         let mut entry = Entry::new(vec![command.clone()], self.selection.clone(), after.clone());
         if let Some(name) = gesture {
-            entry = entry.coalescing((name.to_owned(), self.gesture), GESTURE_SPAN);
+            let (key, span) = match self.history.next_undo().and_then(|step| step.key()) {
+                Some(key) if joined && lasts => (key.clone(), std::time::Duration::MAX),
+                _ => ((name.to_owned(), self.gesture), GESTURE_SPAN),
+            };
+            entry = entry.coalescing(key, span);
         }
         self.history
             .record(commit, entry)
@@ -373,22 +384,6 @@ impl Session {
                         key == gesture && (*at == self.gesture || gesture.starts_with(LASTING))
                     })
             })
-    }
-
-    /// The document the next move of `gesture` will be made on, where it is
-    /// joined to the step before: that step taken back, for one who works
-    /// out beforehand what the move will make. None where it would be a
-    /// step of its own.
-    pub fn under_way(&mut self, gesture: &str) -> Option<Document<Model>> {
-        if !self.joins(gesture) {
-            return None;
-        }
-        // Taken back rather than the document from before: the numbers
-        // things are given go on from the last one ever given.
-        self.history.undo()?;
-        let document = self.history.current().clone();
-        self.history.redo();
-        Some(document)
     }
 
     fn change(&self, applied: Applied, changes: Option<ModelChanges>) -> Change {
@@ -863,25 +858,23 @@ mod tests {
             document.lanes.iter().map(|(id, _)| id).collect()
         }
         let first = lanes(&session.document());
+        let mut before = first.clone();
         for more in 1..=3 {
-            let mut document = (session.under_way(&name)).unwrap_or_else(|| session.document());
-            let mut commands = Vec::new();
-            for _ in 0..more {
-                let edit = Command::AddTrack { bottom: true };
-                let (after, _) = commands::made(&document, &edit).expect("made");
-                document = after;
-                commands.push(edit);
-            }
-            let batch = Command::Batch { commands };
-            session.apply_within(Some(&name), &batch).expect("lays");
-            // What was worked out beforehand is what came, to the number.
-            assert_eq!(lanes(&session.document()), lanes(&document), "after {more}");
+            let edit = Command::AddTrack { bottom: true };
+            session.apply_within(Some(&name), &edit).expect("lays");
+            let now = lanes(&session.document());
+            assert_eq!(now.len(), first.len() + more);
+            // What came before is what it was, and not one like it.
+            assert!(before.iter().all(|lane| now.contains(lane)), "after {more}");
+            before = now;
             session.end_gesture();
-            assert_eq!(lanes(&document).len(), first.len() + more);
         }
         session.undo();
         assert_eq!(lanes(&session.document()), first, "all of it in one step");
-        assert!(session.under_way(&name).is_none());
+        // Another after that is a step of its own.
+        let edit = Command::AddTrack { bottom: true };
+        session.apply_within(Some(&name), &edit).expect("lays");
+        assert_eq!(lanes(&session.document()).len(), first.len() + 1);
     }
 
     #[test]

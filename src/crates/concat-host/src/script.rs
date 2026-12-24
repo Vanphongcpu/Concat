@@ -36,6 +36,10 @@ pub struct Passage {
     /// else it is to be of the very people, place or event.
     #[serde(default)]
     pub common: bool,
+    /// Those by whose names it is known to be the right picture, a comma
+    /// between two; empty where it is of nobody in particular.
+    #[serde(default)]
+    pub who: String,
     /// About how long it is said for.
     pub seconds: f64,
 }
@@ -99,6 +103,21 @@ pub fn passages(script: &str) -> Vec<Passage> {
     found
 }
 
+/// `names`, a comma between two, less the countries and seas where there
+/// is anyone or anything else: that a video speaks of Vietnam does not tell
+/// whom it shows.
+pub(crate) fn telling(names: &str) -> String {
+    let all: Vec<&str> = (names.split([',', ';']).map(str::trim))
+        .filter(|name| !name.is_empty())
+        .collect();
+    let place = |name: &&&str| {
+        let name = name.to_lowercase();
+        PLACES.iter().any(|(vi, _)| *vi == name)
+    };
+    let others: Vec<&str> = all.iter().filter(|name| !place(name)).copied().collect();
+    if others.is_empty() { all } else { others }.join(", ")
+}
+
 /// Whether `text` is written with letters English has not.
 pub fn vietnamese(text: &str) -> bool {
     text.chars().any(|c| c.is_alphabetic() && !c.is_ascii())
@@ -118,33 +137,49 @@ pub(crate) fn passage(text: &str, vi: &str, en: &str) -> Passage {
         vi: if vi.is_empty() { phrases(text) } else { vi },
         see: String::new(),
         common: false,
+        who: String::new(),
         seconds: seconds(text),
     }
 }
 
-/// More words than this are more than one picture's.
-const FINE: usize = 18;
+/// A picture is up for as long as it takes to say so many words, five
+/// seconds or so, and no fewer than the first of these.
+const SCENE: (usize, usize) = (13, 24);
 
-/// [`units`] cut finer, some four seconds each: what one who reads the
-/// whole puts pictures together from.
-pub(crate) fn fine(script: &str) -> Vec<Unit> {
-    (units(script).into_iter())
-        .flat_map(|unit| {
-            (parted(&unit.text).into_iter()).map(move |text| Unit {
-                line: unit.line,
-                text,
-            })
+/// The narration as its pictures change: its sentences, the long ones
+/// parted and the short ones of a line joined. How long a picture stays up is settled here and by
+/// nobody else: one asked to put pieces together puts too many.
+pub(crate) fn scenes(script: &str) -> Vec<Unit> {
+    let mut joined: Vec<Unit> = Vec::new();
+    let parts = (units(script).into_iter()).flat_map(|unit| {
+        (parted(&unit.text).into_iter()).map(move |text| Unit {
+            line: unit.line,
+            text,
         })
-        .collect()
+    });
+    for unit in parts {
+        match joined.last_mut() {
+            Some(last)
+                if last.line == unit.line
+                    && (count(&last.text) < SCENE.0 || count(&unit.text) < SCENE.0 / 2)
+                    && count(&last.text) + count(&unit.text) <= SCENE.1 =>
+            {
+                last.text.push(' ');
+                last.text.push_str(&unit.text);
+            }
+            _ => joined.push(unit),
+        }
+    }
+    joined
 }
 
-/// `text` in pieces of [`FINE`] words or so: at a mark where there is one,
+/// `text` in pieces of a [`SCENE`] at the most: at a mark where there is one,
 /// else before a word that opens a part of a sentence.
 fn parted(text: &str) -> Vec<String> {
     const OPENS: &str = "và nhưng khi để mà thì nên vì hoặc rồi trong cùng với bởi tới cho tại";
     const SHORT: usize = 5;
     let words: Vec<&str> = text.split_whitespace().collect();
-    if words.len() <= FINE {
+    if words.len() <= SCENE.1 {
         return vec![text.to_owned()];
     }
     let middle = words.len() / 2;
@@ -1043,16 +1078,16 @@ mod tests {
         let script = "Đại tướng Phan Văn Giang sang Nhật hội đàm với Bộ trưởng Bộ Quốc phòng Nhật Bản \
             Koizumi Shinjiro; hai bên khi đó đã nhất trí bắt đầu trao đổi hướng tới hợp tác cụ thể, trong \
             đó có khả năng cùng nghiên cứu, phát triển và sản xuất xuồng đổ bộ cao tốc.";
-        let units = fine(script);
+        let units = scenes(script);
         let back: Vec<&str> = (units.iter())
             .flat_map(|unit| unit.text.split_whitespace())
             .collect();
         assert_eq!(back, script.split_whitespace().collect::<Vec<_>>());
-        assert!(units.len() >= 3);
+        assert!(units.len() >= 2);
         assert!(
             units
                 .iter()
-                .all(|unit| (5..=24).contains(&count(&unit.text))),
+                .all(|unit| (5..=26).contains(&count(&unit.text))),
             "{units:?}"
         );
     }
@@ -1100,5 +1135,23 @@ mod tests {
         let old: Passage =
             serde_json::from_str(r#"{"text":"a","words":"b","seconds":2.0}"#).expect("reads");
         assert_eq!((old.words.as_str(), old.vi.as_str()), ("b", ""));
+    }
+
+    #[test]
+    fn a_picture_is_up_for_some_seconds_and_no_word_is_lost() {
+        let script = "Mắt xích thứ hai nằm ngay ở dòng vốn đầu tư chất lượng cao chảy vào đất Việt. \
+            Tính lũy kế đến cuối tháng mười một năm hai nghìn không trăm hai mươi sáu, Nhật Bản \
+            hiện có gần sáu nghìn dự án đầu tư trực tiếp nước ngoài còn hiệu lực tại Việt Nam với \
+            tổng vốn đăng ký trên tám mươi mốt tỷ đô la Mỹ, đứng thứ ba trong tổng số một trăm năm \
+            mươi tư quốc gia và vùng lãnh thổ đầu tư vào nước ta.\nThế thôi.";
+        let scenes = scenes(script);
+        let all: Vec<&str> = (scenes.iter())
+            .flat_map(|unit| unit.text.split_whitespace())
+            .collect();
+        assert_eq!(all, script.split_whitespace().collect::<Vec<_>>());
+        let long: Vec<usize> = scenes.iter().map(|unit| count(&unit.text)).collect();
+        assert!(long.iter().all(|words| *words <= SCENE.1 + 2), "{long:?}");
+        assert_eq!(long.last(), Some(&2), "a line of its own stays one");
+        assert!((5..=6).contains(&long.len()), "{long:?}");
     }
 }
