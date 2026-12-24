@@ -1959,6 +1959,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             let msg = ScriptMsg::AvoidRemoved(index);
             state.handle(Msg::Footage(FootageMsg::Script(msg)));
         }));
+        page.on_reframes_picked(on_window!(|state, on: bool| {
+            let msg = ScriptMsg::Reframe(on);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
         page.on_commons_only_picked(on_window!(|state, on: bool| {
             let msg = ScriptMsg::Commons(on);
             state.handle(Msg::Footage(FootageMsg::Script(msg)));

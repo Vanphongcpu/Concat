@@ -754,6 +754,7 @@ impl FootagePane {
             age: [Age::Any, Age::Week, Age::Month, Age::Year][self.age.min(3)],
             order: [Order::Relevance, Order::Views][self.order.min(1)],
             commons: self.commons,
+            hd: false,
             count: self.page * VIDEOS,
         };
         self.busy = true;
@@ -1482,7 +1483,13 @@ fn get_scene(
     let mut tell = teller(job);
     let span = (scene.start, scene.end);
     let once = |details: &Details, tell: &mut dyn FnMut(f32)| {
-        footage::cut(dirs, details, span, lines, cancel, tell)
+        // One chosen here is moved into its shot; one marked by hand is
+        // where it was marked.
+        if scene.id < 0 {
+            footage::cut_within(dirs, details, span, lines, cancel, tell)
+        } else {
+            footage::cut(dirs, details, span, lines, cancel, tell)
+        }
     };
     let first = if details.fresh() {
         once(details, &mut tell)
@@ -1495,8 +1502,11 @@ fn get_scene(
         Err(footage::Trouble::Offline(why)) => {
             log::info!("footage: asking for the video's addresses again: {why}");
             let kit = the_kit(dirs, false, cancel)?;
-            footage::inspect(&kit, &details.video.id, cancel)
-                .and_then(|details| once(&details, &mut tell))
+            footage::inspect(&kit, &details.video.id, cancel).and_then(|mut fresh| {
+                fresh.video.crop = details.video.crop;
+                fresh.video.title.clone_from(&details.video.title);
+                once(&fresh, &mut tell)
+            })
         }
         other => other,
     }

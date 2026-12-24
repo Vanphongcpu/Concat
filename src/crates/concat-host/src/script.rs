@@ -28,6 +28,14 @@ pub struct Passage {
     /// The same in Vietnamese: phrases, a comma between two.
     #[serde(default)]
     pub vi: String,
+    /// What its picture is to show, in a sentence: for one who looks at
+    /// pictures and not at words.
+    #[serde(default)]
+    pub see: String,
+    /// Any picture of the kind will do, as a library of footage has it;
+    /// else it is to be of the very people, place or event.
+    #[serde(default)]
+    pub common: bool,
     /// About how long it is said for.
     pub seconds: f64,
 }
@@ -108,7 +116,57 @@ pub(crate) fn passage(text: &str, vi: &str, en: &str) -> Passage {
         text: text.to_owned(),
         words: if en.is_empty() { looked_for(text) } else { en },
         vi: if vi.is_empty() { phrases(text) } else { vi },
+        see: String::new(),
+        common: false,
         seconds: seconds(text),
+    }
+}
+
+/// More words than this are more than one picture's.
+const FINE: usize = 18;
+
+/// [`units`] cut finer, some four seconds each: what one who reads the
+/// whole puts pictures together from.
+pub(crate) fn fine(script: &str) -> Vec<Unit> {
+    (units(script).into_iter())
+        .flat_map(|unit| {
+            (parted(&unit.text).into_iter()).map(move |text| Unit {
+                line: unit.line,
+                text,
+            })
+        })
+        .collect()
+}
+
+/// `text` in pieces of [`FINE`] words or so: at a mark where there is one,
+/// else before a word that opens a part of a sentence.
+fn parted(text: &str) -> Vec<String> {
+    const OPENS: &str = "và nhưng khi để mà thì nên vì hoặc rồi trong cùng với bởi tới cho tại";
+    const SHORT: usize = 5;
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if words.len() <= FINE {
+        return vec![text.to_owned()];
+    }
+    let middle = words.len() / 2;
+    let near = |marked: bool| {
+        (SHORT..=words.len() - SHORT)
+            .filter(|at| {
+                let mark = words[at - 1].ends_with([',', ';', ':', '.']);
+                mark || !marked && OPENS.split(' ').any(|word| word == words[*at])
+            })
+            .min_by_key(|at| at.abs_diff(middle))
+    };
+    // A mark far to one side leaves the other as long as it was.
+    let at = near(true)
+        .filter(|at| at.abs_diff(middle) <= words.len() / 3)
+        .or_else(|| near(false));
+    match at {
+        Some(at) => {
+            let mut parts = parted(&words[..at].join(" "));
+            parts.extend(parted(&words[at..].join(" ")));
+            parts
+        }
+        None => vec![text.to_owned()],
     }
 }
 
@@ -977,6 +1035,25 @@ mod tests {
                 &words
             ),
             None
+        );
+    }
+
+    #[test]
+    fn a_long_sentence_is_cut_fine_and_loses_nothing() {
+        let script = "Đại tướng Phan Văn Giang sang Nhật hội đàm với Bộ trưởng Bộ Quốc phòng Nhật Bản \
+            Koizumi Shinjiro; hai bên khi đó đã nhất trí bắt đầu trao đổi hướng tới hợp tác cụ thể, trong \
+            đó có khả năng cùng nghiên cứu, phát triển và sản xuất xuồng đổ bộ cao tốc.";
+        let units = fine(script);
+        let back: Vec<&str> = (units.iter())
+            .flat_map(|unit| unit.text.split_whitespace())
+            .collect();
+        assert_eq!(back, script.split_whitespace().collect::<Vec<_>>());
+        assert!(units.len() >= 3);
+        assert!(
+            units
+                .iter()
+                .all(|unit| (5..=24).contains(&count(&unit.text))),
+            "{units:?}"
         );
     }
 

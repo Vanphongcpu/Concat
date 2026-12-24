@@ -42,6 +42,8 @@ pub enum ScriptMsg {
     AvoidRemoved(i32),
     /// Only what its maker lets others use.
     Commons(bool),
+    /// Marks at a picture's edge left out of it.
+    Reframe(bool),
     /// Back to the text, to change it.
     Rewrite,
     YouTube(bool),
@@ -86,7 +88,7 @@ const CHANNELS: usize = 20;
 /// The most channels nothing is taken from: these cost no search.
 const AVOIDED: usize = 200;
 /// How many of YouTube's are offered for a passage in one language.
-const OFFERED: usize = 6;
+const OFFERED: usize = 10;
 
 /// A picture offered for a passage.
 #[derive(Clone, Debug)]
@@ -111,6 +113,9 @@ struct Passage {
     /// In English, and in Vietnamese.
     words: String,
     vi: String,
+    /// What its picture is to show, and whether any of the kind will do.
+    see: String,
+    common: bool,
     seconds: f64,
     /// None until it has been looked for.
     finds: Option<Vec<Find>>,
@@ -473,6 +478,8 @@ impl FootagePane {
                             text: passage.text.clone(),
                             words: passage.words.clone(),
                             vi: passage.vi.clone(),
+                            see: passage.see.clone(),
+                            common: passage.common,
                             seconds: passage.seconds,
                         },
                         scenes: (first.into_iter())
@@ -519,6 +526,8 @@ impl FootagePane {
                 text: written.text,
                 words: written.words,
                 vi: written.vi,
+                see: written.see,
+                common: written.common,
                 seconds: written.seconds,
                 finds: None,
                 busy: false,
@@ -608,10 +617,14 @@ impl FootagePane {
                         passage.more = more.into_iter().map(shot).collect();
                         passage.spares = spares.into_iter().map(shot).collect();
                     }
-                    Settled::Free(item) => {
-                        passage.note = tf("footage.autoFree", &[&item.source.name()]);
+                    Settled::Free(item, sure) => {
+                        passage.note = if sure {
+                            tf("footage.autoFilm", &[&item.source.name()])
+                        } else {
+                            tf("footage.autoFree", &[&item.source.name()])
+                        };
                         passage.picked = Some(Find::Stock(item));
-                        passage.unsure = true;
+                        passage.unsure = !sure;
                         passage.laid = false;
                     }
                     Settled::Nothing => passage.note = t("footage.autoNone"),
@@ -692,6 +705,10 @@ impl FootagePane {
             }
             ScriptMsg::AvoidRemoved(nth) => {
                 remove_channel(nth, studio, |prefs| &mut prefs.footage_avoided);
+            }
+            ScriptMsg::Reframe(on) => {
+                studio.prefs.footage_whole = !on;
+                studio.prefs.save(&studio.host.dirs);
             }
             ScriptMsg::Commons(on) => {
                 studio.prefs.footage_commons = on;
@@ -901,6 +918,8 @@ impl FootagePane {
             tasks.push(auto::Task {
                 id: passage.id,
                 text: passage.text.clone(),
+                see: passage.see.clone(),
+                common: passage.common,
                 shots: shots(passage.seconds),
                 sought,
                 videos,
@@ -916,6 +935,11 @@ impl FootagePane {
         self.script.auto = Some((0, tasks.len()));
         let mut asker = self.asker(dirs, stop, studio);
         asker.tube = true;
+        // What the whole is about: enough of its opening to say.
+        let whole: Vec<&str> = (self.script.passages.iter())
+            .map(|passage| passage.text.as_str())
+            .collect();
+        let about: String = whole.join(" ").chars().take(1500).collect();
         apart(
             move || {
                 let tell = move |msg: ScriptMsg| {
@@ -923,7 +947,7 @@ impl FootagePane {
                         studio.handle(Msg::Footage(FootageMsg::Script(msg)));
                     });
                 };
-                let why = auto::run(&mut asker, tasks, used, run, &tell).err();
+                let why = auto::run(&mut asker, &about, tasks, used, run, &tell).err();
                 (why.flatten(), asker.lost)
             },
             move |studio, (why, lost)| {
@@ -1194,6 +1218,7 @@ impl FootagePane {
             gemini: studio.prefs.keys(Service::Gemini),
             avoided: studio.prefs.footage_avoided.clone(),
             commons: studio.prefs.footage_commons,
+            reframe: !studio.prefs.footage_whole,
             tube: !self.script.without_tube,
             tongue: tongue_of(studio),
             channels: studio.prefs.footage_channels.clone(),
@@ -1588,6 +1613,7 @@ impl FootagePane {
                     id: passage.id,
                     number: nth as i32 + 1,
                     text: passage.text.as_str().into(),
+                    see: passage.see.as_str().into(),
                     words: passage.words.as_str().into(),
                     vi: passage.vi.as_str().into(),
                     seconds: passage.seconds as f32,
@@ -1630,6 +1656,7 @@ impl FootagePane {
             .collect();
         page.set_avoided(slint::ModelRc::new(slint::VecModel::from(avoided)));
         page.set_commons_only(studio.prefs.footage_commons);
+        page.set_reframes(!studio.prefs.footage_whole);
         page.set_credits(self.credits().into());
         page.set_tube_wanted(!script.without_tube);
         page.set_photos_wanted(script.photos);
@@ -1677,6 +1704,8 @@ pub(super) struct Asker {
     avoided: Vec<String>,
     /// Only what its maker lets others use.
     commons: bool,
+    /// Marks and running lines at a picture's edge are left out of it.
+    pub(super) reframe: bool,
     pub(super) tube: bool,
     /// What YouTube is searched in: a place in [`TONGUES`].
     pub(super) tongue: usize,
@@ -1699,18 +1728,87 @@ impl Asker {
         !details.video.is_by(&self.avoided) && (details.commons() || !self.commons)
     }
 
-    /// A free library's film for what YouTube has nothing for.
-    pub(super) fn film(&mut self, sought: &Sought) -> Option<Item> {
-        if sought.en.is_empty() {
-            return None;
+    /// The words for the first search of a passage, for the second, and for
+    /// one more: in the language picked, or both.
+    pub(super) fn first(&self, sought: &Sought) -> Vec<(Tongue, String)> {
+        let vi = sought.vi.split(',').next().unwrap_or_default().trim();
+        self.worded(vi, &sought.en)
+    }
+
+    pub(super) fn second(&self, sought: &Sought) -> Vec<(Tongue, String)> {
+        match sought.vi.split_once(',') {
+            Some((_, vi)) if self.tongue != 1 => {
+                let vi = vi.split(',').next().unwrap_or_default().trim();
+                vec![(Tongue::Vietnamese, vi.to_owned())]
+            }
+            // The language not picked, rather than nothing.
+            _ if self.tongue == 0 && !sought.en.is_empty() => {
+                vec![(Tongue::English, sought.en.clone())]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub(super) fn worded(&self, vi: &str, en: &str) -> Vec<(Tongue, String)> {
+        let sought = Sought {
+            vi: vi.to_owned(),
+            en: en.to_owned(),
+            seconds: 0.0,
+        };
+        sought.spoken(self.tongue)
+    }
+
+    /// YouTube's for one search, in each language it is worded in.
+    pub(super) fn tubes_for(
+        &mut self,
+        query: &[(Tongue, String)],
+        seconds: f64,
+    ) -> Result<Vec<Video>, Failed> {
+        let mut found: Vec<Video> = Vec::new();
+        for (tongue, words) in query {
+            for video in self.videos(*tongue, words, seconds)? {
+                if found.iter().all(|held| held.id != video.id) {
+                    found.push(video);
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// Channels that turned out not to be there are asked no more.
+    pub(super) fn lose(&mut self, lost: Vec<String>) {
+        for channel in lost {
+            self.channels.retain(|held| *held != channel);
+            if !self.lost.contains(&channel) {
+                self.lost.push(channel);
+            }
+        }
+    }
+
+    /// The free libraries' films for `words`, long enough and sharp enough.
+    pub(super) fn films(&mut self, words: &str, seconds: f64) -> Vec<Item> {
+        if words.is_empty() {
+            return Vec::new();
         }
         let photos = std::mem::take(&mut self.photos);
-        let found = self.free(&sought.en, sought.seconds, &mut None);
+        let found = self.free(words, seconds, &mut None);
         self.photos = photos;
-        (found.into_iter()).find_map(|find| match find {
-            Find::Stock(item) if item.duration >= sought.seconds => Some(item),
-            _ => None,
-        })
+        (found.into_iter())
+            .filter_map(|find| match find {
+                Find::Stock(item) => Some(item),
+                Find::Tube(_) => None,
+            })
+            .filter(|item| {
+                let sharp = item.width.min(item.height) >= 720
+                    || item.files.iter().any(|file| file.lines >= 720);
+                item.kind == Kind::Video && item.duration >= seconds && sharp
+            })
+            .collect()
+    }
+
+    /// A free library's film for what YouTube has nothing for.
+    pub(super) fn film(&mut self, sought: &Sought) -> Option<Item> {
+        self.films(&sought.en, sought.seconds).into_iter().next()
     }
 
     /// YouTube's alone, in each language picked.
@@ -1847,6 +1945,7 @@ impl Asker {
                 age: Age::Any,
                 order: Order::Relevance,
                 commons: self.commons,
+                hd: true,
                 count,
             };
             footage::search(kit, &search, &self.stop)
@@ -1890,9 +1989,9 @@ impl Asker {
             (own.into_iter()).partition(|video| footage::names(&video.title, words, tongue));
         found.truncate(OFFERED);
         if found.len() < OFFERED {
-            let mut all = search("", &two, 8).map_err(|trouble| video_words(&trouble));
+            let mut all = search("", &two, 14).map_err(|trouble| video_words(&trouble));
             if matches!(&all, Ok(videos) if videos.is_empty()) && two != first {
-                all = search("", first, 8).map_err(|trouble| video_words(&trouble));
+                all = search("", first, 14).map_err(|trouble| video_words(&trouble));
             }
             match all {
                 Ok(videos) => found.extend(

@@ -78,6 +78,8 @@ export struct PassageData {
     id: int,
     number: int,
     text: string,
+    /// What its picture is to show.
+    see: string,
     /// What is looked for, in English and in Vietnamese.
     words: string,
     vi: string,
@@ -215,6 +217,8 @@ export global Footage {
     callback avoid-added(text: string);
     callback avoid-removed(index: int);
     callback commons-only-picked(on: bool);
+    in property <bool> reframes;
+    callback reframes-picked(on: bool);
     /// The service: 0 Gemini, 1 Pexels, 2 Pixabay.
     callback keys-added(service: int, text: string);
     callback key-removed(service: int, index: int);
@@ -1361,6 +1365,11 @@ component WhereToLook inherits VerticalLayout {
         on: Footage.commons-only;
         toggled(on) => { Footage.commons-only-picked(on); }
     }
+    Choice {
+        text: I18n.t("footage.reframe");
+        on: Footage.reframes;
+        toggled(on) => { Footage.reframes-picked(on); }
+    }
     if Footage.commons-only: Words {
         text: I18n.t("footage.commonsHint");
         color: Theme.fg-dim;
@@ -1481,6 +1490,10 @@ component PassageRow inherits Rectangle {
                     clicked => { Footage.passage-removed(root.item.id); }
                 }
             }
+        }
+        if root.item.see != "": Words {
+            text: I18n.t1("footage.see", root.item.see);
+            color: Theme.fg-dim;
         }
         HorizontalLayout {
             spacing: 4px;

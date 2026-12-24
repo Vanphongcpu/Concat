@@ -489,6 +489,9 @@ pub struct Preferences {
     pub footage_avoided: Vec<String>,
     /// Only videos under a Creative Commons licence, for a script.
     pub footage_commons: bool,
+    /// A script's scenes keep the whole of the picture, a channel's mark
+    /// at its edge and all; else they are framed to leave that out.
+    pub footage_whole: bool,
     /// The Concat API on a socket while the window is open.
     #[serde(default)]
     pub server: ServerPrefs,
