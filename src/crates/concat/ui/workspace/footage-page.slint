@@ -67,6 +67,13 @@ export struct FootageSceneData {
 }
 
 /// One passage of a script and the picture picked for it.
+/// One of the user's keys to a service: its last letters, and whether it
+/// was turned away.
+export struct KeyData {
+    tail: string,
+    refused: bool,
+}
+
 export struct PassageData {
     id: int,
     number: int,
@@ -127,9 +134,11 @@ export global Footage {
     in property <int> shape;
     in property <int> lines;
     in property <bool> has-video: true;
-    /// A key is wanted, and one is held.
+    /// A key is wanted.
     in property <bool> keyless;
-    in property <bool> keyed;
+    in property <[KeyData]> gemini-keys;
+    in property <[KeyData]> pexels-keys;
+    in property <[KeyData]> pixabay-keys;
 
     // ── YouTube ──
     in property <[FootageVideoData]> videos;
@@ -167,12 +176,15 @@ export global Footage {
     in property <bool> cutting;
     /// Who cut the passages, and why not Gemini.
     in property <string> script-note;
-    /// There is a key to Gemini.
-    in property <bool> gemini-keyed;
     /// What YouTube is searched in: 0 Vietnamese, 1 English, 2 both.
     in property <int> tongue;
     /// The YouTube channels looked in first.
     in property <[string]> channels;
+    /// Those nothing is taken from; and only what is free to use again.
+    in property <[string]> avoided;
+    in property <bool> commons-only;
+    /// Whose the pictures picked are, a line each.
+    in property <string> credits;
     /// The passage whose pictures `cards` are.
     in property <int> open-passage;
     in property <bool> tube-wanted: true;
@@ -197,13 +209,16 @@ export global Footage {
     in property <bool> auto-lays;
     /// What the shelf is at; empty when at nothing.
     in property <string> stage;
-    callback gemini-edited(text: string);
-    callback gemini-saved();
-    callback gemini-forgotten();
-    callback gemini-page();
     callback tongue-picked(index: int);
     callback channel-added(text: string);
     callback channel-removed(index: int);
+    callback avoid-added(text: string);
+    callback avoid-removed(index: int);
+    callback commons-only-picked(on: bool);
+    /// The service: 0 Gemini, 1 Pexels, 2 Pixabay.
+    callback keys-added(service: int, text: string);
+    callback key-removed(service: int, index: int);
+    callback key-page(service: int);
     callback passage-opened(id: int);
     callback passage-nudged(id: int, seconds: float);
     callback passage-removed(id: int);
@@ -219,10 +234,6 @@ export global Footage {
     callback kind-picked(index: int);
     callback shape-picked(index: int);
     callback lines-picked(index: int);
-    callback key-edited(text: string);
-    callback key-saved();
-    callback key-forgotten();
-    callback key-page();
     callback channel-edited(text: string);
     callback form-picked(index: int);
     callback age-picked(index: int);
@@ -1092,34 +1103,117 @@ component VideoOpen inherits VerticalLayout {
     }
 }
 
-// A free library asking for the user's own key to it.
-component KeyPanel inherits VerticalLayout {
-    property <string> typed;
-    spacing: 8px;
-    Words { text: I18n.t1("footage.keyWanted", Footage.source); }
+// A part of the page put away until it is wanted.
+component Folded inherits VerticalLayout {
+    in property <string> label;
+    property <bool> shown;
+    spacing: 6px;
     Button {
-        label: I18n.t1("footage.getKey", Footage.source);
-        glyph: Glyph.link;
-        clicked => { Footage.key-page(); }
+        block: true;
+        label: root.label;
+        glyph: root.shown ? Glyph.chevron-down : Glyph.chevron-right;
+        clicked => { root.shown = !root.shown; }
     }
+    inside := Rectangle {
+        visible: root.shown;
+        height: root.shown ? held.preferred-height : 0px;
+        clip: true;
+        held := VerticalLayout {
+            y: 0;
+            width: parent.width;
+            spacing: 6px;
+            @children
+        }
+    }
+}
+
+// One line of a list, with a button that takes it out.
+component Listed inherits Rectangle {
+    in property <string> text;
+    in property <string> remark;
+    in property <string> removes;
+    callback removed();
+    height: 28px;
+    border-radius: Theme.r;
+    background: Theme.field;
     HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 4px;
         spacing: 6px;
-        Field {
-            technical: true;
-            secret: true;
-            placeholder: I18n.t("footage.pasteKey");
-            edited(text) => {
-                root.typed = text;
-                Footage.key-edited(text);
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            color: Theme.fg;
+            font-size: Theme.fs-sm;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.remark != "": Text {
+            text: root.remark;
+            color: Theme.danger;
+            font-size: Theme.fs-sm;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Mini {
+                glyph: Glyph.trash;
+                danger: true;
+                label: root.removes;
+                clicked => { root.removed(); }
             }
         }
-        Button {
-            label: I18n.t("footage.saveKey");
-            primary: true;
-            enabled: root.typed != "";
-            clicked => { Footage.key-saved(); }
+    }
+}
+
+// The user's own keys to a service: those held, and room for one more.
+component Keys inherits VerticalLayout {
+    in property <int> service;
+    in property <string> name;
+    in property <[KeyData]> keys;
+    spacing: 6px;
+    for key[i] in root.keys: Listed {
+        text: key.tail;
+        remark: key.refused ? I18n.t("footage.keyRefused") : "";
+        removes: I18n.t("footage.forgetKey");
+        removed => { Footage.key-removed(root.service, i); }
+    }
+    Button {
+        label: I18n.t1("footage.getKey", root.name);
+        glyph: Glyph.link;
+        clicked => { Footage.key-page(root.service); }
+    }
+    Field {
+        technical: true;
+        secret: true;
+        placeholder: root.keys.length == 0 ? I18n.t("footage.pasteKey") : I18n.t("footage.addKey");
+        commits: true;
+        committed(text) => {
+            if (text != "") {
+                Footage.keys-added(root.service, text);
+            }
         }
     }
+    Words {
+        text: I18n.t("footage.keysHint");
+        color: Theme.fg-dim;
+    }
+}
+
+// The keys to the library that is up.
+component ShelfKeys inherits VerticalLayout {
+    Keys {
+        service: Footage.shelf;
+        name: Footage.source;
+        keys: Footage.shelf == 1 ? Footage.pexels-keys : Footage.pixabay-keys;
+    }
+}
+
+// A free library asking for the user's own key to it.
+component KeyPanel inherits VerticalLayout {
+    spacing: 8px;
+    Words { text: I18n.t1("footage.keyWanted", Footage.source); }
+    ShelfKeys { }
 }
 
 component StockSearch inherits VerticalLayout {
@@ -1172,10 +1266,10 @@ component StockSearch inherits VerticalLayout {
         label: I18n.t("footage.more");
         clicked => { Footage.load-more(); }
     }
-    if Footage.keyed && !Footage.keyless: Button {
-        ghost: true;
-        label: I18n.t("footage.forgetKey");
-        clicked => { Footage.key-forgotten(); }
+    if !Footage.keyless && (Footage.shelf == 1 || Footage.shelf == 2): Folded {
+        label: I18n.t2("footage.keys", Footage.source,
+            Footage.shelf == 1 ? Footage.pexels-keys.length : Footage.pixabay-keys.length);
+        ShelfKeys { }
     }
 }
 
@@ -1198,9 +1292,9 @@ component Choice inherits HorizontalLayout {
     }
 }
 
-// What YouTube is searched in, and the channels it is searched in first.
+// What YouTube is searched in, and the channels it is searched in first and
+// not at all.
 component WhereToLook inherits VerticalLayout {
-    property <bool> shown;
     spacing: 6px;
     HorizontalLayout {
         spacing: 8px;
@@ -1220,40 +1314,12 @@ component WhereToLook inherits VerticalLayout {
         text: I18n.t("footage.searchByHint");
         color: Theme.fg-dim;
     }
-    Button {
-        block: true;
+    Folded {
         label: I18n.t1("footage.channels", Footage.channels.length);
-        glyph: root.shown ? Glyph.chevron-down : Glyph.chevron-right;
-        clicked => { root.shown = !root.shown; }
-    }
-    if root.shown: VerticalLayout {
-        spacing: 6px;
-        for channel[i] in Footage.channels: Rectangle {
-            height: 28px;
-            border-radius: Theme.r;
-            background: Theme.field;
-            HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 4px;
-                spacing: 6px;
-                Text {
-                    horizontal-stretch: 1;
-                    text: channel;
-                    color: Theme.fg;
-                    font-size: Theme.fs-sm;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-                VerticalLayout {
-                    alignment: center;
-                    Mini {
-                        glyph: Glyph.trash;
-                        danger: true;
-                        label: I18n.t("footage.removeChannel");
-                        clicked => { Footage.channel-removed(i); }
-                    }
-                }
-            }
+        for channel[i] in Footage.channels: Listed {
+            text: channel;
+            removes: I18n.t("footage.removeChannel");
+            removed => { Footage.channel-removed(i); }
         }
         Field {
             placeholder: I18n.t("footage.addChannel");
@@ -1269,58 +1335,87 @@ component WhereToLook inherits VerticalLayout {
             color: Theme.fg-dim;
         }
     }
-}
-
-// The key to Gemini: had, pasted, forgotten.
-component GeminiPanel inherits VerticalLayout {
-    property <string> typed;
-    spacing: 8px;
-    if Footage.gemini-keyed: HorizontalLayout {
-        spacing: 6px;
-        Words {
-            horizontal-stretch: 1;
-            text: I18n.t("footage.geminiReady");
-            vertical-alignment: center;
+    Folded {
+        label: I18n.t1("footage.avoided", Footage.avoided.length);
+        for channel[i] in Footage.avoided: Listed {
+            text: channel;
+            removes: I18n.t("footage.removeChannel");
+            removed => { Footage.avoid-removed(i); }
         }
-        Button {
-            ghost: true;
-            label: I18n.t("footage.forgetKey");
-            clicked => {
-                root.typed = "";
-                Footage.gemini-forgotten();
-            }
-        }
-    }
-    if !Footage.gemini-keyed: VerticalLayout {
-        spacing: 8px;
-        Words { text: I18n.t("footage.geminiWanted"); }
-        Button {
-            label: I18n.t1("footage.getKey", "Gemini");
-            glyph: Glyph.link;
-            clicked => { Footage.gemini-page(); }
-        }
-        HorizontalLayout {
-            spacing: 6px;
-            Field {
-                technical: true;
-                secret: true;
-                placeholder: I18n.t("footage.pasteKey");
-                edited(text) => {
-                    root.typed = text;
-                    Footage.gemini-edited(text);
+        Field {
+            placeholder: I18n.t("footage.addAvoided");
+            commits: true;
+            committed(text) => {
+                if (text != "") {
+                    Footage.avoid-added(text);
                 }
             }
-            Button {
-                label: I18n.t("footage.saveKey");
-                primary: true;
-                enabled: root.typed != "";
-                clicked => { Footage.gemini-saved(); }
-            }
         }
+        Words {
+            text: I18n.t("footage.avoidedHint");
+            color: Theme.fg-dim;
+        }
+    }
+    Choice {
+        text: I18n.t("footage.commonsScript");
+        on: Footage.commons-only;
+        toggled(on) => { Footage.commons-only-picked(on); }
+    }
+    if Footage.commons-only: Words {
+        text: I18n.t("footage.commonsHint");
+        color: Theme.fg-dim;
+    }
+}
+
+// The keys to Gemini.
+component GeminiPanel inherits VerticalLayout {
+    spacing: 8px;
+    if Footage.gemini-keys.length == 0: Words { text: I18n.t("footage.geminiWanted"); }
+    if Footage.gemini-keys.length > 0: Words { text: I18n.t("footage.geminiReady"); }
+    Keys {
+        service: 0;
+        name: "Gemini";
+        keys: Footage.gemini-keys;
     }
     Words {
         text: I18n.t("footage.geminiWarning");
         color: Theme.fg-dim;
+    }
+}
+
+// A button that copies a text.
+component Copies inherits Rectangle {
+    in property <string> label;
+    in property <string> text;
+    in property <bool> enabled: true;
+    property <bool> copied;
+    height: 28px;
+    hidden := TextInput {
+        x: 0;
+        y: 0;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+        single-line: false;
+        text: root.text;
+        read-only: true;
+    }
+    Button {
+        x: 0;
+        width: parent.width;
+        block: true;
+        label: root.copied ? I18n.t("modal.copied") : root.label;
+        enabled: root.enabled;
+        clicked => {
+            hidden.select-all();
+            hidden.copy();
+            root.copied = true;
+        }
+    }
+    Timer {
+        interval: 2s;
+        running: root.copied;
+        triggered => { root.copied = false; }
     }
 }
 
@@ -1568,35 +1663,10 @@ component ScriptShelf inherits VerticalLayout {
         }
         GeminiPanel { }
         Words { text: I18n.t("footage.requestHint"); }
-        Rectangle {
-            height: 28px;
-            property <bool> copied;
-            hidden := TextInput {
-                x: 0;
-                y: 0;
-                width: 1px;
-                height: 1px;
-                opacity: 0;
-                text: Footage.request;
-                read-only: true;
-            }
-            Button {
-                x: 0;
-                width: parent.width;
-                block: true;
-                label: parent.copied ? I18n.t("modal.copied") : I18n.t("footage.requestCopy");
-                enabled: Footage.script != "";
-                clicked => {
-                    hidden.select-all();
-                    hidden.copy();
-                    parent.copied = true;
-                }
-            }
-            Timer {
-                interval: 2s;
-                running: parent.copied;
-                triggered => { parent.copied = false; }
-            }
+        Copies {
+            label: I18n.t("footage.requestCopy");
+            text: Footage.request;
+            enabled: Footage.script != "";
         }
     }
 
@@ -1675,6 +1745,10 @@ component ScriptShelf inherits VerticalLayout {
             clicked => { Footage.lay(); }
         }
         Words { text: I18n.t("footage.layHint"); }
+        if Footage.credits != "": Copies {
+            label: I18n.t("footage.creditsCopy");
+            text: Footage.credits;
+        }
         if Footage.tube-wanted: Words {
             text: I18n.t("footage.rights");
             color: Theme.fg-dim;

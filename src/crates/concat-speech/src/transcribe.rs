@@ -350,6 +350,10 @@ pub fn cpu_backend() -> Result<String, String> {
         .clone()
 }
 
+/// Which of the machine's GPUs whisper is given, by its place among them:
+/// set by [`whisper_gpu`].
+static GPU: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
 /// Whether whisper runs on this machine's GPU: `Ok` with the GPU's name,
 /// or `Err` with why the CPU runs it instead. Asked once per process, after
 /// [`cpu_backend`], and the answer is logged, so a report says which path
@@ -371,6 +375,7 @@ pub fn cpu_backend() -> Result<String, String> {
 ///
 /// The builds for other systems have no GPU path at all.
 fn whisper_gpu() -> Result<String, String> {
+    // whisper counts its GPUs in the same order.
     use whisper_rs::whisper_rs_sys as sys;
 
     fn ask() -> Result<String, String> {
@@ -378,9 +383,9 @@ fn whisper_gpu() -> Result<String, String> {
         // itself; descriptions are C strings ggml owns for the life of the
         // process.
         let (device, name) = unsafe {
-            let device = (0..sys::ggml_backend_dev_count())
+            let gpus: Vec<_> = (0..sys::ggml_backend_dev_count())
                 .map(|index| sys::ggml_backend_dev_get(index))
-                .find(|&device| {
+                .filter(|&device| {
                     !device.is_null()
                         && matches!(
                             sys::ggml_backend_dev_type(device),
@@ -388,7 +393,16 @@ fn whisper_gpu() -> Result<String, String> {
                                 | sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_IGPU
                         )
                 })
-                .ok_or_else(|| "this build has no GPU path".to_owned())?;
+                .collect();
+            // A laptop has two, and the one built into the processor is
+            // listed first as often as not: the card is the faster.
+            let card = gpus.iter().position(|&device| {
+                sys::ggml_backend_dev_type(device)
+                    == sys::ggml_backend_dev_type_GGML_BACKEND_DEVICE_TYPE_GPU
+            });
+            let nth = card.unwrap_or(0);
+            let device = *(gpus.get(nth)).ok_or_else(|| "this build has no GPU path".to_owned())?;
+            GPU.store(nth as i32, std::sync::atomic::Ordering::Relaxed);
             let description = sys::ggml_backend_dev_description(device);
             let name = if description.is_null() {
                 "the GPU".to_owned()
@@ -1458,6 +1472,7 @@ fn load_whisper<'a>(
         let path = model_file(dirs, id)?;
         let mut context_params = WhisperContextParameters::default();
         context_params.use_gpu(gpu);
+        context_params.gpu_device(GPU.load(std::sync::atomic::Ordering::Relaxed));
         let context = WhisperContext::new_with_params(&path, context_params)
             .map_err(|error| format!("could not load the model: {error}"))?;
         *loaded = Some(LoadedModel {

@@ -320,6 +320,19 @@ impl PlayheadStep {
     }
 }
 
+/// Who the user has keys of their own to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Service {
+    Gemini,
+    Pexels,
+    Pixabay,
+}
+
+impl Service {
+    /// As the Footage page numbers them.
+    pub const ALL: [Service; 3] = [Service::Gemini, Service::Pexels, Service::Pixabay];
+}
+
 /// Remembered preferences.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -460,14 +473,22 @@ pub struct Preferences {
     /// good for searching and nothing else.
     pub pexels_key: Option<String>,
     pub pixabay_key: Option<String>,
+    /// More of them, for when one no longer opens its shelf.
+    pub pexels_more: Vec<String>,
+    pub pixabay_more: Vec<String>,
     /// The user's own key to Gemini, which cuts and words a narration on
     /// the Footage page. Kept here and nowhere else; never logged.
     pub gemini_key: Option<String>,
+    pub gemini_more: Vec<String>,
     /// What a script's pictures are looked for in on YouTube: `vi`, `en`
     /// or `both`. `None` is Vietnamese.
     pub footage_tongue: Option<String>,
     /// The YouTube channels a script's pictures are looked for in first.
     pub footage_channels: Vec<String>,
+    /// The channels nothing is taken from, as they were typed.
+    pub footage_avoided: Vec<String>,
+    /// Only videos under a Creative Commons licence, for a script.
+    pub footage_commons: bool,
     /// The Concat API on a socket while the window is open.
     #[serde(default)]
     pub server: ServerPrefs,
@@ -881,8 +902,12 @@ impl Preferences {
             locale: self.locale.clone(),
             pexels_key: self.pexels_key.clone(),
             pixabay_key: self.pixabay_key.clone(),
+            pexels_more: self.pexels_more.clone(),
+            pixabay_more: self.pixabay_more.clone(),
             gemini_key: self.gemini_key.clone(),
+            gemini_more: self.gemini_more.clone(),
             footage_channels: self.footage_channels.clone(),
+            footage_avoided: self.footage_avoided.clone(),
             last_project_location: self.last_project_location.clone(),
             export_folders: self.export_folders.clone(),
             hub_name: self.hub_name.clone(),
@@ -901,23 +926,49 @@ impl Preferences {
         Ok(())
     }
 
-    /// Forgets the key to Gemini, in the settings set aside by a reset as
-    /// well: a key asked to be gone does not come back with them.
-    pub fn forget_gemini(&mut self, dirs: &AppDirs) {
-        self.gemini_key = None;
-        self.save(dirs);
+    /// The user's own keys to `service`, the one asked first the first.
+    pub fn keys(&self, service: Service) -> Vec<String> {
+        let (first, more) = match service {
+            Service::Gemini => (&self.gemini_key, &self.gemini_more),
+            Service::Pexels => (&self.pexels_key, &self.pexels_more),
+            Service::Pixabay => (&self.pixabay_key, &self.pixabay_more),
+        };
+        (first.iter().chain(more))
+            .filter(|key| !key.is_empty())
+            .cloned()
+            .collect()
+    }
+
+    /// `keys` in place of those held to `service`, in the settings set
+    /// aside by a reset as well: a key asked to be gone does not come back
+    /// with them.
+    pub fn set_keys(&mut self, service: Service, keys: Vec<String>, dirs: &AppDirs) {
+        let mut keys = keys.into_iter();
+        let (first, more): (Option<String>, Vec<String>) = (keys.next(), keys.collect());
+        let name = match service {
+            Service::Gemini => "gemini",
+            Service::Pexels => "pexels",
+            Service::Pixabay => "pixabay",
+        };
         let path = dirs.config.join(BEFORE);
         let held = std::fs::read(&path)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Map<String, Value>>(&bytes).ok());
-        if let Some(mut held) = held
-            && held.remove("geminiKey").is_some()
-        {
+        if let Some(mut held) = held {
+            held.insert(format!("{name}Key"), first.clone().into());
+            held.insert(format!("{name}More"), more.clone().into());
             let written = serde_json::to_vec_pretty(&held).map_err(|error| error.to_string());
             if let Err(why) = written.and_then(|bytes| write_whole(&path, &bytes)) {
                 log::warn!("settings: a key is left in {BEFORE}: {why}");
             }
         }
+        let (held, rest) = match service {
+            Service::Gemini => (&mut self.gemini_key, &mut self.gemini_more),
+            Service::Pexels => (&mut self.pexels_key, &mut self.pexels_more),
+            Service::Pixabay => (&mut self.pixabay_key, &mut self.pixabay_more),
+        };
+        (*held, *rest) = (first, more);
+        self.save(dirs);
     }
 
     /// Whether there are settings from before a [`Preferences::reset`].
@@ -1733,7 +1784,9 @@ mod tests {
             locale: Some("vi".into()),
             pexels_key: Some("mine".into()),
             gemini_key: Some("mine too".into()),
+            gemini_more: vec!["another".into()],
             footage_channels: vec!["@mine".into()],
+            footage_avoided: vec!["VTV24".into()],
             magnetic: true,
             ..Preferences::default()
         };
@@ -1745,17 +1798,22 @@ mod tests {
         let after = Preferences::load(&dirs);
         assert_eq!(after.locale.as_deref(), Some("vi"));
         assert_eq!(after.pexels_key.as_deref(), Some("mine"));
-        assert_eq!(after.gemini_key.as_deref(), Some("mine too"));
+        assert_eq!(after.keys(Service::Gemini), ["mine too", "another"]);
+        assert_eq!(after.footage_avoided, ["VTV24"]);
         assert_eq!(after.footage_channels, ["@mine"]);
         assert!(!after.magnetic);
 
         assert!(Preferences::can_give_back(&dirs));
         let mut after = after;
-        after.forget_gemini(&dirs);
+        after.set_keys(Service::Gemini, vec!["another".into()], &dirs);
         after.give_back(&dirs).expect("gives back");
         after.save(&dirs);
         assert!(Preferences::load(&dirs).magnetic);
-        assert_eq!(Preferences::load(&dirs).gemini_key, None, "gone for good");
+        assert_eq!(
+            Preferences::load(&dirs).keys(Service::Gemini),
+            ["another"],
+            "gone for good"
+        );
         assert!(!Preferences::can_give_back(&dirs));
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -30,7 +30,7 @@ use crate::AppDirs;
 const PER_PAGE: usize = 24;
 
 /// Where a search looks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Source {
     Pexels,
     Pixabay,
@@ -76,7 +76,9 @@ impl Source {
 }
 
 /// Moving pictures or still ones.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Kind {
     #[default]
     Video,
@@ -118,7 +120,7 @@ pub struct Query {
 }
 
 /// One size a thing can be had in.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct File {
     /// The shorter side, in pixels: 1080 for 1920x1080 and 1080x1920 both.
     pub lines: u32,
@@ -126,7 +128,7 @@ pub struct File {
 }
 
 /// One result.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Item {
     /// Its shelf and its number there: `pexels-v-12345`.
     pub id: String,
@@ -246,6 +248,25 @@ pub fn search(query: &Query) -> Result<(Vec<Item>, bool), Trouble> {
         Some(trouble) => Err(trouble),
         None => Ok(read(query, &answer)),
     }
+}
+
+/// [`search`] with the first of `keys` that opens the shelf.
+pub fn search_by(query: &Query, keys: &[String]) -> Result<(Vec<Item>, bool), Trouble> {
+    if query.source.key_page().is_none() {
+        return search(query);
+    }
+    crate::keys::each(
+        keys,
+        |trouble| *trouble == Trouble::Key,
+        |key| {
+            let key = key.to_owned();
+            search(&Query {
+                key,
+                ..query.clone()
+            })
+        },
+    )
+    .unwrap_or(Err(Trouble::Key))
 }
 
 /// Commons says no in an answer that is otherwise well: one too busy to

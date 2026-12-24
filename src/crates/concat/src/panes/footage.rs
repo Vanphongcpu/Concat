@@ -34,12 +34,13 @@ use slint::SharedString;
 
 use crate::i18n::{t, tf};
 use crate::panes::Msg;
+use crate::prefs::Service;
 use crate::studio::Studio;
 mod auto;
 mod script;
 pub use script::ScriptMsg;
 
-use crate::ui::{FootageCardData, FootageSceneData, FootageVideoData, HeatMarkData};
+use crate::ui::{FootageCardData, FootageSceneData, FootageVideoData, HeatMarkData, KeyData};
 
 /// Seconds a still stays when it is dropped, for the drag's ghost.
 const STILL: f64 = 3.0;
@@ -62,11 +63,12 @@ pub enum Then {
     Bin,
     /// Onto this lane, or the first with room, at this moment.
     Place(Option<String>, f64),
-    /// One of a script's: laid with the others when all are here, at its
-    /// moment and held to its length.
+    /// One of a script's: laid at its moment and held to its length.
     Lay {
         /// Which time of laying it is of.
         run: u64,
+        /// The passage it shows.
+        passage: i32,
         start: f64,
         seconds: f64,
     },
@@ -89,10 +91,10 @@ pub enum FootageMsg {
     KindPicked(i32),
     ShapePicked(i32),
     LinesPicked(i32),
-    KeyEdited(String),
-    KeySaved,
-    KeyForgotten,
-    KeyPage,
+    /// Keys pasted, one or several, to a place in `Service::ALL`.
+    KeysAdded(i32, String),
+    KeyRemoved(i32, i32),
+    KeyPage(i32),
     ChannelEdited(String),
     FormPicked(i32),
     AgePicked(i32),
@@ -194,7 +196,6 @@ pub struct FootagePane {
     shape: usize,
     /// 0 is 1080 lines, 1 is 720, 2 is 2160.
     lines: usize,
-    key: String,
     /// The key was refused, or there is none.
     keyless: bool,
     channel: String,
@@ -294,9 +295,9 @@ impl FootagePane {
                 self.shelf = (shelf.max(0) as usize).min(SCRIPT);
                 self.forget_results();
                 self.keyless = false;
-                self.key.clear();
                 if let Some(source) = self.source() {
-                    self.keyless = source.key_page().is_some() && key_of(studio, source).is_empty();
+                    self.keyless =
+                        source.key_page().is_some() && keys_of(studio, source).is_empty();
                 }
                 if self.shelf == KEPT {
                     self.read_kept();
@@ -316,25 +317,50 @@ impl FootagePane {
                 self.again(studio);
             }
             FootageMsg::LinesPicked(lines) => self.lines = lines.max(0) as usize,
-            FootageMsg::KeyEdited(key) => self.key = key.trim().to_owned(),
-            FootageMsg::KeySaved => {
-                let Some(source) = self.source().filter(|_| !self.key.is_empty()) else {
+            FootageMsg::KeysAdded(service, text) => {
+                let Some(service) = Service::ALL.get(service.max(0) as usize).copied() else {
                     return;
                 };
-                keep_key(studio, source, Some(std::mem::take(&mut self.key)));
-                self.keyless = false;
-                self.note.clear();
-                self.again(studio);
+                let Some(pasted) = concat_host::keys::parted(&text) else {
+                    studio.notify(&t("footage.notAKey"), true);
+                    return;
+                };
+                let mut keys = studio.prefs.keys(service);
+                for key in pasted {
+                    if !keys.contains(&key) {
+                        keys.push(key);
+                    }
+                }
+                studio.prefs.set_keys(service, keys, &studio.host.dirs);
+                if self.source().and_then(service_of) == Some(service) {
+                    self.keyless = false;
+                    self.note.clear();
+                    self.again(studio);
+                }
             }
-            FootageMsg::KeyForgotten => {
-                if let Some(source) = self.source() {
-                    keep_key(studio, source, None);
+            FootageMsg::KeyRemoved(service, nth) => {
+                let Some(service) = Service::ALL.get(service.max(0) as usize).copied() else {
+                    return;
+                };
+                let mut keys = studio.prefs.keys(service);
+                if (nth.max(0) as usize) < keys.len() {
+                    keys.remove(nth.max(0) as usize);
+                }
+                let none = keys.is_empty();
+                studio.prefs.set_keys(service, keys, &studio.host.dirs);
+                if none && self.source().and_then(service_of) == Some(service) {
                     self.forget_results();
                     self.keyless = true;
                 }
             }
-            FootageMsg::KeyPage => {
-                if let Some(page) = self.source().and_then(Source::key_page) {
+            FootageMsg::KeyPage(service) => {
+                let page = match Service::ALL.get(service.max(0) as usize) {
+                    Some(Service::Gemini) => Some(concat_host::gemini::KEY_PAGE),
+                    Some(Service::Pexels) => Source::Pexels.key_page(),
+                    Some(Service::Pixabay) => Source::Pixabay.key_page(),
+                    None => None,
+                };
+                if let Some(page) = page {
                     visit(page, studio);
                 }
             }
@@ -381,8 +407,12 @@ impl FootagePane {
                 self.busy = false;
                 self.setup = None;
                 match result {
-                    Ok(videos) => {
+                    Ok(mut videos) => {
                         self.more = videos.len() >= self.page * VIDEOS && self.page < 5;
+                        // One whose address was typed is shown all the same.
+                        if footage::id_in(&self.words).is_none() {
+                            videos.retain(|video| !video.is_by(&studio.prefs.footage_avoided));
+                        }
                         self.videos = videos;
                         self.note.clear();
                         // An address is one video: opened at once.
@@ -537,21 +567,20 @@ impl FootagePane {
                         }
                     }
                     Err(why) => {
-                        let laid = (job.then.iter())
-                            .filter_map(|then| match then {
-                                Then::Lay { run, .. } => Some(*run),
-                                _ => None,
-                            })
-                            .collect::<Vec<_>>();
-                        if !laid.is_empty() {
-                            self.script_failed(&card, why.as_deref().unwrap_or_default());
-                        }
+                        let (laid, rest): (Vec<Then>, Vec<Then>) = (job.then.into_iter())
+                            .partition(|then| matches!(then, Then::Lay { .. }));
                         // Of many laid, the count at the end says it.
-                        if let Some(why) = why.filter(|_| laid.is_empty()) {
-                            studio.notify(&why, true);
+                        if !rest.is_empty()
+                            && let Some(why) = &why
+                        {
+                            studio.notify(why, true);
                         }
-                        for run in laid {
-                            self.scene_here(run, None, studio);
+                        for then in laid {
+                            if !self.stand_in(&card, why.as_deref(), &then, studio)
+                                && let Then::Lay { run, passage, .. } = then
+                            {
+                                self.scene_here(run, passage, None, studio);
+                            }
                         }
                     }
                 }
@@ -565,6 +594,7 @@ impl FootagePane {
             FootageMsg::Adopted(
                 Then::Lay {
                     run,
+                    passage,
                     start,
                     seconds,
                 },
@@ -581,7 +611,7 @@ impl FootagePane {
                         None
                     }
                 };
-                self.scene_here(run, scene, studio);
+                self.scene_here(run, passage, scene, studio);
             }
             FootageMsg::Adopted(then, result) => match result {
                 Ok(media) => studio.take_footage(media, then),
@@ -699,15 +729,18 @@ impl FootagePane {
                 words,
                 shape: [Shape::Any, Shape::Landscape, Shape::Portrait][self.shape.min(2)],
                 page: self.page,
-                key: key_of(studio, source),
+                key: String::new(),
             };
-            if source.key_page().is_some() && query.key.is_empty() {
+            let keys = keys_of(studio, source);
+            if source.key_page().is_some() && keys.is_empty() {
                 self.keyless = true;
                 return;
             }
             self.busy = true;
             apart(
-                move || stock::search(&query).map_err(|trouble| stock_words(source, &trouble)),
+                move || {
+                    stock::search_by(&query, &keys).map_err(|trouble| stock_words(source, &trouble))
+                },
                 move |studio, result| {
                     studio.handle(Msg::Footage(FootageMsg::Found(serial, result)));
                 },
@@ -874,20 +907,27 @@ impl FootagePane {
         };
         let cancel = Arc::new(AtomicBool::new(false));
         let lines = self.most();
-        let work: Box<dyn FnOnce() -> Result<PathBuf, Failed> + Send> = if let Some(id) =
-            card.strip_prefix("item-")
-        {
-            let Some(item) = self.item(id).cloned() else {
+        let work: Box<dyn FnOnce() -> Result<PathBuf, Failed> + Send> =
+            if let Some(id) = card.strip_prefix("item-") {
+                let Some(item) = self.item(id).cloned() else {
+                    return false;
+                };
+                let (cancel, job) = (Arc::clone(&cancel), job.clone());
+                Box::new(move || {
+                    in_turn(&cancel, || {
+                        get_item(&dirs, &item, lines, small, &cancel, &job)
+                    })
+                })
+            } else if let Some((scene, details)) = self.cut_of(card) {
+                let (cancel, job) = (Arc::clone(&cancel), job.clone());
+                Box::new(move || {
+                    in_turn(&cancel, || {
+                        get_scene(&dirs, &details, &scene, lines, &cancel, &job)
+                    })
+                })
+            } else {
                 return false;
             };
-            let (cancel, job) = (Arc::clone(&cancel), job.clone());
-            Box::new(move || in_turn(|| get_item(&dirs, &item, lines, small, &cancel, &job)))
-        } else if let Some((scene, details)) = self.cut_of(card) {
-            let (cancel, job) = (Arc::clone(&cancel), job.clone());
-            Box::new(move || in_turn(|| get_scene(&dirs, &details, &scene, lines, &cancel, &job)))
-        } else {
-            return false;
-        };
         if matches!(then, Then::Place(..)) {
             studio.notify(&t("footage.fetchingToPlace"), false);
         }
@@ -1125,9 +1165,9 @@ impl FootagePane {
         page.set_commons(self.commons);
         let source = self.source();
         page.set_keyless(self.keyless);
-        page.set_keyed(source.is_some_and(|source| {
-            source.key_page().is_some() && !key_of(studio, source).is_empty()
-        }));
+        page.set_gemini_keys(key_rows(studio, Service::Gemini));
+        page.set_pexels_keys(key_rows(studio, Service::Pexels));
+        page.set_pixabay_keys(key_rows(studio, Service::Pixabay));
         page.set_has_video(source.is_none_or(Source::has_video));
         page.set_source(source.map_or("", Source::name).into());
         page.set_opened(self.opening.is_some());
@@ -1283,9 +1323,16 @@ fn apart<T: Send + 'static>(
     }
 }
 
-/// Runs `work` once fewer than three others are: "Cut all" of twenty scenes
-/// asks YouTube for three at a time, and leaves the processor room.
-fn in_turn<T>(work: impl FnOnce() -> T) -> T {
+/// How many cuts and fetches go at once: YouTube is asked for no more, and
+/// the processor has room left to edit with.
+fn abreast() -> usize {
+    let cores = std::thread::available_parallelism().map_or(4, usize::from);
+    (cores / 2).clamp(2, 4)
+}
+
+/// Runs `work` once fewer than [`abreast`] others are, unless it was
+/// stopped before its turn came.
+fn in_turn<T>(cancel: &AtomicBool, work: impl FnOnce() -> Result<T, Failed>) -> Result<T, Failed> {
     static RUNNING: Mutex<usize> = Mutex::new(0);
     static ROOM: std::sync::Condvar = std::sync::Condvar::new();
     /// Gives the turn up even when the work panics.
@@ -1297,32 +1344,45 @@ fn in_turn<T>(work: impl FnOnce() -> T) -> T {
         }
     }
     let mut running = RUNNING.lock().unwrap_or_else(|held| held.into_inner());
-    while *running >= 3 {
+    while *running >= abreast() {
         running = ROOM.wait(running).unwrap_or_else(|held| held.into_inner());
     }
     *running += 1;
     drop(running);
     let _turn = Turn;
+    if cancel.load(Ordering::Relaxed) {
+        return Err(None);
+    }
     work()
 }
 
-/// The key the settings hold for `source`.
-fn key_of(studio: &Studio, source: Source) -> String {
+/// Whose keys `source` opens with, for one that wants a key.
+fn service_of(source: Source) -> Option<Service> {
     match source {
-        Source::Pexels => studio.prefs.pexels_key.clone(),
-        Source::Pixabay => studio.prefs.pixabay_key.clone(),
+        Source::Pexels => Some(Service::Pexels),
+        Source::Pixabay => Some(Service::Pixabay),
         _ => None,
     }
-    .unwrap_or_default()
 }
 
-fn keep_key(studio: &mut Studio, source: Source, key: Option<String>) {
-    match source {
-        Source::Pexels => studio.prefs.pexels_key = key,
-        Source::Pixabay => studio.prefs.pixabay_key = key,
-        _ => return,
-    }
-    studio.prefs.save(&studio.host.dirs);
+/// The keys the settings hold for `source`.
+fn keys_of(studio: &Studio, source: Source) -> Vec<String> {
+    service_of(source).map_or_else(Vec::new, |service| studio.prefs.keys(service))
+}
+
+/// A service's keys as the page shows them: the end of each, and whether it
+/// was turned away.
+fn key_rows(studio: &Studio, service: Service) -> slint::ModelRc<KeyData> {
+    let rows: Vec<KeyData> = (studio.prefs.keys(service).iter())
+        .map(|key| {
+            let from = key.len().saturating_sub(4);
+            KeyData {
+                tail: format!("•••• {}", key.get(from..).unwrap_or_default()).into(),
+                refused: concat_host::keys::refused(key),
+            }
+        })
+        .collect();
+    slint::ModelRc::new(slint::VecModel::from(rows))
 }
 
 /// A free shelf's trouble in the interface's words; none for a key wanted,

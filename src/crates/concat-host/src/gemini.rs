@@ -16,11 +16,12 @@
 
 #![allow(missing_docs, reason = "each field is what its name says")]
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::keys;
 use crate::script::{self, CHOOSING, Passage, Unit};
 
 /// Where a key is had, for nothing.
@@ -65,8 +66,8 @@ pub struct Split {
 
 /// `script` cut and worded by Gemini, whole or in a few parts; what it
 /// would not do is done here.
-pub fn split(key: &str, script: &str, stop: &AtomicBool) -> Split {
-    split_at(&server(), key, script, stop)
+pub fn split(keys: &[String], script: &str, stop: &AtomicBool) -> Split {
+    split_at(&server(), keys, script, stop)
 }
 
 /// Google's; another only for a test on this machine: a key goes nowhere
@@ -78,7 +79,7 @@ fn server() -> String {
         .unwrap_or_else(|| SERVER.to_owned())
 }
 
-fn split_at(server: &str, key: &str, script: &str, stop: &AtomicBool) -> Split {
+fn split_at(server: &str, keys: &[String], script: &str, stop: &AtomicBool) -> Split {
     let units = script::units(script);
     let mut passages = Vec::new();
     // The model that answered last is asked first the next time.
@@ -89,7 +90,7 @@ fn split_at(server: &str, key: &str, script: &str, stop: &AtomicBool) -> Split {
         let left = units.len() - done;
         let parts = left.div_ceil(PIECES);
         let part = &units[done..done + left.div_ceil(parts)];
-        match part_of(server, key, part, done > 0, &mut model, stop) {
+        match part_of(server, keys, part, done > 0, &mut model, stop) {
             Ok(found) => passages.extend(found),
             Err(trouble) => {
                 let read = passages.len();
@@ -113,7 +114,7 @@ fn split_at(server: &str, key: &str, script: &str, stop: &AtomicBool) -> Split {
 /// One part, asked of each model until one answers as it should.
 fn part_of(
     server: &str,
-    key: &str,
+    keys: &[String],
     part: &[Unit],
     later: bool,
     model: &mut usize,
@@ -130,14 +131,31 @@ fn part_of(
         "required": ["from", "to", "vi", "en"],
     });
     let question = question(part, later);
-    answered(server, key, &question, &piece, model, stop, |answer| {
+    answered(server, keys, &question, &piece, model, stop, |answer| {
         read(answer, part)
     })
 }
 
 /// `question` put to each model until one gives what `read` can use: a list
-/// of `piece` under `passages`.
+/// of `piece` under `passages`. By the first of `keys` that opens.
 fn answered<T>(
+    server: &str,
+    keys: &[String],
+    question: &str,
+    piece: &Value,
+    model: &mut usize,
+    stop: &AtomicBool,
+    read: impl Fn(&str) -> Option<T>,
+) -> Result<T, Trouble> {
+    keys::each(
+        keys,
+        |trouble| matches!(trouble, Trouble::Key),
+        |key| answered_by(server, key, question, piece, model, stop, &read),
+    )
+    .unwrap_or(Err(Trouble::Key))
+}
+
+fn answered_by<T>(
     server: &str,
     key: &str,
     question: &str,
@@ -225,13 +243,17 @@ pub struct Offer {
 /// first, by their places; none where none would. Told by their names: the
 /// narration has already been read here, so nothing more of the user's goes
 /// out than did.
-pub fn fitting(key: &str, offers: &[Offer], stop: &AtomicBool) -> Result<Vec<Vec<usize>>, Trouble> {
-    fitting_at(&server(), key, offers, stop)
+pub fn fitting(
+    keys: &[String],
+    offers: &[Offer],
+    stop: &AtomicBool,
+) -> Result<Vec<Vec<usize>>, Trouble> {
+    fitting_at(&server(), keys, offers, stop)
 }
 
 fn fitting_at(
     server: &str,
-    key: &str,
+    keys: &[String],
     offers: &[Offer],
     stop: &AtomicBool,
 ) -> Result<Vec<Vec<usize>>, Trouble> {
@@ -258,7 +280,7 @@ fn fitting_at(
         "required": ["n", "best"],
     });
     let place = |value: &Value| value.as_u64().and_then(|n| (n as usize).checked_sub(1));
-    answered(server, key, &question, &piece, &mut 0, stop, |answer| {
+    answered(server, keys, &question, &piece, &mut 0, stop, |answer| {
         let mut found: Vec<Option<Vec<usize>>> = vec![None; offers.len()];
         for entry in listed(answer)? {
             let nth = place(&entry["n"]).filter(|nth| *nth < offers.len())?;
@@ -320,21 +342,36 @@ fn ask(
         "required": ["passages"],
     });
     let contents = json!([{"role": "user", "parts": [{"text": question}]}]);
-    let shaped = json!({
-        "contents": contents,
-        "generationConfig": {"responseFormat": {"text": {
-            "mimeType": "application/json", "schema": schema,
-        }}},
-    });
-    match send(server, key, model, &shaped) {
-        // The way a shape is asked for has changed before: the question
-        // asks for it in words as well.
-        Err(Trouble::Other(why)) if why.starts_with("HTTP 400") => {
-            log::info!("gemini: {model} would not take the shape, asking without: {why}");
-            send(server, key, model, &json!({"contents": contents}))
+    // The ways a shape is asked for, which has changed before; the last is
+    // none, the question asking for it in words as well. The one taken is
+    // kept to: each refused is a question of the free allowance.
+    static TAKEN: AtomicUsize = AtomicUsize::new(0);
+    let ways = [
+        json!({"contents": contents, "generationConfig": {
+            "responseMimeType": "application/json", "responseJsonSchema": schema,
+        }}),
+        json!({"contents": contents, "generationConfig": {"responseFormat": {"text": {
+            "mimeType": "APPLICATION_JSON", "schema": schema,
+        }}}}),
+        json!({"contents": contents}),
+    ];
+    let mut why = Trouble::Wrong;
+    for (nth, body) in ways.iter().enumerate().skip(TAKEN.load(Ordering::Relaxed)) {
+        match send(server, key, model, body) {
+            Err(Trouble::Other(said)) if said.starts_with("HTTP 400") => {
+                log::info!("gemini: {model} would not take the shape: {said}");
+                why = Trouble::Other(said);
+            }
+            other => {
+                // The tests have a server each, and one of these.
+                if other.is_ok() && !cfg!(test) {
+                    TAKEN.store(nth, Ordering::Relaxed);
+                }
+                return other;
+            }
         }
-        other => other,
     }
+    Err(why)
 }
 
 fn send(server: &str, key: &str, model: &str, body: &Value) -> Result<String, Trouble> {
@@ -462,7 +499,7 @@ mod tests {
     }
 
     fn asked_of(server: &str) -> Split {
-        split_at(server, "the-key", SCRIPT, &AtomicBool::new(false))
+        split_at(server, &["the-key".into()], SCRIPT, &AtomicBool::new(false))
     }
 
     #[test]
@@ -525,7 +562,7 @@ mod tests {
             asked_of("http://127.0.0.1:9").short,
             Some(Trouble::Offline(_))
         ));
-        let stopped = split_at(&at, "k", SCRIPT, &AtomicBool::new(true));
+        let stopped = split_at(&at, &["k".into()], SCRIPT, &AtomicBool::new(true));
         assert_eq!(stopped.short, Some(Trouble::Cancelled));
     }
 
@@ -541,17 +578,34 @@ mod tests {
             says(json!([{"n": 1, "best": [2]}])),
             says(json!([{"n": 2, "best": []}, {"n": 1, "best": [3, 1, 3, 9]}])),
         ]);
-        let found = fitting_at(&at, "k", &offers, &AtomicBool::new(false));
+        let found = fitting_at(&at, &["k".into()], &offers, &AtomicBool::new(false));
         assert_eq!(found, Ok(vec![vec![2, 0], vec![]]));
         assert!(asked.lock().expect("held")[0].contains("ĐOẠN 2"));
     }
 
     #[test]
     fn a_shape_it_will_not_take_is_asked_for_in_words() {
-        let odd = json!({"error": {"message": "Unknown name \"responseFormat\""}});
-        let (at, asked) = server(vec![(400, odd.to_string()), good()]);
+        let odd = || {
+            (
+                400,
+                json!({"error": {"message": "Unknown name"}}).to_string(),
+            )
+        };
+        let (at, asked) = server(vec![odd(), odd(), good()]);
         assert_eq!(asked_of(&at).read, 2);
-        assert!(!asked.lock().expect("held")[1].contains("generationConfig"));
+        let asked = asked.lock().expect("held");
+        assert!(asked[0].contains("responseJsonSchema"));
+        assert!(!asked[2].contains("generationConfig"));
+    }
+
+    #[test]
+    fn a_key_that_no_longer_opens_gives_way_to_the_next() {
+        let wrong = json!({"error": {"message": "API key not valid"}});
+        let (at, asked) = server(vec![(400, wrong.to_string()), good()]);
+        let keys = ["old-key".to_owned(), "new-key".to_owned()];
+        let split = split_at(&at, &keys, SCRIPT, &AtomicBool::new(false));
+        assert_eq!((split.read, split.short), (2, None));
+        assert!(asked.lock().expect("held")[1].contains("new-key"));
     }
 
     #[test]
@@ -563,7 +617,7 @@ mod tests {
             |count: usize| says(json!([{"from": 1, "to": count, "vi": "cá mập", "en": "shark"}]));
         let half = (PIECES + 10) / 2;
         let (at, asked) = server(vec![all(half), all(half)]);
-        let split = split_at(&at, "k", &script, &AtomicBool::new(false));
+        let split = split_at(&at, &["k".into()], &script, &AtomicBool::new(false));
         assert_eq!((split.read, split.short), (2, None));
         assert_eq!(asked.lock().expect("held").len(), 2);
         let back: Vec<&str> = (split.passages.iter())

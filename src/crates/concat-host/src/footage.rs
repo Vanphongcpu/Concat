@@ -90,13 +90,46 @@ pub struct Video {
     pub duration: f64,
     pub views: u64,
     pub short: bool,
+    /// Its channel's handle and number, as YouTube writes them: a name is
+    /// anybody's.
+    pub handle: String,
+    pub channel_id: String,
+    /// Found among those their makers let others use.
+    pub commons: bool,
 }
 
 impl Video {
+    /// Whether it is from one of `channels`, each a name, a handle or an
+    /// address as a person writes it.
+    pub fn is_by(&self, channels: &[String]) -> bool {
+        let own = [&self.channel, &self.handle, &self.channel_id].map(|name| plain(name));
+        (channels.iter())
+            .map(|channel| plain(channel))
+            .any(|channel| !channel.is_empty() && own.contains(&channel))
+    }
+
     /// Its small picture.
     pub fn thumb(&self) -> String {
         format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", self.id)
     }
+}
+
+/// A channel's name with what people write differently taken out: "VTV 24",
+/// "@vtv24" and its address are one.
+fn plain(name: &str) -> String {
+    let name = unescaped(name.trim());
+    let name = name.split_once("youtube.com/").map_or(&*name, |(_, path)| {
+        let path = path.split(['?', '#']).next().unwrap_or(path);
+        let mut parts = path.split('/').filter(|part| !part.is_empty());
+        match parts.next() {
+            Some("channel" | "c" | "user") => parts.next().unwrap_or(""),
+            first => first.unwrap_or(""),
+        }
+    });
+    name.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 /// A stretch of a video and how much it is played again, `0..=1`.
@@ -166,6 +199,11 @@ pub struct Details {
 }
 
 impl Details {
+    /// Whether its maker lets others use it.
+    pub fn commons(&self) -> bool {
+        self.video.commons || self.license.contains("Creative Commons")
+    }
+
     /// `video` as it was kept from another day: enough to name and to place
     /// a scene of it, and YouTube is asked for the rest when it is cut.
     pub fn kept(video: Video) -> Details {
@@ -469,7 +507,13 @@ fn stop(child: &mut Child) {
 fn ask(kit: &Kit, args: &[String], cancel: &AtomicBool) -> Result<Value, Trouble> {
     let mut runtime = std::ffi::OsString::from("deno:");
     runtime.push(&kit.deno);
-    let mut child = command(&kit.finder)
+    let mut program = command(&kit.finder);
+    // It puts what it tries out where it is run from, and where Concat is
+    // installed nobody may write: a video tried so was passed over.
+    if let Some(folder) = kit.finder.parent() {
+        program.current_dir(folder);
+    }
+    let mut child = program
         .args(["--ignore-config", "--no-warnings", "--no-progress"])
         .args(["--socket-timeout", "20", "--retries", "2"])
         .arg("--js-runtimes")
@@ -736,10 +780,8 @@ pub fn search(kit: &Kit, search: &Search, cancel: &AtomicBool) -> Result<Vec<Vid
         return Ok(vec![Video {
             id,
             title: search.words.trim().to_owned(),
-            channel: String::new(),
-            duration: 0.0,
-            views: 0,
             short: search.words.contains("/shorts/"),
+            ..Video::default()
         }]);
     }
     let count = search.count.clamp(1, 100);
@@ -760,6 +802,9 @@ pub fn search(kit: &Kit, search: &Search, cancel: &AtomicBool) -> Result<Vec<Vid
             Form::Long => !video.short,
             Form::Shorts => video.short,
         });
+    }
+    for video in &mut videos {
+        video.commons = search.commons && search.channel.trim().is_empty();
     }
     videos.truncate(count);
     Ok(videos)
@@ -797,6 +842,12 @@ fn found(answer: &Value) -> Vec<Video> {
                 duration,
                 views: entry["view_count"].as_f64().unwrap_or(0.0) as u64,
                 short,
+                handle: word(entry, "uploader_id"),
+                channel_id: (entry["channel_id"].as_str())
+                    .or(answer["channel_id"].as_str())
+                    .unwrap_or_default()
+                    .to_owned(),
+                commons: false,
             })
         })
         .collect()
@@ -834,6 +885,9 @@ fn details(answer: &Value) -> Details {
             duration,
             views: answer["view_count"].as_f64().unwrap_or(0.0) as u64,
             short,
+            handle: word(answer, "uploader_id"),
+            channel_id: word(answer, "channel_id"),
+            commons: false,
         },
         heat: (answer["heatmap"].as_array().into_iter().flatten())
             .filter_map(|part| {
@@ -1351,6 +1405,13 @@ fn cut_args(
                     "1",
                     "-reconnect_delay_max",
                     "5",
+                    // A piece at a time over one connection: asked for all
+                    // that is left of a file, YouTube sends it at the speed
+                    // it is played, or lets it hang.
+                    "-request_size",
+                    "2097152",
+                    "-multiple_requests",
+                    "1",
                 ]
                 .map(str::to_owned),
             );
@@ -1429,7 +1490,7 @@ pub fn cut(
             Err(Some(said)) => {
                 let _ = std::fs::remove_file(&partial);
                 // The network's failure is every encoder's.
-                if network(&said) {
+                if said == STALLED || network(&said) {
                     return Err(Trouble::Offline(short(&said)));
                 }
                 log::info!("footage: {encoder} would not cut: {}", short(&said));
@@ -1464,6 +1525,13 @@ fn short(said: &str) -> String {
     words.join(" ").chars().take(200).collect()
 }
 
+/// What a cut that stopped coming is given up with.
+const STALLED: &str = "the video stopped coming";
+/// How long nothing new may come before it is: longer before the first
+/// picture, which has the most to be fetched for it.
+const QUIET: Duration = Duration::from_secs(12);
+const QUIET_AT_FIRST: Duration = Duration::from_secs(18);
+
 /// Runs FFmpeg to its end. `Err(None)` when it was stopped, else what it
 /// complained of.
 fn run_cutter(
@@ -1473,6 +1541,10 @@ fn run_cutter(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(f32),
 ) -> Result<(), Option<String>> {
+    // One that only trickles is asked for anew as well.
+    let most = Duration::from_secs_f64(45.0 + length.max(0.0) * 6.0);
+    let begun = Instant::now();
+    let (mut furthest, mut moved) = (0.0_f32, None::<Instant>);
     let mut child = command(cutter)
         .args(args)
         .stdout(Stdio::piped())
@@ -1507,7 +1579,20 @@ fn run_cutter(
             return Err(None);
         }
         if let Some(done) = hear.try_iter().last() {
+            if done > furthest {
+                (furthest, moved) = (done, Some(Instant::now()));
+            }
             progress(done);
+        }
+        let quiet = match moved {
+            Some(at) => at.elapsed() > QUIET,
+            None => begun.elapsed() > QUIET_AT_FIRST,
+        };
+        if quiet || begun.elapsed() > most {
+            log::info!("footage: a cut stopped at {:.0}%", furthest * 100.0);
+            stop(&mut child);
+            let _ = lines.join();
+            return Err(Some(STALLED.to_owned()));
         }
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -1531,6 +1616,30 @@ fn run_cutter(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_channel_is_known_however_it_is_written() {
+        let video = Video {
+            channel: "Đài VTV 24".into(),
+            handle: "@vtv24".into(),
+            channel_id: "UCabs3QZ".into(),
+            ..Video::default()
+        };
+        for by in [
+            "đài vtv 24",
+            "ĐÀI VTV24",
+            "vtv24",
+            "@VTV24",
+            "https://www.youtube.com/@vtv24/videos",
+            "https://www.youtube.com/channel/UCabs3QZ",
+        ] {
+            assert!(video.is_by(&[by.to_owned()]), "{by}");
+        }
+        for by in ["VTV", "vtv24 news", "", "  ", "https://www.youtube.com/"] {
+            assert!(!video.is_by(&[by.to_owned()]), "{by}");
+        }
+        assert!(!Video::default().is_by(&["@vtv24".into()]));
+    }
 
     #[test]
     fn an_address_is_told_from_words() {

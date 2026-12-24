@@ -1943,19 +1943,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         page.on_split_stop(on_window!(|state| {
             state.handle(Msg::Footage(FootageMsg::Script(ScriptMsg::SplitStop)));
         }));
-        page.on_gemini_edited(on_window!(|state, text: SharedString| {
-            let msg = ScriptMsg::KeyEdited(text.to_string());
-            state.handle(Msg::Footage(FootageMsg::Script(msg)));
-        }));
-        page.on_gemini_saved(on_window!(|state| {
-            state.handle(Msg::Footage(FootageMsg::Script(ScriptMsg::KeySaved)));
-        }));
-        page.on_gemini_forgotten(on_window!(|state| {
-            state.handle(Msg::Footage(FootageMsg::Script(ScriptMsg::KeyForgotten)));
-        }));
-        page.on_gemini_page(on_window!(|state| {
-            state.handle(Msg::Footage(FootageMsg::Script(ScriptMsg::KeyPage)));
-        }));
         page.on_tongue_picked(on_window!(|state, index: i32| {
             let msg = ScriptMsg::TonguePicked(index);
             state.handle(Msg::Footage(FootageMsg::Script(msg)));
@@ -1963,6 +1950,28 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         page.on_channel_added(on_window!(|state, text: SharedString| {
             let msg = ScriptMsg::ChannelAdded(text.to_string());
             state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_avoid_added(on_window!(|state, text: SharedString| {
+            let msg = ScriptMsg::AvoidAdded(text.to_string());
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_avoid_removed(on_window!(|state, index: i32| {
+            let msg = ScriptMsg::AvoidRemoved(index);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_commons_only_picked(on_window!(|state, on: bool| {
+            let msg = ScriptMsg::Commons(on);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_keys_added(on_window!(|state, service: i32, text: SharedString| {
+            let msg = FootageMsg::KeysAdded(service, text.to_string());
+            state.handle(Msg::Footage(msg));
+        }));
+        page.on_key_removed(on_window!(|state, service: i32, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::KeyRemoved(service, index)));
+        }));
+        page.on_key_page(on_window!(|state, service: i32| {
+            state.handle(Msg::Footage(FootageMsg::KeyPage(service)));
         }));
         page.on_channel_removed(on_window!(|state, index: i32| {
             let msg = ScriptMsg::ChannelRemoved(index);
@@ -1978,9 +1987,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         }));
         page.on_words_edited(on_window!(|state, text: SharedString| {
             state.handle(Msg::Footage(FootageMsg::WordsEdited(text.to_string())));
-        }));
-        page.on_key_edited(on_window!(|state, text: SharedString| {
-            state.handle(Msg::Footage(FootageMsg::KeyEdited(text.to_string())));
         }));
         page.on_channel_edited(on_window!(|state, text: SharedString| {
             state.handle(Msg::Footage(FootageMsg::ChannelEdited(text.to_string())));
@@ -2044,15 +2050,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         }));
         page.on_load_more(on_window!(|state| {
             state.handle(Msg::Footage(FootageMsg::More));
-        }));
-        page.on_key_saved(on_window!(|state| {
-            state.handle(Msg::Footage(FootageMsg::KeySaved));
-        }));
-        page.on_key_forgotten(on_window!(|state| {
-            state.handle(Msg::Footage(FootageMsg::KeyForgotten));
-        }));
-        page.on_key_page(on_window!(|state| {
-            state.handle(Msg::Footage(FootageMsg::KeyPage));
         }));
         page.on_back(on_window!(|state| {
             state.handle(Msg::Footage(FootageMsg::Back));

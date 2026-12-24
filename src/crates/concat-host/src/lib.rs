@@ -38,6 +38,7 @@ pub mod export_apart;
 pub mod footage;
 pub mod gemini;
 pub mod jobs;
+pub mod keys;
 pub mod lock;
 pub mod logs;
 pub mod machine;

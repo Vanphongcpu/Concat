@@ -60,6 +60,11 @@ use crate::projects;
 /// The name of the document's file in a project folder.
 pub const DOCUMENT: &str = "project.concat";
 
+/// What the name of a gesture starts with that is nobody's hand: work that
+/// comes in over minutes, which a press of the pointer meanwhile does not
+/// end. An edit made meanwhile does.
+pub const LASTING: &str = "lasting:";
+
 /// How long one gesture may go on and still be one step: a drag held for
 /// longer than this is two steps. Long enough for any drag a person makes.
 const GESTURE_SPAN: Duration = Duration::from_secs(600);
@@ -322,15 +327,7 @@ impl Session {
         // to make room, and dragged back up left it pushed, the lane
         // emptied behind it (#967). Taken back first, the step is made
         // again whole; a move the rules refuse puts it back.
-        let rebased = gesture.is_some_and(|name| {
-            !self.history.can_redo()
-                && self.history.next_undo().is_some_and(|step| {
-                    step.origin() == ORIGIN
-                        && step
-                            .key()
-                            .is_some_and(|(key, at)| key == name && *at == self.gesture)
-                })
-        });
+        let rebased = gesture.is_some_and(|name| self.joins(name));
         if rebased {
             self.history.undo();
         }
@@ -365,6 +362,33 @@ impl Session {
             .map_err(|error| error.to_string())?;
         self.selection = after;
         Ok(self.change(outcome.applied, Some(changes)))
+    }
+
+    /// Whether the next move of `gesture` is joined to the step before.
+    fn joins(&self, gesture: &str) -> bool {
+        !self.history.can_redo()
+            && self.history.next_undo().is_some_and(|step| {
+                step.origin() == ORIGIN
+                    && step.key().is_some_and(|(key, at)| {
+                        key == gesture && (*at == self.gesture || gesture.starts_with(LASTING))
+                    })
+            })
+    }
+
+    /// The document the next move of `gesture` will be made on, where it is
+    /// joined to the step before: that step taken back, for one who works
+    /// out beforehand what the move will make. None where it would be a
+    /// step of its own.
+    pub fn under_way(&mut self, gesture: &str) -> Option<Document<Model>> {
+        if !self.joins(gesture) {
+            return None;
+        }
+        // Taken back rather than the document from before: the numbers
+        // things are given go on from the last one ever given.
+        self.history.undo()?;
+        let document = self.history.current().clone();
+        self.history.redo();
+        Some(document)
     }
 
     fn change(&self, applied: Applied, changes: Option<ModelChanges>) -> Change {
@@ -828,6 +852,36 @@ mod tests {
             })
             .expect("applies");
         assert!(change.changes.is_none() && !change.can_undo);
+    }
+
+    #[test]
+    fn work_that_comes_in_over_minutes_is_one_step_whatever_is_pressed() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let mut session = Session::open_info(&made(scratch.path())).expect("opens");
+        let name = format!("{LASTING}scenes");
+        fn lanes(document: &Document<Model>) -> Vec<concat_doc::model::LaneId> {
+            document.lanes.iter().map(|(id, _)| id).collect()
+        }
+        let first = lanes(&session.document());
+        for more in 1..=3 {
+            let mut document = (session.under_way(&name)).unwrap_or_else(|| session.document());
+            let mut commands = Vec::new();
+            for _ in 0..more {
+                let edit = Command::AddTrack { bottom: true };
+                let (after, _) = commands::made(&document, &edit).expect("made");
+                document = after;
+                commands.push(edit);
+            }
+            let batch = Command::Batch { commands };
+            session.apply_within(Some(&name), &batch).expect("lays");
+            // What was worked out beforehand is what came, to the number.
+            assert_eq!(lanes(&session.document()), lanes(&document), "after {more}");
+            session.end_gesture();
+            assert_eq!(lanes(&document).len(), first.len() + more);
+        }
+        session.undo();
+        assert_eq!(lanes(&session.document()), first, "all of it in one step");
+        assert!(session.under_way(&name).is_none());
     }
 
     #[test]
