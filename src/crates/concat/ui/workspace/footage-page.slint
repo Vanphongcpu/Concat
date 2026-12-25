@@ -101,6 +101,8 @@ export struct PassageData {
     at: string,
     ready: bool,
     progress: float,
+    /// How many others are held to stand in for it.
+    spares: int,
 }
 
 /// A scene over the graph, as parts of its width.
@@ -222,6 +224,10 @@ export global Footage {
     // Calm scenes go a little slower.
     in property <bool> slows;
     callback slows-picked(on: bool);
+    // How much of a script photographs may show: none, little, some, much.
+    in property <int> stills;
+    callback stills-picked(index: int);
+    callback passage-swapped(id: int);
     /// The service: 0 Gemini, 1 Pexels, 2 Pixabay.
     callback keys-added(service: int, text: string);
     callback key-removed(service: int, index: int);
@@ -1378,6 +1384,24 @@ component WhereToLook inherits VerticalLayout {
         on: Footage.slows;
         toggled(on) => { Footage.slows-picked(on); }
     }
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            text: I18n.t("footage.stills");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            vertical-alignment: center;
+        }
+        SegmentedControl {
+            options: [I18n.t("footage.stillsNone"), "20%", "33%", "50%"];
+            current: Footage.stills;
+            changed(index) => { Footage.stills-picked(index); }
+        }
+    }
+    if Footage.stills > 0: Words {
+        text: I18n.t("footage.stillsHint");
+        color: Theme.fg-dim;
+    }
     if Footage.commons-only: Words {
         text: I18n.t("footage.commonsHint");
         color: Theme.fg-dim;
@@ -1584,6 +1608,11 @@ component PassageRow inherits Rectangle {
                             ? Glyph.pause : Glyph.play;
                         label: I18n.t("footage.look");
                         clicked => { Footage.preview(root.item.card); }
+                    }
+                    if root.item.spares > 0: Mini {
+                        glyph: Glyph.rotate;
+                        label: I18n.t("footage.swap");
+                        clicked => { Footage.passage-swapped(root.item.id); }
                     }
                     Mini {
                         glyph: Glyph.close;

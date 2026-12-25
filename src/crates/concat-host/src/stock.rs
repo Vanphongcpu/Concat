@@ -37,10 +37,13 @@ pub enum Source {
     Commons,
     Nasa,
     Openverse,
+    /// The newspapers' photographs, by GDELT's list of what they print. No
+    /// shelf of the page: what is there is not free for anyone to use.
+    Press,
 }
 
 impl Source {
-    /// In the order the page lists them.
+    /// Those free to use, in the order the page lists them.
     pub const ALL: [Source; 5] = [
         Source::Pexels,
         Source::Pixabay,
@@ -57,6 +60,7 @@ impl Source {
             Source::Commons => "Wikimedia",
             Source::Nasa => "NASA",
             Source::Openverse => "Openverse",
+            Source::Press => "Báo chí",
         }
     }
 
@@ -71,7 +75,7 @@ impl Source {
 
     /// Whether it has moving pictures.
     pub fn has_video(self) -> bool {
-        self != Source::Openverse
+        !matches!(self, Source::Openverse | Source::Press)
     }
 }
 
@@ -287,6 +291,14 @@ fn refused(answer: &Value) -> Option<Trouble> {
     )
 }
 
+/// Who lists what the papers print; another only for a test on this machine.
+fn papers() -> String {
+    std::env::var("CONCAT_PRESS_TEST_SERVER")
+        .ok()
+        .filter(|server| server.starts_with("http://127.0.0.1:"))
+        .unwrap_or_else(|| "https://api.gdeltproject.org".to_owned())
+}
+
 /// The address `query` asks.
 fn address(query: &Query) -> String {
     // A hundred letters is the most Pixabay takes, and refuses past it.
@@ -352,6 +364,11 @@ fn address(query: &Query) -> String {
                 "https://api.openverse.org/v1/images/?q={words}&page_size=20&page={page}&license_type=commercial,modification{shape}"
             )
         }
+        // English finds what is written in any language it knows.
+        Source::Press => format!(
+            "{}/api/v2/doc/doc?query={words}&mode=artlist&format=json&maxrecords=40&sort=hybridrel&timespan=3m",
+            papers()
+        ),
     }
 }
 
@@ -670,6 +687,35 @@ fn read(query: &Query, answer: &Value) -> (Vec<Item>, bool) {
             let pages = answer["page_count"].as_u64().unwrap_or(0) as usize;
             (items, query.page.max(1) < pages)
         }
+        Source::Press => {
+            let mut held = std::collections::HashSet::new();
+            let items = list(answer, "articles")
+                .iter()
+                .filter_map(|entry| {
+                    let url = text(entry, "socialimage");
+                    let bare = url.to_ascii_lowercase();
+                    // A paper's own sign, where the piece has no picture.
+                    let sign = ["logo", "default", "placeholder", "icon", ".svg", ".gif"]
+                        .iter()
+                        .any(|sign| bare.contains(sign));
+                    let good = url.starts_with("http") && !sign && held.insert(url.clone());
+                    good.then(|| Item {
+                        id: id(&format!("{:x}", crate::media::fnv1a(url.as_bytes()))),
+                        title: text(entry, "title")
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" "),
+                        author: text(entry, "domain"),
+                        license: "Ảnh báo chí, có bản quyền".into(),
+                        page: text(entry, "url"),
+                        thumb: url.clone(),
+                        files: vec![File { lines: 0, url }],
+                        ..blank()
+                    })
+                })
+                .collect();
+            (items, false)
+        }
     };
     let items = items
         .into_iter()
@@ -819,12 +865,80 @@ pub fn picture(dirs: &AppDirs, url: &str, width: u32) -> Result<Frame, String> {
     crate::media::still_at(&kept(dirs, url)?.to_string_lossy(), 0.0, width)
 }
 
+impl Item {
+    /// Where a photograph is had large enough for the camera to go over it,
+    /// and no larger than that takes.
+    pub fn large(&self) -> Option<String> {
+        const WIDE: u32 = 3840;
+        // Commons makes any picture smaller by its address.
+        if self.source == Source::Commons
+            && self.width > WIDE
+            && let Some((folder, name)) = self.thumb.rsplit_once('/')
+            && let Some((size, name)) = name.split_once("px-")
+            && size.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return Some(format!("{folder}/{WIDE}px-{name}"));
+        }
+        let enough = |file: &&File| file.lines >= 1440;
+        (self.files.iter().find(enough))
+            .or(self.files.last())
+            .map(|file| file.url.clone())
+    }
+}
+
+/// How large the picture at `path` is; none where it is none.
+pub fn size_of(path: &Path) -> Option<(u32, u32)> {
+    let about = concat_media::probe(path).ok()?;
+    let picture = about.require_video().ok()?;
+    Some((picture.width, picture.height))
+}
+
+/// How large the picture at `url` is, fetched and kept.
+pub fn size_at(dirs: &AppDirs, url: &str) -> Result<(u32, u32), String> {
+    size_of(&kept(dirs, url)?).ok_or_else(|| "no picture".to_owned())
+}
+
+/// The newspapers' photographs for `words`, in English. Its keeper asks for
+/// one question in five seconds and no more, whoever asks.
+pub fn press(words: &str, stop: &AtomicBool) -> Result<Vec<Item>, Trouble> {
+    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    const APART: Duration = Duration::from_millis(5600);
+    let mut last = LAST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    while last.is_some_and(|last| last.elapsed() < APART) {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(Vec::new());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let query = Query {
+        source: Source::Press,
+        kind: Kind::Photo,
+        // It turns away a word of one letter or two.
+        words: (words.split(|c: char| !c.is_alphanumeric()))
+            .filter(|word| word.len() > 2)
+            .take(6)
+            .collect::<Vec<_>>()
+            .join(" "),
+        shape: Shape::Any,
+        page: 1,
+        key: String::new(),
+    };
+    if query.words.is_empty() {
+        return Ok(Vec::new());
+    }
+    let answer = search(&query);
+    *last = Some(std::time::Instant::now());
+    answer.map(|(items, _)| items)
+}
+
 /// The file at `url`, kept among the small pictures.
 pub(crate) fn kept(dirs: &AppDirs, url: &str) -> Result<PathBuf, String> {
     let folder = folder(dirs).join("thumbs");
     let path = folder.join(format!("{:016x}.img", crate::media::fnv1a(url.as_bytes())));
     if !path.is_file() {
-        let bytes = get(url, None, 12 << 20).map_err(|trouble| said(&trouble))?;
+        let bytes = get(url, None, 48 << 20).map_err(|trouble| said(&trouble))?;
         std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
         let partial = path.with_extension(format!("{:?}.part", std::thread::current().id()));
         std::fs::write(&partial, bytes)
@@ -1072,6 +1186,54 @@ mod tests {
         );
         assert!(more);
         assert_eq!(photos[0].license, "CC BY 2.0");
+    }
+
+    #[test]
+    fn a_large_photograph_is_asked_for_smaller() {
+        let mut item = Item {
+            id: "wikimedia-p-1".into(),
+            source: Source::Commons,
+            kind: Kind::Photo,
+            title: String::new(),
+            author: String::new(),
+            license: String::new(),
+            page: String::new(),
+            duration: 0.0,
+            width: 9000,
+            height: 6000,
+            thumb: "https://up/thumb/a/ab/Tau.jpg/500px-Tau.jpg".into(),
+            files: vec![File {
+                lines: 6000,
+                url: "https://up/a/ab/Tau.jpg".into(),
+            }],
+            listing: String::new(),
+        };
+        let at = |item: &Item| item.large().expect("a file");
+        assert_eq!(at(&item), "https://up/thumb/a/ab/Tau.jpg/3840px-Tau.jpg");
+        item.width = 3000;
+        assert_eq!(at(&item), "https://up/a/ab/Tau.jpg");
+    }
+
+    #[test]
+    fn a_papers_photograph_is_had_with_its_page() {
+        let answer = r#"{"articles": [
+            {"url": "https://bao.vn/a", "title": "Bộ trưởng  thăm Hà Nội", "seendate": "20261104T000000Z",
+             "socialimage": "https://bao.vn/a.jpg", "domain": "bao.vn", "language": "Vietnamese"},
+            {"url": "https://bao.vn/b", "title": "Again", "socialimage": "https://bao.vn/a.jpg", "domain": "bao.vn"},
+            {"url": "https://bao.vn/c", "title": "None", "socialimage": "", "domain": "bao.vn"},
+            {"url": "https://bao.vn/d", "title": "Sign", "socialimage": "https://bao.vn/logo.png", "domain": "bao.vn"}
+        ]}"#;
+        let (items, _) = items(Source::Press, Kind::Photo, answer);
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            (
+                items[0].title.as_str(),
+                items[0].page.as_str(),
+                items[0].author.as_str()
+            ),
+            ("Bộ trưởng thăm Hà Nội", "https://bao.vn/a", "bao.vn")
+        );
+        assert!(!Source::ALL.contains(&Source::Press));
     }
 
     #[test]

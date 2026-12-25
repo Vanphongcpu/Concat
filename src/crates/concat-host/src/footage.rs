@@ -102,6 +102,22 @@ pub struct Video {
     pub crop: Option<Crop>,
     /// A scene of it is shown a little slower than it was filmed.
     pub slow: bool,
+    /// It is no video but a photograph, shown with the camera moving over
+    /// it.
+    pub still: Option<Still>,
+}
+
+/// A photograph that stands in for a video.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Still {
+    pub url: String,
+    pub thumb: String,
+    /// The page it is on, whose it is, and on what terms.
+    pub page: String,
+    pub license: String,
+    /// A newspaper's: not one that anyone may use.
+    pub press: bool,
 }
 
 /// How fast a slow scene goes: enough to be calmer, too little to be seen
@@ -185,7 +201,10 @@ impl Video {
 
     /// Its small picture.
     pub fn thumb(&self) -> String {
-        format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", self.id)
+        match &self.still {
+            Some(still) => still.thumb.clone(),
+            None => format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", self.id),
+        }
     }
 }
 
@@ -987,6 +1006,7 @@ fn found(answer: &Value) -> Vec<Video> {
                 commons: false,
                 crop: None,
                 slow: false,
+                still: None,
             })
         })
         .collect()
@@ -1029,6 +1049,7 @@ fn details(answer: &Value) -> Details {
             commons: false,
             crop: None,
             slow: false,
+            still: None,
         },
         heat: (answer["heatmap"].as_array().into_iter().flatten())
             .filter_map(|part| {
@@ -1514,6 +1535,9 @@ impl Details {
 
     /// The address of the video, at `seconds`.
     pub fn page(&self, seconds: f64) -> String {
+        if let Some(still) = &self.video.still {
+            return still.page.clone();
+        }
         format!(
             "https://www.youtube.com/watch?v={}&t={}s",
             self.video.id,
@@ -1523,8 +1547,8 @@ impl Details {
 
     /// Whether the files' addresses still answer.
     pub fn fresh(&self) -> bool {
-        self.asked
-            .is_some_and(|asked| asked.elapsed() < ANSWERS_FOR)
+        let answers = |asked: Instant| asked.elapsed() < ANSWERS_FOR;
+        self.video.still.is_some() || self.asked.is_some_and(answers)
     }
 
     /// The files a cut of at most `lines` reads: the picture, and the sound
@@ -1833,6 +1857,114 @@ fn encoded_to(
     Err(Trouble::Other(short(&why)))
 }
 
+/// How the camera goes over a photograph: told by its number, so that it is
+/// the same each time and not the same for all.
+fn over(id: &str) -> (&'static str, &'static str) {
+    // `N` is how many frames there are. A little: it is to be calm.
+    const IN: &str = "1+0.07*on/N";
+    const OUT: &str = "1.07-0.07*on/N";
+    const MIDDLE: &str = "iw/2-iw/zoom/2";
+    match crate::media::fnv1a(id.as_bytes()) % 4 {
+        0 | 1 => (IN, MIDDLE),
+        2 => (OUT, MIDDLE),
+        _ => ("1.07", "(iw-iw/zoom)*on/N"),
+    }
+}
+
+/// The filters that make `frames` frames of a photograph `size` large.
+///
+/// The camera goes by whole points of what it goes over, so that is four
+/// times as large as what is seen: any less, and it is seen to stutter.
+fn moving(id: &str, size: (u32, u32), crop: Option<Crop>, lines: u32, frames: u64) -> String {
+    let (width, height) = (lines * 16 / 9 / 2 * 2, lines);
+    let (wide, high) = (width * 4, height * 4);
+    let mut filters = String::new();
+    if let Some(crop) = crop {
+        filters.push_str(&format!(
+            "crop=trunc(iw*{0}/2)*2:trunc(ih*{0}/2)*2:iw*{1}:ih*{2},",
+            crop.part, crop.x, crop.y
+        ));
+    }
+    let cover = |width: u32, height: u32| {
+        // What is cut off is more of the bottom: heads are at the top.
+        format!(
+            "scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,\
+             crop={width}:{height}:(iw-ow)/2:(ih-oh)*0.3"
+        )
+    };
+    if f64::from(size.0) >= f64::from(size.1) * 1.25 {
+        filters.push_str(&cover(wide, high));
+    } else {
+        // Whole, on itself out of focus.
+        filters.push_str(&format!(
+            "split[a][b];[a]{},gblur=sigma=14,lutyuv=y=val*0.65,scale={wide}:{high}[c];\
+             [b]scale=-2:{high}:flags=lanczos[d];[c][d]overlay=(W-w)/2:0",
+            cover(480, 270)
+        ));
+    }
+    let (zoom, across) = over(id);
+    let told = |what: &str| what.replace('N', &frames.to_string());
+    format!(
+        "{filters},format=yuv444p,zoompan=z='{}':x='{}':y='(ih-ih/zoom)*0.42':d={frames}:s={width}x{height}:fps=30",
+        told(zoom),
+        told(across)
+    )
+}
+
+/// A scene of a photograph: fetched, and the camera taken over it.
+#[allow(clippy::too_many_arguments)]
+fn shown_moving(
+    dirs: &AppDirs,
+    video: &Video,
+    still: &Still,
+    length: f64,
+    lines: u32,
+    to: &Path,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(f32),
+) -> Result<(), Trouble> {
+    let cutter = cutter().ok_or(Trouble::NoCutter)?;
+    let photo = crate::stock::kept(dirs, &still.url).map_err(Trouble::Other)?;
+    let size = crate::stock::size_of(&photo).ok_or(Trouble::Unavailable)?;
+    if let Some(folder) = to.parent() {
+        std::fs::create_dir_all(folder).map_err(|error| Trouble::Other(error.to_string()))?;
+    }
+    let frames = (length * 30.0).round().max(1.0) as u64;
+    let filter = moving(&video.id, size, video.crop, lines, frames);
+    let args = |encoder: &str, partial: &Path| {
+        let mut args: Vec<std::ffi::OsString> =
+            ["-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
+                .map(Into::into)
+                .to_vec();
+        args.extend(["-progress", "pipe:1", "-i"].map(Into::into));
+        args.push(photo.clone().into());
+        args.extend(["-vf", &filter, "-frames:v", &frames.to_string()].map(Into::into));
+        args.extend(["-c:v", encoder].map(Into::into));
+        args.extend(encoding(encoder, lines, 30.0).into_iter().map(Into::into));
+        args.extend(
+            [
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+                "-f",
+                "mp4",
+            ]
+            .map(Into::into),
+        );
+        args.push(partial.into());
+        args
+    };
+    encoded_to(&cutter, to, &args, length, cancel, progress)?;
+    log::info!(
+        "footage: {} is a photograph, {}x{}",
+        video.id,
+        size.0,
+        size.1
+    );
+    Ok(())
+}
+
 /// How much is fetched on either side of a scene, to move it in.
 const ROOM: f64 = 4.0;
 
@@ -1850,6 +1982,11 @@ pub fn cut_within(
 ) -> Result<PathBuf, Trouble> {
     let to = path_of(dirs, &details.video, start, end, lines);
     if to.is_file() {
+        return Ok(to);
+    }
+    if let Some(still) = &details.video.still {
+        let (video, length) = (&details.video, end - start);
+        shown_moving(dirs, video, still, length, lines, &to, cancel, progress)?;
         return Ok(to);
     }
     let cutter = cutter().ok_or(Trouble::NoCutter)?;
@@ -2187,6 +2324,20 @@ fn run_cutter(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_photograph_is_covered_or_stands_on_itself() {
+        let wide = moving("a", (3000, 2000), None, 1080, 150);
+        assert!(wide.starts_with("scale=7680:4320:") && !wide.contains("split"));
+        assert!(wide.contains("d=150:s=1920x1080:fps=30") && !wide.contains('N'));
+        let tall = moving("a", (800, 1200), Some(Crop::SLIGHT), 720, 90);
+        assert!(tall.starts_with("crop=") && tall.contains("overlay"));
+        assert!(tall.contains("s=1280x720"));
+        // Not all of them the same way.
+        let ways: std::collections::HashSet<_> =
+            (0..20).map(|nth| over(&format!("p{nth}")).0).collect();
+        assert_eq!(ways.len(), 3);
+    }
 
     #[test]
     fn a_scene_is_moved_into_its_shot() {

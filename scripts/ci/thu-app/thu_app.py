@@ -237,6 +237,10 @@ def media(cutter, folder):
         [*sound, "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "tieng.m4a"],
         [*sound, "-c:a", "libopus", "-b:a", "128k", "tieng.webm"],
         ["-f", "lavfi", "-i", source.format("1920x1080"), "-vf", "fps=0.5,scale=320:180,tile=3x3", "to%d.jpg"],
+        # The papers': one that covers the frame, one that stands on itself, one too small.
+        ["-f", "lavfi", "-i", "mandelbrot=s=3000x2000", "-frames:v", "1", "-q:v", "2", "anh1.jpg"],
+        ["-f", "lavfi", "-i", "mandelbrot=s=1200x1700:start_scale=1", "-frames:v", "1", "-q:v", "2", "anh2.jpg"],
+        ["-f", "lavfi", "-i", "mandelbrot=s=640x400", "-frames:v", "1", "anh3.jpg"],
     ]
     for args in makes:
         begun = time.time()
@@ -387,36 +391,58 @@ def main():
         project(where)
 
         say("mở dự án thử")
-        env = {"CONCAT_GEMINI_TEST_SERVER": "http://127.0.0.1:8765"}
-        child, there = opened(screen, exe, ["--project", str(where)], env)
-        if not there:
-            child.poll() is None and child.kill()
+        if not run(screen, exe, where, out, logs, said.minutes, ""):
             return
-        time.sleep(5)
-        screen.click(119, 66)
-        screen.click(60, 160)
-        screen.click(60, 160)
-        screen.click(230, 250)
-        screen.paste(SCRIPT, out)
-        screen.picture(out / "2-dan-kich-ban.png")
-        screen.click(230, 378)
-        time.sleep(4)
-        screen.picture(out / "3-dang-tim.png")
-        begun = time.time()
-        if not check(until(lambda: "TOPICS" in read(out / "gemini-gia.log"), 40), "bấm nút, app hỏi Gemini"):
-            return
-        follow(screen, child, out, logs, begun, said.minutes)
-        screen.save()
-        time.sleep(3)
-        seen = screen.picture(out / "4-xong.png")
-        check(colours(seen, (400, 120, 1040, 470)) > 20, "khung xem trước có hình")
-        check(child.poll() is None, "app còn chạy")
         results(where, cutter)
-        check(ended(screen, child), "đóng app được sau khi chạy xong")
-        journal(read(newest(logs)))
+        text = read(newest(logs))
+        journal(text)
+        check("is a photograph" in text, "có dùng ảnh báo, ảnh chuyển động nhẹ")
+        sources = read(where / "Nguon tu lieu.txt")
+        check("bao-thu.vn" in sources, "tệp nguồn tư liệu ghi báo nào")
+
+        say("làm bài thứ hai cùng chủ đề: video đã xem thì không xem lại")
+        before = read(out / "gemini-gia.log").count("WATCH")
+        again = work / "bai-hai"
+        project(again)
+        if run(screen, exe, again, out, logs, said.minutes, "-bai-hai"):
+            text = read(newest(logs))
+            known = re.findall(r"(\d+) of \d+ videos known from before", text)
+            more = read(out / "gemini-gia.log").count("WATCH") - before
+            check(any(int(one) for one in known), f"nhớ video đã xem {known}, xem thêm {more} lượt")
+            journal(text)
     finally:
         for log in glob.glob(str(logs / "*.log")):
             shutil.copy(log, out)
+
+
+def run(screen, exe, where, out, logs, minutes, name):
+    """Opens the project at `where` and has the script shown in it."""
+    env = {"CONCAT_GEMINI_TEST_SERVER": "http://127.0.0.1:8765", "CONCAT_PRESS_TEST_SERVER": "http://127.0.0.1:8770"}
+    asked = len(read(out / "gemini-gia.log"))
+    child, there = opened(screen, exe, ["--project", str(where)], env)
+    if not there:
+        child.poll() is None and child.kill()
+        return False
+    time.sleep(5)
+    screen.click(119, 66)
+    screen.click(60, 160)
+    screen.click(60, 160)
+    screen.click(230, 250)
+    screen.paste(SCRIPT, out)
+    screen.picture(out / f"2-dan-kich-ban{name}.png")
+    screen.click(230, 378)
+    time.sleep(4)
+    screen.picture(out / f"3-dang-tim{name}.png")
+    begun = time.time()
+    if not check(until(lambda: "TOPICS" in read(out / "gemini-gia.log")[asked:], 40), "bấm nút, app hỏi Gemini"):
+        return False
+    follow(screen, child, out, logs, begun, minutes)
+    screen.save()
+    time.sleep(3)
+    seen = screen.picture(out / f"4-xong{name}.png")
+    check(colours(seen, (400, 120, 1040, 470)) > 20, "khung xem trước có hình")
+    check(child.poll() is None, "app còn chạy")
+    return check(ended(screen, child), "đóng app được sau khi chạy xong")
 
 
 def until(true, seconds):
@@ -464,7 +490,7 @@ def results(where, cutter):
                               errors="replace")
         size = re.search(r"Video: .*?(\d{3,4}x\d{3,4})", done.stderr)
         sizes.add(size[1] if size else "?")
-        if done.returncode or "Audio:" not in done.stderr or not size:
+        if done.returncode or not size or "Audio:" not in done.stderr and "Ảnh" not in file.name:
             check(False, f"tệp cảnh hỏng hoặc mất tiếng: {file.name}: {done.stderr[-300:]}")
     check(sizes == {"1920x1080"}, f"cảnh cắt ra cỡ {', '.join(sorted(sizes))}")
     names = [re.search(r"\[(\w{11}) ", file.name) for file in files]

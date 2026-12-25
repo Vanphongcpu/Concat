@@ -1499,7 +1499,7 @@ fn get_scene(
     // The files' addresses last some hours, and YouTube turns one down now
     // and then: asked for anew, once.
     let path = match first {
-        Err(footage::Trouble::Offline(why)) => {
+        Err(footage::Trouble::Offline(why)) if details.video.still.is_none() => {
             log::info!("footage: asking for the video's addresses again: {why}");
             let kit = the_kit(dirs, false, cancel)?;
             footage::inspect(&kit, &details.video.id, cancel).and_then(|mut fresh| {
@@ -1512,7 +1512,9 @@ fn get_scene(
         other => other,
     }
     .map_err(|trouble| video_words(&trouble))?;
-    let license = if details.license.is_empty() {
+    let license = if let Some(still) = &details.video.still {
+        &still.license
+    } else if details.license.is_empty() {
         "YouTube"
     } else {
         &details.license

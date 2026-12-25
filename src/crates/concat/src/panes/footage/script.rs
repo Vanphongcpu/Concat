@@ -46,6 +46,10 @@ pub enum ScriptMsg {
     Reframe(bool),
     /// Whether calm scenes go a little slower.
     Slow(bool),
+    /// How much photographs may show: a place in [`STILLS`].
+    Stills(i32),
+    /// Another picture for a passage, of those held for it.
+    Swap(i32),
     /// Back to the text, to change it.
     Rewrite,
     YouTube(bool),
@@ -91,6 +95,10 @@ const TONGUES: [&str; 3] = ["vi", "en", "both"];
 const CHANNELS: usize = 20;
 /// The most channels nothing is taken from: these cost no search.
 const AVOIDED: usize = 200;
+/// How much of a narration photographs may show, as the page lists it, and
+/// which it is until someone picks.
+const STILLS: [f64; 4] = [0.0, 0.2, 0.34, 0.5];
+const STILLS_AT_FIRST: usize = 2;
 /// How many of YouTube's are offered for a passage in one language.
 const OFFERED: usize = 10;
 
@@ -265,6 +273,13 @@ fn tongue_of(studio: &Studio) -> usize {
         .unwrap_or(0)
 }
 
+/// Which of [`STILLS`] the settings hold.
+fn stills_of(studio: &Studio) -> usize {
+    let held = studio.prefs.footage_stills.map(usize::from);
+    held.filter(|nth| *nth < STILLS.len())
+        .unwrap_or(STILLS_AT_FIRST)
+}
+
 /// `channel` onto a list the settings hold, once.
 fn add_channel(
     channel: String,
@@ -392,6 +407,9 @@ struct SavedPassage {
     /// The scenes picked of YouTube's, the first one first.
     #[serde(default)]
     scenes: Vec<SavedScene>,
+    /// What may stand in for them.
+    #[serde(default)]
+    spares: Vec<SavedScene>,
     /// A free library's film picked instead.
     #[serde(default)]
     item: Option<Item>,
@@ -460,19 +478,21 @@ impl FootagePane {
         let mut passages = Vec::new();
         for passage in saved.passages {
             let kept = (passage.unsure, passage.laid, passage.note);
-            scenes.push((passage.scenes, passage.item, kept));
+            scenes.push((passage.scenes, passage.spares, passage.item, kept));
             passages.push(passage.written);
         }
         self.take_passages(passages);
         self.script.laid_from = saved.laid_from;
-        for (passage, (scenes, item, kept)) in self.script.passages.iter_mut().zip(scenes) {
+        for (passage, (scenes, spares, item, kept)) in self.script.passages.iter_mut().zip(scenes) {
             let (unsure, laid, note) = kept;
             passage.note = note;
-            let mut scenes = scenes.into_iter().map(|scene| Shot {
+            let shot = |scene: SavedScene| Shot {
                 details: Arc::new(Details::kept(scene.video)),
                 at: scene.at,
                 sure: true,
-            });
+            };
+            passage.spares = spares.into_iter().map(shot).collect();
+            let mut scenes = scenes.into_iter().map(shot);
             if let Some(first) = scenes.next() {
                 passage.picked = Some(Find::Tube(first.details.video.clone()));
                 passage.details = Some(first.details);
@@ -519,6 +539,12 @@ impl FootagePane {
                             .map(|(details, at)| SavedScene {
                                 video: details.video.clone(),
                                 at,
+                            })
+                            .collect(),
+                        spares: (passage.spares.iter())
+                            .map(|shot| SavedScene {
+                                video: shot.details.video.clone(),
+                                at: shot.at,
                             })
                             .collect(),
                         item: match &passage.picked {
@@ -755,6 +781,11 @@ impl FootagePane {
                 studio.prefs.footage_whole = !on;
                 studio.prefs.save(&studio.host.dirs);
             }
+            ScriptMsg::Stills(nth) => {
+                studio.prefs.footage_stills = Some(nth.clamp(0, STILLS.len() as i32 - 1) as u8);
+                studio.prefs.save(&studio.host.dirs);
+            }
+            ScriptMsg::Swap(id) => self.swap(id),
             ScriptMsg::Slow(on) => {
                 studio.prefs.footage_unslowed = !on;
                 studio.prefs.save(&studio.host.dirs);
@@ -1115,6 +1146,33 @@ impl FootagePane {
         self.want(card, then.clone(), studio)
     }
 
+    /// The next of what is held for a passage in the place of its first
+    /// scene, which goes to the end of the line.
+    fn swap(&mut self, id: i32) {
+        let Some(held) = self.passage(id) else {
+            return;
+        };
+        let (Some(Find::Tube(_)), Some(details)) = (&held.picked, held.details.clone()) else {
+            return;
+        };
+        if held.spares.is_empty() {
+            return;
+        }
+        let next = held.spares.remove(0);
+        held.spares.push(Shot {
+            details,
+            at: held.at,
+            sure: !held.unsure,
+        });
+        held.picked = Some(Find::Tube(next.details.video.clone()));
+        held.at = next.at;
+        held.unsure = !next.sure;
+        held.details = Some(next.details);
+        held.laid = false;
+        held.note = t("footage.swapped");
+        self.save_script();
+    }
+
     /// One of the scenes being laid is here, and goes on the timeline; or
     /// will not come.
     pub(super) fn scene_here(
@@ -1283,6 +1341,7 @@ impl FootagePane {
             channels: studio.prefs.footage_channels.clone(),
             lost: Vec::new(),
             photos: self.script.photos,
+            stills: STILLS[stills_of(studio)],
             kit: None,
             shut: HashSet::new(),
             seen: HashSet::new(),
@@ -1599,6 +1658,10 @@ impl FootagePane {
                     } else {
                         ""
                     };
+                    if let Some(still) = &video.still {
+                        lines.push(format!("{} - {}", video.title, still.page));
+                        continue;
+                    }
                     lines.push(format!(
                         "{} - {} - https://youtu.be/{}{license}",
                         video.title, video.channel, video.id
@@ -1666,7 +1729,9 @@ impl FootagePane {
                                     self.picture_of(details, passage.at + passage.each() / 2.0)
                                 },
                             ),
-                            read.map(|_| clock(passage.at, true)).unwrap_or_default(),
+                            read.filter(|_| video.still.is_none())
+                                .map(|_| clock(passage.at, true))
+                                .unwrap_or_default(),
                         )
                     }
                 };
@@ -1690,6 +1755,7 @@ impl FootagePane {
                     name: name.into(),
                     thumb,
                     at: at.into(),
+                    spares: passage.spares.len() as i32,
                 }
             })
             .collect()
@@ -1719,6 +1785,7 @@ impl FootagePane {
         page.set_commons_only(studio.prefs.footage_commons);
         page.set_reframes(!studio.prefs.footage_whole);
         page.set_slows(!studio.prefs.footage_unslowed);
+        page.set_stills(stills_of(studio) as i32);
         page.set_credits(self.credits().into());
         page.set_tube_wanted(!script.without_tube);
         page.set_photos_wanted(script.photos);
@@ -1747,6 +1814,7 @@ pub(super) fn gemini_words(trouble: &gemini::Trouble) -> String {
         Trouble::Cancelled => t("footage.stop"),
         Trouble::Key => t("footage.geminiKey"),
         Trouble::Spent => t("footage.geminiSpent"),
+        Trouble::Drained => t("footage.geminiDrained"),
         Trouble::Gone => t("footage.geminiGone"),
         Trouble::Busy => t("footage.geminiBusy"),
         Trouble::Offline(why) => tf("footage.geminiOffline", &[why]),
@@ -1780,6 +1848,8 @@ pub(super) struct Asker {
     pub(super) channels: Vec<String>,
     pub(super) lost: Vec<String>,
     photos: bool,
+    /// How much of the narration may be shown by photographs, `0..=1`.
+    pub(super) stills: f64,
     pub(super) kit: Option<footage::Kit>,
     /// The shelves that turned a search away: left alone for the rest.
     shut: HashSet<&'static str>,
@@ -1848,6 +1918,50 @@ impl Asker {
             if !self.lost.contains(&channel) {
                 self.lost.push(channel);
             }
+        }
+    }
+
+    /// Photographs for `words`, in English: the papers' of the event, and the
+    /// free libraries' of the people, ships and places.
+    pub(super) fn photographs(&mut self, words: &str) -> Vec<Item> {
+        let mut press = Vec::new();
+        let name = Source::Press.name();
+        if !self.commons && !self.shut.contains(name) {
+            match stock::press(words, &self.stop) {
+                Ok(items) => press = items,
+                Err(trouble) => {
+                    log::warn!("footage: no papers' photographs: {trouble:?}");
+                    // Busy it is for a while, and the wait for it is long.
+                    self.shut.insert(name);
+                }
+            }
+        }
+        let mut free = Vec::new();
+        for source in [Source::Commons, Source::Openverse] {
+            let mut why = None;
+            let found = self.shelf(source, Kind::Photo, &[], words, 10, 0.0, &mut why);
+            free.extend(found.into_iter().filter_map(|find| match find {
+                Find::Stock(item) => Some(item),
+                Find::Tube(_) => None,
+            }));
+        }
+        let avoided = |item: &Item| {
+            let by = item.author.to_lowercase();
+            self.avoided
+                .iter()
+                .any(|name| by.contains(&name.to_lowercase()))
+        };
+        press.retain(|item| !avoided(item));
+        free.retain(|item| !avoided(item) && item.width >= 1600);
+        // One of each in turn: whichever is short leaves room for the other.
+        let (mut press, mut free) = (press.into_iter(), free.into_iter());
+        let mut found = Vec::new();
+        loop {
+            let (one, other) = (press.next(), free.next());
+            if one.is_none() && other.is_none() {
+                return found;
+            }
+            found.extend(one.into_iter().chain(other));
         }
     }
 

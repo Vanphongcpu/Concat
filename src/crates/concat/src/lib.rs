@@ -1979,6 +1979,14 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             let msg = ScriptMsg::Slow(on);
             state.handle(Msg::Footage(FootageMsg::Script(msg)));
         }));
+        page.on_stills_picked(on_window!(|state, nth: i32| {
+            let msg = ScriptMsg::Stills(nth);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_passage_swapped(on_window!(|state, id: i32| {
+            let msg = ScriptMsg::Swap(id);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
         page.on_commons_only_picked(on_window!(|state, on: bool| {
             let msg = ScriptMsg::Commons(on);
             state.handle(Msg::Footage(FootageMsg::Script(msg)));

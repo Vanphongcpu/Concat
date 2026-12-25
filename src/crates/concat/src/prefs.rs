@@ -495,6 +495,9 @@ pub struct Preferences {
     /// Those of nothing but scenery and machines go as fast as they were
     /// filmed; else a little slower.
     pub footage_unslowed: bool,
+    /// How much of a script photographs may show, a place in the page's
+    /// list; none for what it is at first.
+    pub footage_stills: Option<u8>,
     /// The Concat API on a socket while the window is open.
     #[serde(default)]
     pub server: ServerPrefs,

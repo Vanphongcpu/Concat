@@ -20,6 +20,9 @@ def files(folder, port):
         protocol_version = "HTTP/1.1"
 
         def do_GET(self):
+            if self.path.startswith("/api/v2/doc/doc"):
+                self.papers()
+                return
             path = os.path.join(folder, os.path.basename(self.path))
             if not os.path.isfile(path):
                 self.send_response(404)
@@ -49,6 +52,26 @@ def files(folder, port):
                         return
                     left -= len(data)
 
+        def papers(self):
+            """The papers' photographs, as GDELT lists them."""
+            at = f"http://127.0.0.1:{port}"
+            names = [
+                ("anh1.jpg", "Bộ trưởng Quốc phòng Nhật Bản tới Hà Nội"),
+                ("anh2.jpg", "Nhật Bản và Việt Nam hội đàm"),
+                ("anh3.jpg", "Ảnh bé tí"),
+                ("khong-co.jpg", "Ảnh đã gỡ"),
+            ]
+            found = [
+                {"url": f"{at}/bai{n}", "title": title, "socialimage": f"{at}/{name}", "domain": "bao-thu.vn",
+                 "seendate": "20261104T000000Z", "language": "Vietnamese"}
+                for n, (name, title) in enumerate(names)
+            ]
+            data = json.dumps({"articles": found}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
         def log_message(self, *_):
             pass
 
@@ -76,6 +99,11 @@ def gemini(port, log):
                 {"n": int(n), "topic": 1 + (int(n) - 1) * 3 // len(lines), "see": "hai đoàn bắt tay", "who": "", "common": False}
                 for n in lines
             ]
+        if "KHÚC ĐÃ BIẾT:" in question:
+            count = len(re.findall(r"^\d+\. .*video: ", question, re.M))
+            return "RECALL", [
+                {"n": n, "best": [{"piece": 1 + (n - 1) % count, "fit": 88, "right": True}]} for n in needed
+            ]
         if re.search(r"^NGUỒN 1:", question, re.M):
             most = re.findall(r"^NGUỒN (\d+):.*lấy tối đa (\d+)", question, re.M)
             return "FIT", [{"n": int(n), "best": list(range(1, 1 + min(int(m), 8)))} for n, m in most]
@@ -90,12 +118,26 @@ def gemini(port, log):
                     "right": True,
                     "nation": "Nhật Bản, Việt Nam",
                     "calm": n % 2 == 0,
+                    "what": f"hai đoàn bắt tay, cảnh {n}",
                 }
-                for n in needed
+                # Nothing shows the last of them: a photograph has to.
+                for n in (needed[:-1] if len(needed) > 1 else [])
                 for k in range(2)
             ]
             return "WATCH", pieces
         if needed:
+            stills = [n for n, part in enumerate(p for p in parts if "TẤM " in p.get("text", "")[:4]) if "kho ảnh" in part["text"]]
+            if stills:
+                return "SEEN PHOTOS", [
+                    {
+                        "n": n,
+                        "best": [
+                            {"sheet": 1 + stills[0], "frame": k, "fit": 92 - k, "right": True, "clean": True, "nation": "Nhật Bản"}
+                            for k in (1, 2)
+                        ],
+                    }
+                    for n in needed
+                ]
             return "SEEN", [
                 {
                     "n": n,
