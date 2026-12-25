@@ -1,0 +1,498 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Tries the installer the way its user does, on a machine that never saw it.
+
+    thu_app.py --setup Concat-…-setup.exe --out FOLDER      (Windows)
+    thu_app.py --exe path/to/concat --out FOLDER            (Linux, to try the trial)
+
+Installs it silently, opens it with nothing set, then opens a project,
+pastes a short script, presses "Tự tìm và cắt" and waits for the scenes to
+be on the timeline. Pictures of the window and every log are left in
+FOLDER; what is wrong is said, all of it, and the exit code is 1.
+
+YouTube and Gemini are stood in for: see may_chu_gia.py.
+"""
+import argparse
+import glob
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+import may_chu_gia
+
+HERE = pathlib.Path(__file__).resolve().parent
+WINDOWS = os.name == "nt"
+IDENTIFIER = "app.concat.editor"
+SCRIPT = (
+    "Sáng nay, Bộ trưởng Quốc phòng Nhật Bản đã tới Hà Nội, bắt đầu chuyến thăm chính thức Việt Nam kéo dài ba ngày. "
+    "Lễ đón diễn ra trọng thể, hai bên duyệt đội danh dự rồi bước vào hội đàm ngay sau đó.\n"
+    "Tại cuộc hội đàm, hai nước ký kết thỏa thuận hợp tác về đào tạo, quân y và chuyển giao thiết bị. "
+    "Đây là bước đi tiếp theo sau nhiều năm trao đổi đoàn cấp cao giữa hai bộ quốc phòng.\n"
+    "Phía Nhật Bản cũng giới thiệu các nhà máy đóng tàu của mình, nơi làm ra những con tàu tuần tra hiện đại. "
+    "Những con tàu ấy được dùng để tuần tra, cứu hộ và bảo vệ các tuyến hàng hải trong khu vực."
+)
+SETTINGS = {
+    "locale": "vi",
+    "footageTongue": "vi",
+    "geminiKey": "khoa-thu-khong-that",
+    "layout": {"width": 1400.0, "height": 900.0, "maximized": False},
+}
+wrong = []
+
+
+def say(text):
+    print(f"[{time.strftime('%H:%M:%S')}] {text}", flush=True)
+
+
+def check(good, text):
+    say(("ĐẠT   " if good else "HỎNG  ") + text)
+    if not good:
+        wrong.append(text)
+    return good
+
+
+# ── the window ───────────────────────────────────────────────────────────────
+
+
+class WindowsScreen:
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+
+        self.c, self.w, self.user = ctypes, wintypes, ctypes.WinDLL("user32", use_last_error=True)
+        self.user.SetProcessDPIAware()
+        self.hwnd = None
+
+    def larger(self):
+        """The runner's screen is 1024 by 768: too small for the window."""
+        code = """
+        Add-Type @"
+        using System; using System.Runtime.InteropServices;
+        public class Screen1 {
+          [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Ansi)] public struct DM {
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string name; public short v1,v2,size,extra; public int fields;
+            public int x,y,o,f; public short c1,c2,c3,c4,c5; [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string form;
+            public short log; public int bits,w,h,flags,hz,a,b,c,d,e,g,i,j; }
+          [DllImport("user32.dll", CharSet=CharSet.Ansi)] public static extern int EnumDisplaySettingsA(string n, int m, ref DM d);
+          [DllImport("user32.dll", CharSet=CharSet.Ansi)] public static extern int ChangeDisplaySettingsA(ref DM d, int f);
+          public static string Set() { string all = ""; foreach (var one in new int[][]{ new[]{1920,1080}, new[]{1600,1200}, new[]{1600,900} }) {
+            var d = new DM(); d.size = (short)Marshal.SizeOf(typeof(DM)); EnumDisplaySettingsA(null, -1, ref d);
+            d.w = one[0]; d.h = one[1]; d.fields = 0x180000; int r = ChangeDisplaySettingsA(ref d, 0);
+            all += one[0] + "x" + one[1] + ":" + r + " "; if (r == 0) break; } return all; } }
+"@
+        [Screen1]::Set()
+        """.replace("\n        ", "\n")
+        done = subprocess.run(["powershell", "-NoProfile", "-Command", code], capture_output=True, text=True)
+        time.sleep(3)
+        size = self.user.GetSystemMetrics(0), self.user.GetSystemMetrics(1)
+        say(f"màn hình {size[0]}x{size[1]} ({done.stdout.strip()} {done.stderr.strip()[:300]})")
+        return size
+
+    def find(self, pid):
+        found = []
+        kind = self.c.WINFUNCTYPE(self.w.BOOL, self.w.HWND, self.w.LPARAM)
+
+        def each(hwnd, _):
+            owner = self.w.DWORD()
+            self.user.GetWindowThreadProcessId(hwnd, self.c.byref(owner))
+            if owner.value == pid and self.user.IsWindowVisible(hwnd):
+                box = self.box(hwnd)
+                if box[2] - box[0] > 500:
+                    found.append(hwnd)
+            return True
+
+        self.user.EnumWindows(kind(each), 0)
+        self.hwnd = found[0] if found else None
+        return self.hwnd is not None
+
+    def box(self, hwnd):
+        box = self.w.RECT()
+        self.user.GetWindowRect(hwnd, self.c.byref(box))
+        return box.left, box.top, box.right, box.bottom
+
+    def place(self):
+        self.user.ShowWindow(self.hwnd, 9)
+        self.user.SetWindowPos(self.hwnd, 0, 0, 0, 1400, 900, 0x0040)
+        self.user.SetForegroundWindow(self.hwnd)
+        time.sleep(2)
+        origin = self.w.POINT(0, 0)
+        self.user.ClientToScreen(self.hwnd, self.c.byref(origin))
+        self.at = origin.x, origin.y
+        inside = self.w.RECT()
+        self.user.GetClientRect(self.hwnd, self.c.byref(inside))
+        say(f"cửa sổ {self.box(self.hwnd)}, trong lòng {inside.right}x{inside.bottom} từ {self.at}")
+
+    def click(self, x, y):
+        self.user.SetCursorPos(int(self.at[0] + x), int(self.at[1] + y))
+        time.sleep(0.4)
+        self.user.mouse_event(2, 0, 0, 0, 0)
+        time.sleep(0.08)
+        self.user.mouse_event(4, 0, 0, 0, 0)
+        time.sleep(1)
+
+    def keys(self, *codes):
+        for code in codes:
+            self.user.keybd_event(code, 0, 0, 0)
+            time.sleep(0.05)
+        for code in reversed(codes):
+            self.user.keybd_event(code, 0, 2, 0)
+            time.sleep(0.05)
+        time.sleep(1)
+
+    def paste(self, text, out):
+        held = out / "kich-ban.txt"
+        held.write_text(text, encoding="utf-8")
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", f"Set-Clipboard -Value (Get-Content -Raw -Encoding UTF8 '{held}')"],
+            check=True,
+        )
+        self.keys(0x11, 0x56)
+
+    def save(self):
+        self.keys(0x11, 0x53)
+
+    def picture(self, to):
+        from PIL import ImageGrab
+
+        picture = ImageGrab.grab()
+        picture.save(to)
+        return picture
+
+    def answers(self):
+        return not self.user.IsHungAppWindow(self.hwnd)
+
+    def close(self):
+        self.user.PostMessageW(self.hwnd, 0x0010, 0, 0)
+
+
+class LinuxScreen:
+    def larger(self):
+        return 1500, 950
+
+    def run(self, *args, **more):
+        return subprocess.run(["xdotool", *map(str, args)], capture_output=True, text=True, **more)
+
+    def find(self, _):
+        self.id = (self.run("search", "--onlyvisible", "--name", ".").stdout.split() or [None])[-1]
+        return self.id is not None
+
+    def place(self):
+        self.run("windowfocus", self.id)
+
+    def click(self, x, y):
+        self.run("mousemove", x, y)
+        time.sleep(0.3)
+        self.run("click", 1)
+        time.sleep(1)
+
+    def paste(self, text, _):
+        subprocess.run(["xclip", "-selection", "clipboard", "-i"], input=text.encode(), stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, check=True)
+        self.run("key", "ctrl+v")
+        time.sleep(1)
+
+    def save(self):
+        self.run("key", "ctrl+s")
+        time.sleep(1)
+
+    def picture(self, to):
+        from PIL import Image
+
+        subprocess.run(["import", "-window", "root", str(to)], check=True)
+        return Image.open(to)
+
+    def answers(self):
+        return True
+
+
+# ── what is needed ───────────────────────────────────────────────────────────
+
+
+def install(setup, out):
+    say(f"cài im lặng {setup.name}")
+    done = subprocess.run(
+        [setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", f"/LOG={out / 'cai-dat.log'}"], timeout=600
+    )
+    check(done.returncode == 0, f"cài xong, mã {done.returncode}")
+    exe = pathlib.Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Concat" / "concat.exe"
+    check(exe.is_file() and (exe.parent / "ffmpeg.exe").is_file(), f"có concat.exe và ffmpeg.exe ở {exe.parent}")
+    return exe
+
+
+def media(cutter, folder):
+    """A video of ninety seconds with a cut every six, in the two kinds
+    YouTube has, its sheet of small pictures, and what is said."""
+    folder.mkdir(parents=True, exist_ok=True)
+    source = "testsrc2=s={}:r=25:d=90,hue=h=47*floor(t/6):s=1+0.3*mod(floor(t/6)\\,3)"
+    sound = ["-f", "lavfi", "-i", "sine=f=330:d=90:r=48000"]
+    makes = [
+        ["-f", "lavfi", "-i", source.format("1920x1080"), "-c:v", "libopenh264", "-b:v", "4M", "-pix_fmt", "yuv420p",
+         "-g", "50", "-movflags", "+faststart", "hinh1080.mp4"],
+        ["-f", "lavfi", "-i", source.format("2560x1440"), "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8",
+         "-row-mt", "1", "-b:v", "5M", "-pix_fmt", "yuv420p", "-g", "125", "-cues_to_front", "1", "hinh1440.webm"],
+        [*sound, "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "tieng.m4a"],
+        [*sound, "-c:a", "libopus", "-b:a", "128k", "tieng.webm"],
+        ["-f", "lavfi", "-i", source.format("1920x1080"), "-vf", "fps=0.5,scale=320:180,tile=3x3", "to%d.jpg"],
+    ]
+    for args in makes:
+        begun = time.time()
+        done = subprocess.run([cutter, "-hide_banner", "-loglevel", "error", "-y", *args], cwd=folder,
+                              capture_output=True, text=True, errors="replace")
+        if done.returncode:
+            sys.exit(f"không tạo được video thử {args[-1]}: {done.stderr[-1500:]}")
+        say(f"tạo {args[-1]} trong {time.time() - begun:.0f} giây")
+    said = [{"tStartMs": at * 1000, "dDurationMs": 5000, "segs": [{"utf8": "đoàn Nhật Bản thăm Việt Nam ký kết hợp tác"}]}
+            for at in range(0, 90, 6)]
+    (folder / "loi.json").write_text(json.dumps({"events": said}), encoding="utf-8")
+
+
+def stand_in(tools):
+    """yt-dlp's stand-in where the app keeps its own, looked at just now."""
+    tools.mkdir(parents=True, exist_ok=True)
+    script = HERE / "ytdlp_gia.py"
+    if WINDOWS:
+        code = tools / "gia.cs"
+        code.write_text(
+            "using System; using System.Diagnostics; class Gia { static int Main(string[] all) {\n"
+            f'var start = new ProcessStartInfo(@"{sys.executable}", "\\"{str(script).replace(chr(92), "/")}\\" \\"" + all[all.Length - 1] + "\\"");\n'
+            "start.UseShellExecute = false; var one = Process.Start(start); one.WaitForExit(); return one.ExitCode; } }\n",
+            encoding="utf-8",
+        )
+        maker = r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+        subprocess.run([maker, "/nologo", f"/out:{tools / 'yt-dlp.exe'}", str(code)], check=True)
+        (tools / "deno.exe").write_bytes(b"not asked for anything")
+    else:
+        (tools / "yt-dlp").write_text(f"#!/bin/sh\nexec {sys.executable} {script} \"$@\"\n")
+        (tools / "yt-dlp").chmod(0o755)
+        (tools / "deno").touch()
+    (tools / "yt-dlp.sha256").write_text("0" * 64)
+
+
+def project(folder):
+    folder.mkdir(parents=True)
+    frame = {"width": 1920, "height": 1080, "rate": {"num": 30, "den": 1}}
+    empty = {
+        "concat-project": 1,
+        "mint": {"0": 5},
+        "view": {"showing": "tl1", "tabs": ["tl1"]},
+        "media": {},
+        "sequences": {"tl1": {"name": "Timeline 1", "frame": frame}},
+        "lanes": {f"t{n}": {"sequence": "tl1", "order": order} for n, order in zip(range(2, 6), "irvx")},
+        "items": {},
+    }
+    video = {"width": 1920, "height": 1080, "rateNum": 30, "rateDen": 1}
+    meta = {"concat": "0.2.14", "name": folder.name, "video": video}
+    (folder / "concat.json").write_text(json.dumps(meta), encoding="utf-8")
+    (folder / "project.concat").write_text(json.dumps(empty), encoding="utf-8")
+
+
+def newest(logs):
+    all_of = sorted(glob.glob(str(logs / "concat-*.log")), key=os.path.getmtime)
+    return pathlib.Path(all_of[-1]) if all_of else None
+
+
+def read(path):
+    return path.read_text(encoding="utf-8", errors="replace") if path and path.is_file() else ""
+
+
+def colours(picture, box):
+    return len(set(picture.convert("RGB").crop(box).resize((60, 40)).tobytes()[::3]))
+
+
+def opened(screen, exe, args, more=None):
+    child = subprocess.Popen([exe, *args], env={**os.environ, **(more or {})}, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+    for _ in range(60):
+        time.sleep(1)
+        if child.poll() is not None:
+            check(False, f"app tắt ngay khi mở, mã {child.returncode}")
+            return child, False
+        if screen.find(child.pid):
+            time.sleep(6)
+            screen.find(child.pid)
+            screen.place()
+            return child, True
+    check(False, "sau 60 giây không thấy cửa sổ app")
+    return child, False
+
+
+def ended(screen, child):
+    if not WINDOWS:
+        # No window manager to ask it by.
+        child.terminate()
+        child.wait()
+        return True
+    screen.close()
+    try:
+        child.wait(25)
+        return True
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()
+        return False
+
+
+# ── the trial ────────────────────────────────────────────────────────────────
+
+
+def main():
+    said = argparse.ArgumentParser()
+    said.add_argument("--setup", type=pathlib.Path)
+    said.add_argument("--exe", type=pathlib.Path)
+    said.add_argument("--out", type=pathlib.Path, required=True)
+    said.add_argument("--minutes", type=float, default=12)
+    said = said.parse_args()
+    out = said.out.resolve()
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    screen = WindowsScreen() if WINDOWS else LinuxScreen()
+    screen.larger()
+
+    exe = install(said.setup.resolve(), out) if said.setup else said.exe.resolve()
+    if not exe.is_file():
+        return
+    if WINDOWS:
+        config = pathlib.Path(os.environ["APPDATA"]) / IDENTIFIER
+        data = pathlib.Path(os.environ["LOCALAPPDATA"]) / IDENTIFIER
+        cutter = exe.parent / "ffmpeg.exe"
+    else:
+        config = data = exe.parent / "portable"
+        cutter = shutil.which("ffmpeg")
+    logs = data / "logs"
+    work = out.parent / "thu-lam"
+    shutil.rmtree(work, ignore_errors=True)
+
+    try:
+        say("mở app lần đầu, chưa có cài đặt gì")
+        child, there = opened(screen, exe, [])
+        if there:
+            seen = screen.picture(out / "1-mo-lan-dau.png")
+            check(colours(seen, (0, 0, 1000, 700)) > 8, "cửa sổ có hình, không trắng trơn")
+            check(screen.answers(), "cửa sổ trả lời")
+            check(ended(screen, child), "đóng app được")
+        elif child.poll() is None:
+            child.kill()
+
+        media(cutter, work / "youtube")
+        stand_in(data / "tools")
+        may_chu_gia.files(str(work / "youtube"), 8770)
+        may_chu_gia.gemini(8765, str(out / "gemini-gia.log"))
+        config.mkdir(parents=True, exist_ok=True)
+        (config / "settings.json").write_text(json.dumps(SETTINGS), encoding="utf-8")
+        where = work / "bai-thu"
+        project(where)
+
+        say("mở dự án thử")
+        env = {"CONCAT_GEMINI_TEST_SERVER": "http://127.0.0.1:8765"}
+        child, there = opened(screen, exe, ["--project", str(where)], env)
+        if not there:
+            child.poll() is None and child.kill()
+            return
+        time.sleep(5)
+        screen.click(119, 66)
+        screen.click(60, 160)
+        screen.click(60, 160)
+        screen.click(230, 250)
+        screen.paste(SCRIPT, out)
+        screen.picture(out / "2-dan-kich-ban.png")
+        screen.click(230, 378)
+        time.sleep(4)
+        screen.picture(out / "3-dang-tim.png")
+        begun = time.time()
+        if not check(until(lambda: "TOPICS" in read(out / "gemini-gia.log"), 40), "bấm nút, app hỏi Gemini"):
+            return
+        follow(screen, child, out, logs, begun, said.minutes)
+        screen.save()
+        time.sleep(3)
+        seen = screen.picture(out / "4-xong.png")
+        check(colours(seen, (400, 120, 1040, 470)) > 20, "khung xem trước có hình")
+        check(child.poll() is None, "app còn chạy")
+        results(where, cutter)
+        check(ended(screen, child), "đóng app được sau khi chạy xong")
+        journal(read(newest(logs)))
+    finally:
+        for log in glob.glob(str(logs / "*.log")):
+            shutil.copy(log, out)
+
+
+def until(true, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        if true():
+            return True
+        time.sleep(1)
+    return False
+
+
+def follow(screen, child, out, logs, begun, minutes):
+    """Until every passage is settled and the last scene is laid."""
+    quiet, before, nth = time.time(), None, 0
+    while time.time() - begun < minutes * 60:
+        time.sleep(3)
+        nth += 1
+        if child.poll() is not None:
+            check(False, f"app tắt giữa chừng, mã {child.returncode}")
+            return
+        text = read(newest(logs))
+        now = (len(text), len(read(out / "gemini-gia.log")))
+        if now != before:
+            quiet, before = time.time(), now
+        settled = len(set(re.findall(r"passage (\d+): \S+ at ", text)))
+        if nth == 12:
+            screen.picture(out / "3-dang-tim.png")
+        if settled and time.time() - quiet > 30:
+            say(f"xong sau {time.time() - begun:.0f} giây, {settled} đoạn có cảnh")
+            return
+        if time.time() - quiet > 150:
+            break
+    check(False, f"chưa xong sau {time.time() - begun:.0f} giây")
+
+
+def results(where, cutter):
+    made = json.loads(read(where / "project.concat"))
+    clips, media_of = made.get("items", {}), made.get("media", {})
+    check(len(clips) >= 3, f"{len(clips)} cảnh trên dòng thời gian")
+    files = sorted((where / "footage").glob("*.mp4")) if (where / "footage").is_dir() else []
+    check(len(files) >= 3 and len(media_of) >= 3, f"{len(files)} tệp cảnh đã cắt trong dự án")
+    sizes = set()
+    for file in files:
+        done = subprocess.run([cutter, "-hide_banner", "-i", file, "-f", "null", "-"], capture_output=True, text=True,
+                              errors="replace")
+        size = re.search(r"Video: .*?(\d{3,4}x\d{3,4})", done.stderr)
+        sizes.add(size[1] if size else "?")
+        if done.returncode or "Audio:" not in done.stderr or not size:
+            check(False, f"tệp cảnh hỏng hoặc mất tiếng: {file.name}: {done.stderr[-300:]}")
+    check(sizes == {"1920x1080"}, f"cảnh cắt ra cỡ {', '.join(sorted(sizes))}")
+    names = [re.search(r"\[(\w{11}) ", file.name) for file in files]
+    counts = [name[1] for name in names if name]
+    check(all(counts.count(one) <= 3 for one in counts), "không video nào dùng quá 3 lần")
+
+
+def journal(text):
+    check("panicked" not in text, "nhật ký không có sập")
+    bad = re.findall(r"^.* ERROR .*$", text, re.M)
+    check(not bad, f"nhật ký không có lỗi nặng {bad[:3] if bad else ''}")
+    turned = re.findall(r"^.*(?:would not be fetched as it is|a scene would not be cut).*$", text, re.M)
+    check(not turned, f"cảnh nào cũng cắt được {turned[:2] if turned else ''}")
+    for line in re.findall(r"^.*(?:cut with|renderer|adapter|window did not answer).*$", text, re.M)[:12]:
+        say("   " + line[:200])
+    kinds = sorted(set(re.findall(r"(\d+ lines[^,]*), framed", text)))
+    say(f"   nguồn hình đã dùng: {kinds}")
+
+
+if __name__ == "__main__":
+    if WINDOWS:
+        sys.stdout.reconfigure(encoding="utf-8")
+    try:
+        main()
+    except Exception as error:  # noqa: BLE001 - said, and the pictures kept
+        import traceback
+
+        traceback.print_exc()
+        check(False, f"bài thử tự vấp: {error}")
+    say("ĐẠT HẾT" if not wrong else f"HỎNG {len(wrong)} mục:\n - " + "\n - ".join(wrong))
+    sys.exit(bool(wrong))

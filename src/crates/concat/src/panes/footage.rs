@@ -1504,6 +1504,7 @@ fn get_scene(
             let kit = the_kit(dirs, false, cancel)?;
             footage::inspect(&kit, &details.video.id, cancel).and_then(|mut fresh| {
                 fresh.video.crop = details.video.crop;
+                fresh.video.slow = details.video.slow;
                 fresh.video.title.clone_from(&details.video.title);
                 once(&fresh, &mut tell)
             })

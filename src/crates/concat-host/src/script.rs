@@ -40,6 +40,9 @@ pub struct Passage {
     /// between two; empty where it is of nobody in particular.
     #[serde(default)]
     pub who: String,
+    /// The countries it is of, the same way: whoever is seen is to be theirs.
+    #[serde(default)]
+    pub nation: String,
     /// About how long it is said for.
     pub seconds: f64,
 }
@@ -103,6 +106,88 @@ pub fn passages(script: &str) -> Vec<Passage> {
     found
 }
 
+/// Countries as they are named in a video, a title or an answer; the first
+/// is the one gone by.
+const NATIONS: [&[&str]; 34] = [
+    &["việt nam", "vietnam", "vietnamese"],
+    &["nhật bản", "nhật", "japan", "japanese"],
+    &["mỹ", "hoa kỳ", "usa", "united states", "american"],
+    &["trung quốc", "china", "chinese"],
+    &["đài loan", "taiwan"],
+    &["hàn quốc", "south korea", "korean"],
+    &["triều tiên", "north korea"],
+    &["nga", "liên bang nga", "russia", "russian"],
+    &["ukraine", "ukraina", "u crai na"],
+    &["iran", "iranian"],
+    &["israel", "israeli"],
+    &["palestine", "gaza"],
+    &["ấn độ", "india", "indian"],
+    &["pakistan"],
+    &["philippines", "phi líp pin", "philippine"],
+    &["indonesia"],
+    &["malaysia"],
+    &["singapore", "xin ga po"],
+    &["thái lan", "thailand"],
+    &["campuchia", "cambodia"],
+    &["lào", "laos"],
+    &["myanmar"],
+    &["úc", "australia", "ô xtrây li a"],
+    &[
+        "anh quốc",
+        "vương quốc anh",
+        "nước anh",
+        "united kingdom",
+        "britain",
+    ],
+    &["pháp", "france", "french"],
+    &["đức", "germany", "german"],
+    &["italy", "ý"],
+    &["ba lan", "poland"],
+    &["thổ nhĩ kỳ", "turkey", "türkiye"],
+    &["syria"],
+    &["li băng", "lebanon"],
+    &["yemen"],
+    &["ả rập xê út", "saudi arabia"],
+    &["cuba"],
+];
+
+/// The countries `text` names, by the first of their names.
+pub fn nations(text: &str) -> Vec<&'static str> {
+    let said = crate::footage::heard(text);
+    (NATIONS.iter())
+        .filter(|names| {
+            names.iter().any(|name| {
+                let name = crate::footage::heard(name);
+                said.windows(name.len()).any(|part| part == name)
+            })
+        })
+        .map(|names| names[0])
+        .collect()
+}
+
+/// Whether a picture of the countries `seen`, in a video that speaks of
+/// those in `told`, may stand for one of `need`. At home everyone is seen
+/// with someone: it is the other country that tells one visit from another.
+pub fn of_nation(need: &str, seen: &str, told: &str) -> bool {
+    const HOME: &str = "việt nam";
+    let need = nations(need);
+    if need.is_empty() {
+        return true;
+    }
+    let abroad: Vec<&str> = need.iter().copied().filter(|one| *one != HOME).collect();
+    let wanted = if abroad.is_empty() { &need } else { &abroad };
+    let any = |held: &[&str]| held.iter().any(|one| wanted.contains(one));
+    let seen = nations(seen);
+    if any(&seen) {
+        return true;
+    }
+    // Someone else's.
+    if seen.iter().any(|one| *one != HOME && !need.contains(one)) {
+        return false;
+    }
+    any(&nations(told))
+}
+
 /// `names`, a comma between two, less the countries and seas where there
 /// is anyone or anything else: that a video speaks of Vietnam does not tell
 /// whom it shows.
@@ -138,6 +223,7 @@ pub(crate) fn passage(text: &str, vi: &str, en: &str) -> Passage {
         see: String::new(),
         common: false,
         who: String::new(),
+        nation: String::new(),
         seconds: seconds(text),
     }
 }
@@ -171,6 +257,125 @@ pub(crate) fn scenes(script: &str) -> Vec<Unit> {
         }
     }
     joined
+}
+
+/// How long one story is shown by one video or a few pieces of it, in words
+/// said: some eight seconds to twenty.
+const BLOCK: (usize, usize) = (34, 80);
+
+/// `passages`, each with what it is of by number, joined into the stories
+/// they tell: those one after another that are of the same thing, as long
+/// as one stretch of footage may stay up. A sentence or two on something
+/// else in the midst of one does not break it, unless it names someone.
+pub(crate) fn blocks(mut passages: Vec<(usize, Passage)>) -> Vec<Passage> {
+    let strict = |passage: &Passage| !passage.common && !passage.who.trim().is_empty();
+    for at in 1..passages.len().saturating_sub(1) {
+        let around = passages[at - 1].0;
+        let (of, passage) = &passages[at];
+        if *of != around
+            && passages[at + 1].0 == around
+            && !strict(passage)
+            && count(&passage.text) < BLOCK.0
+        {
+            let model = passages[at - 1].1.clone();
+            let (of, passage) = &mut passages[at];
+            *of = around;
+            passage.vi = model.vi;
+            passage.words = model.words;
+            passage.nation = model.nation;
+            // What it was to show is of the other thing.
+            passage.see = String::new();
+        }
+    }
+    let mut groups: Vec<Vec<(usize, Passage)>> = Vec::new();
+    let long = |group: &[(usize, Passage)]| -> usize {
+        group.iter().map(|(_, passage)| count(&passage.text)).sum()
+    };
+    for one in passages {
+        match groups.last_mut() {
+            Some(group) if group[0].0 == one.0 => group.push(one),
+            _ => groups.push(vec![one]),
+        }
+    }
+    // A stub is told with what is before it, or with what follows.
+    let mut at = 0;
+    while at < groups.len() {
+        let stub = long(&groups[at]) < BLOCK.0 / 2 && !groups[at].iter().any(|one| strict(&one.1));
+        if stub && at > 0 {
+            let group = groups.remove(at);
+            groups[at - 1].extend(group);
+        } else if stub && at + 1 < groups.len() {
+            let mut group = groups.remove(at);
+            let next = &mut groups[at];
+            // It goes by the name of the one it opens.
+            let model = next[0].clone();
+            for (of, passage) in &mut group {
+                *of = model.0;
+                passage.vi.clone_from(&model.1.vi);
+                passage.words.clone_from(&model.1.words);
+                passage.nation.clone_from(&model.1.nation);
+                passage.see.clear();
+            }
+            group.append(next);
+            *next = group;
+            at += 1;
+        } else {
+            at += 1;
+        }
+    }
+    let mut blocks = Vec::new();
+    for group in groups {
+        let parts = long(&group).div_ceil(BLOCK.1).max(1);
+        let each = long(&group).div_ceil(parts);
+        let mut held: Vec<Passage> = Vec::new();
+        let mut said = 0;
+        for (_, passage) in group {
+            let words = count(&passage.text);
+            // Between two sentences, unless one goes on for too long.
+            let ended = held
+                .last()
+                .is_some_and(|last| last.text.trim_end().ends_with(['.', '!', '?', '…', ':']));
+            let full = said + words / 2 > each;
+            if full && ended || !held.is_empty() && said + words > BLOCK.1 {
+                blocks.push(joined(std::mem::take(&mut held)));
+                said = 0;
+            }
+            said += words;
+            held.push(passage);
+        }
+        if !held.is_empty() {
+            blocks.push(joined(held));
+        }
+    }
+    blocks
+}
+
+/// One passage of several of the same thing.
+fn joined(parts: Vec<Passage>) -> Passage {
+    let mut whole = parts[0].clone();
+    let texts: Vec<&str> = parts.iter().map(|part| part.text.as_str()).collect();
+    whole.text = texts.join(" ");
+    whole.seconds = seconds(&whole.text);
+    let mut sees: Vec<&str> = Vec::new();
+    let mut names: Vec<&str> = Vec::new();
+    for part in &parts {
+        let see = part.see.trim().trim_end_matches('.');
+        let same = |held: &&str| held.to_lowercase() == see.to_lowercase();
+        if !see.is_empty() && !sees.iter().any(same) {
+            sees.push(see);
+        }
+        for name in part.who.split(',').map(str::trim) {
+            if !name.is_empty() && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    sees.truncate(3);
+    names.truncate(4);
+    whole.see = sees.join("; ");
+    whole.who = names.join(", ");
+    whole.common = parts.iter().all(|part| part.common);
+    whole
 }
 
 /// `text` in pieces of a [`SCENE`] at the most: at a mark where there is one,
@@ -1153,5 +1358,66 @@ mod tests {
         assert!(long.iter().all(|words| *words <= SCENE.1 + 2), "{long:?}");
         assert_eq!(long.last(), Some(&2), "a line of its own stays one");
         assert!((5..=6).contains(&long.len()), "{long:?}");
+    }
+
+    fn piece(of: usize, words: usize, who: &str) -> (usize, Passage) {
+        let text = vec![format!("t{of}"); words].join(" ");
+        let mut passage = passage(&text, &format!("tìm {of}"), "");
+        passage.see = format!("hình {of}");
+        passage.who = who.into();
+        (of, passage)
+    }
+
+    #[test]
+    fn sentences_of_one_thing_are_one_story() {
+        let pieces = vec![
+            piece(1, 20, "Nhật"),
+            piece(1, 20, ""),
+            // An aside does not break it, somebody named does.
+            piece(2, 15, ""),
+            piece(1, 20, ""),
+            piece(3, 20, "Tô Lâm"),
+            piece(1, 20, ""),
+            piece(4, 6, ""),
+        ];
+        let all: usize = pieces.iter().map(|(_, one)| count(&one.text)).sum();
+        let blocks = blocks(pieces);
+        let long: Vec<usize> = blocks.iter().map(|one| count(&one.text)).collect();
+        assert_eq!(long.iter().sum::<usize>(), all, "no word is lost");
+        assert_eq!(long, [75, 20, 26]);
+        assert_eq!(blocks[0].vi, "tìm 1");
+        assert_eq!(blocks[0].see, "hình 1");
+        assert_eq!(blocks[1].who, "Tô Lâm");
+        // A long one is several, none a stub.
+        let long: Vec<usize> = super::blocks((0..14).map(|_| piece(1, 20, "")).collect())
+            .iter()
+            .map(|one| count(&one.text))
+            .collect();
+        assert_eq!(long.iter().sum::<usize>(), 280);
+        assert!(
+            long.iter().all(|words| (40..=90).contains(words)),
+            "{long:?}"
+        );
+    }
+
+    #[test]
+    fn a_visit_is_told_by_the_other_country() {
+        let need = "Nhật Bản, Việt Nam";
+        assert!(of_nation(need, "Nhật Bản và Việt Nam", ""));
+        assert!(
+            !of_nation(need, "Việt Nam, Mỹ", "Nhật Bản"),
+            "someone else's"
+        );
+        assert!(!of_nation(need, "Trung Quốc", ""));
+        assert!(of_nation(
+            need,
+            "không rõ",
+            "Bộ trưởng Nhật Bản thăm Việt Nam"
+        ));
+        assert!(!of_nation(need, "Việt Nam", "tin trong nước"));
+        assert!(of_nation("Việt Nam", "Việt Nam", ""));
+        assert!(!of_nation("Việt Nam", "Mỹ", ""));
+        assert!(of_nation("", "Mỹ", ""));
+        assert_eq!(nations("Hoa Kỳ và Nhật"), ["nhật bản", "mỹ"]);
     }
 }

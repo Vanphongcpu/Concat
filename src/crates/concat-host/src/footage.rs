@@ -100,7 +100,13 @@ pub struct Video {
     pub commons: bool,
     /// The part of its picture a scene of it keeps; none for all of it.
     pub crop: Option<Crop>,
+    /// A scene of it is shown a little slower than it was filmed.
+    pub slow: bool,
 }
+
+/// How fast a slow scene goes: enough to be calmer, too little to be seen
+/// to be slowed.
+pub const SLOW: f64 = 0.9;
 
 /// A part of a picture, its shape kept: where its corner is and how long
 /// its sides are, as parts of the whole's.
@@ -109,6 +115,62 @@ pub struct Crop {
     pub x: f32,
     pub y: f32,
     pub part: f32,
+}
+
+/// Where on a picture something is that is to be left out of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+impl Crop {
+    /// Enough for a rim, and for what sits right on the edge.
+    pub const SLIGHT: Crop = Crop {
+        x: 0.037,
+        y: 0.037,
+        part: 0.926,
+    };
+    /// Less than this of a picture is too little of it.
+    pub const LEAST: f32 = 0.72;
+
+    /// What is left of `held` without what is at its `edge`; none where that
+    /// is too little.
+    pub fn without(held: Option<Crop>, edge: Edge) -> Option<Crop> {
+        const PART: f32 = 0.86;
+        let held = held.unwrap_or(Crop {
+            x: 0.0,
+            y: 0.0,
+            part: 1.0,
+        });
+        let part = held.part * PART;
+        if part < Crop::LEAST {
+            return None;
+        }
+        let gone = held.part - part;
+        // Away from the edge it is at, and from the middle of one.
+        let (across, down) = match edge {
+            Edge::TopLeft => (1.0, 1.0),
+            Edge::Top => (0.5, 1.0),
+            Edge::TopRight => (0.0, 1.0),
+            Edge::Left => (1.0, 0.5),
+            Edge::Right => (0.0, 0.5),
+            Edge::BottomLeft => (1.0, 0.0),
+            Edge::Bottom => (0.5, 0.0),
+            Edge::BottomRight => (0.0, 0.0),
+        };
+        Some(Crop {
+            x: held.x + gone * across,
+            y: held.y + gone * down,
+            part,
+        })
+    }
 }
 
 impl Video {
@@ -246,6 +308,18 @@ pub struct Details {
     streams: Vec<Stream>,
     /// None for a video only known by its name: asked before it is cut.
     asked: Option<Instant>,
+}
+
+impl Stream {
+    /// What it is, for the log.
+    fn kind(&self) -> String {
+        format!(
+            "{} lines {}{}",
+            self.lines,
+            if self.avc { "h264" } else { "other" },
+            if self.sound { " with sound" } else { "" }
+        )
+    }
 }
 
 impl Details {
@@ -912,6 +986,7 @@ fn found(answer: &Value) -> Vec<Video> {
                     .to_owned(),
                 commons: false,
                 crop: None,
+                slow: false,
             })
         })
         .collect()
@@ -953,6 +1028,7 @@ fn details(answer: &Value) -> Details {
             channel_id: word(answer, "channel_id"),
             commons: false,
             crop: None,
+            slow: false,
         },
         heat: (answer["heatmap"].as_array().into_iter().flatten())
             .filter_map(|part| {
@@ -1474,6 +1550,19 @@ impl Details {
             .max_by(|a, b| a.native.cmp(&b.native).then(a.rate.total_cmp(&b.rate)));
         Some((picture, sound))
     }
+
+    /// The files to try where those would not be read: H.264 of an ordinary
+    /// size, which everything reads.
+    fn plainest(&self) -> Option<(&Stream, Option<&Stream>)> {
+        let picture = (self.streams.iter())
+            .filter(|stream| stream.avc && (1..=1080).contains(&stream.lines))
+            .max_by(|a, b| a.lines.cmp(&b.lines).then(a.rate.total_cmp(&b.rate)))?;
+        if picture.sound {
+            return Some((picture, None));
+        }
+        let (_, sound) = self.chosen(picture.lines)?;
+        Some((picture, sound))
+    }
 }
 
 /// The parts of a video most played again: at most `count`, each `length`
@@ -1533,12 +1622,13 @@ pub fn path_of(dirs: &AppDirs, video: &Video, start: f64, end: f64, lines: u32) 
         format!("{:02}m{:02}.{tenth}", whole / 60, whole % 60)
     };
     folder(dirs).join("youtube").join(format!(
-        "{} [{} {}-{} {lines}{}].mp4",
+        "{} [{} {}-{} {lines}{}{}].mp4",
         file_name(&video.title),
         video.id,
         clock(start),
         clock(end),
-        if video.crop.is_some() { "x" } else { "" }
+        if video.crop.is_some() { "x" } else { "" },
+        if video.slow { "s" } else { "" }
     ))
 }
 
@@ -1612,7 +1702,7 @@ fn cut_args(
     streams: &[&Stream],
     (start, end): (f64, f64),
     encoder: &str,
-    filter: &str,
+    (filter, pace): (&str, f64),
     to: &Path,
 ) -> Vec<std::ffi::OsString> {
     let mut args: Vec<String> = ["-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
@@ -1636,8 +1726,18 @@ fn cut_args(
         "0:a:0?"
     };
     args.extend(["-map", "0:v:0", "-map", from, "-c:v", encoder].map(str::to_owned));
-    if !filter.is_empty() {
-        args.extend(["-vf".into(), filter.to_owned()]);
+    let slowed = if pace == 1.0 {
+        String::new()
+    } else {
+        args.extend(["-af".into(), format!("atempo={pace}")]);
+        format!("setpts=PTS/{pace}")
+    };
+    let filters: Vec<&str> = [filter, &slowed]
+        .into_iter()
+        .filter(|filter| !filter.is_empty())
+        .collect();
+    if !filters.is_empty() {
+        args.extend(["-vf".into(), filters.join(",")]);
     }
     args.extend(encoding(encoder, picture.lines, picture.fps));
     args.extend(
@@ -1682,7 +1782,7 @@ pub fn cut(
     }
     let args = |encoder: &str, partial: &Path| {
         let streams: Vec<&Stream> = std::iter::once(picture).chain(sound).collect();
-        cut_args(&streams, (start, end), encoder, "", partial)
+        cut_args(&streams, (start, end), encoder, ("", 1.0), partial)
     };
     encoded_to(&cutter, &to, &args, end - start, cancel, progress)?;
     log::info!("footage: {:.1} s of {} lines", end - start, picture.lines);
@@ -1754,9 +1854,10 @@ pub fn cut_within(
     }
     let cutter = cutter().ok_or(Trouble::NoCutter)?;
     let crop = details.video.crop;
+    let pace = if details.video.slow { SLOW } else { 1.0 };
     // What is enlarged is had larger where there is more.
     let most = crop.map_or(lines, |crop| (lines as f32 / crop.part * 1.1) as u32);
-    let (picture, sound) = details.chosen(most).ok_or(Trouble::Unavailable)?;
+    let best = details.chosen(most).ok_or(Trouble::Unavailable)?;
     if let Some(folder) = to.parent() {
         std::fs::create_dir_all(folder).map_err(|error| Trouble::Other(error.to_string()))?;
     }
@@ -1768,59 +1869,115 @@ pub fn cut_within(
         }
     }
     let piece = Piece(to.with_extension("mkv.part"));
-    let length = end - start;
+    // How long it is shown, and how much of the video that is.
+    let shown = end - start;
+    let length = shown * pace;
     let from = (start - ROOM).max(0.0);
-    let until = end + ROOM;
-    let streams: Vec<&Stream> = std::iter::once(picture).chain(sound).collect();
-    let args = fetch_args(&streams, (from, until), &piece.0);
+    let until = start + length + ROOM;
     // Told as moments of the video, not of the piece.
     let span = (from, until - from);
-    match run_cutter(&cutter, &args, span, cancel, &mut |done| {
-        progress(done * 0.8)
-    }) {
-        Ok(()) => {}
-        Err(None) => return Err(Trouble::Cancelled),
-        Err(Some(said)) if said == STALLED || network(&said) => {
-            return Err(Trouble::Offline(short(&said)));
-        }
-        Err(Some(said)) => return Err(Trouble::Other(short(&said))),
+    let mut fetched = None;
+    let mut tried = vec![best];
+    if let Some(plain) = details.plainest()
+        && plain.0.url != best.0.url
+    {
+        tried.push(plain);
     }
-    let cuts = changes(&cutter, &piece.0, cancel);
-    let at = settled(
-        start,
-        length,
-        &cuts,
-        (from, until.min(details.video.duration)),
-    );
-    let local = Stream {
-        url: piece.0.to_string_lossy().into_owned(),
-        headers: Vec::new(),
-        ..picture.clone()
-    };
-    // Enlarged to what was asked for, and never past it for nothing.
-    let high = match crop {
+    for (nth, (picture, sound)) in tried.iter().enumerate() {
+        let streams: Vec<&Stream> = std::iter::once(*picture).chain(*sound).collect();
+        let args = fetch_args(&streams, (from, until), &piece.0);
+        match run_cutter(&cutter, &args, span, cancel, &mut |done| {
+            progress(done * 0.8)
+        }) {
+            Ok(()) => {
+                fetched = Some(*picture);
+                break;
+            }
+            Err(None) => return Err(Trouble::Cancelled),
+            // One size may be out of reach and another not.
+            Err(Some(said)) if (said == STALLED || network(&said)) && nth + 1 == tried.len() => {
+                return Err(Trouble::Offline(short(&said)));
+            }
+            // Not every kind of file can be kept as it is.
+            Err(Some(said)) => log::warn!(
+                "footage: {} would not be fetched as it is, {}: {}",
+                details.video.id,
+                picture.kind(),
+                all_of(&said)
+            ),
+        }
+    }
+    let high = |picture: &Stream| match crop {
+        // Enlarged to what was asked for, and never past it for nothing.
         Some(_) => lines.min(picture.lines.max(720)),
         None => picture.lines.min(lines),
     };
-    let filter = crop.map_or(String::new(), |crop| {
-        format!(
-            "crop=trunc(iw*{0}/2)*2:trunc(ih*{0}/2)*2:iw*{1}:ih*{2},scale=-2:{high}:flags=lanczos",
-            crop.part, crop.x, crop.y
-        )
-    });
-    let args = |encoder: &str, partial: &Path| {
-        cut_args(&[&local], (at, at + length), encoder, &filter, partial)
+    let filter = |picture: &Stream| {
+        crop.map_or(String::new(), |crop| {
+            // In steps that keep the shape of it: a hair narrower than the
+            // frame, it has a black line down its side.
+            format!(
+                "crop=trunc(iw*{0}/32)*32:trunc(ow*ih/iw/2)*2:iw*{1}:ih*{2},scale=-2:{3}:flags=lanczos",
+                crop.part,
+                crop.x,
+                crop.y,
+                high(picture)
+            )
+        })
     };
-    encoded_to(&cutter, &to, &args, length, cancel, &mut |done| {
-        progress(0.8 + done * 0.2);
-    })?;
+    let (picture, at) = match fetched {
+        Some(picture) => {
+            let cuts = changes(&cutter, &piece.0, cancel);
+            let at = settled(
+                start,
+                length,
+                &cuts,
+                (from, until.min(details.video.duration)),
+            );
+            let local = Stream {
+                url: piece.0.to_string_lossy().into_owned(),
+                headers: Vec::new(),
+                ..picture.clone()
+            };
+            let filter = filter(picture);
+            let args = |encoder: &str, partial: &Path| {
+                let span = (at, at + length);
+                cut_args(&[&local], span, encoder, (&filter, pace), partial)
+            };
+            encoded_to(&cutter, &to, &args, shown, cancel, &mut |done| {
+                progress(0.8 + done * 0.2);
+            })?;
+            (picture, at)
+        }
+        // Then read as it comes, where it was said to be.
+        None => {
+            let (picture, sound) = tried[tried.len() - 1];
+            let streams: Vec<&Stream> = std::iter::once(picture).chain(sound).collect();
+            let filter = filter(picture);
+            let args = |encoder: &str, partial: &Path| {
+                let span = (start, start + length);
+                cut_args(&streams, span, encoder, (&filter, pace), partial)
+            };
+            encoded_to(&cutter, &to, &args, shown, cancel, progress)?;
+            (picture, start)
+        }
+    };
     log::info!(
-        "footage: {} from {at:.1} s, asked for {start:.1}, {} lines{}",
+        "footage: {} from {at:.1} s, asked for {start:.1}, {}{}{}",
         details.video.id,
-        picture.lines,
-        if crop.is_some() { ", framed" } else { "" }
+        picture.kind(),
+        if crop.is_some() { ", framed" } else { "" },
+        if pace == 1.0 { "" } else { ", slowed" }
     );
     Ok(to)
+}
+
+/// The whole of a complaint in one line, without the long addresses in it.
+fn all_of(said: &str) -> String {
+    let words: Vec<&str> = (said.split_whitespace())
+        .map(|word| if word.contains("://") { "…" } else { word })
+        .collect();
+    words.join(" ").chars().take(600).collect()
 }
 
 /// The arguments that fetch a piece of a video as it is, its own times kept.

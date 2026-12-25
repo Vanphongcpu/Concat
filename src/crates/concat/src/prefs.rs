@@ -492,6 +492,9 @@ pub struct Preferences {
     /// A script's scenes keep the whole of the picture, a channel's mark
     /// at its edge and all; else they are framed to leave that out.
     pub footage_whole: bool,
+    /// Those of nothing but scenery and machines go as fast as they were
+    /// filmed; else a little slower.
+    pub footage_unslowed: bool,
     /// The Concat API on a socket while the window is open.
     #[serde(default)]
     pub server: ServerPrefs,

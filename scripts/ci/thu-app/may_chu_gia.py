@@ -1,0 +1,162 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Stand-ins for YouTube's files and for Gemini, on this machine only.
+
+A runner asks neither the real one: YouTube turns data centres away, and a
+key to Gemini has no business here. What is tested is all the rest: search,
+reading, choosing, cutting with the shipped FFmpeg, and laying.
+"""
+import http.server
+import json
+import os
+import re
+import threading
+import time
+
+
+def files(folder, port):
+    """Serves `folder`, a range at a time where one is asked for."""
+
+    class Files(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_GET(self):
+            path = os.path.join(folder, os.path.basename(self.path))
+            if not os.path.isfile(path):
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            size = os.path.getsize(path)
+            asked = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+            first = int(asked[1]) if asked else 0
+            last = min(int(asked[2]) if asked and asked[2] else size - 1, size - 1)
+            self.send_response(206 if asked else 200)
+            if asked:
+                self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(max(0, last - first + 1)))
+            self.end_headers()
+            with open(path, "rb") as file:
+                file.seek(first)
+                left = last - first + 1
+                while left > 0:
+                    data = file.read(min(1 << 16, left))
+                    if not data:
+                        return
+                    try:
+                        self.wfile.write(data)
+                    except OSError:
+                        return
+                    left -= len(data)
+
+        def log_message(self, *_):
+            pass
+
+    return start(Files, port)
+
+
+def gemini(port, log):
+    """Answers as Gemini would, always the same."""
+    asked = []
+    lock = threading.Lock()
+
+    def answer(question, parts):
+        films = sum("fileData" in part for part in parts)
+        sheets = sum("inlineData" in part for part in parts)
+        needed = [int(n) for n in re.findall(r"^CẢNH CẦN (\d+): ", question, re.M)]
+        if "CẢ BÀI:" in question:
+            names = ["đoàn Nhật Bản thăm Việt Nam", "ký kết hợp tác quốc phòng", "nhà máy đóng tàu Nhật Bản"]
+            return "TOPICS", [
+                {"name": n, "vi": n, "en": "Japan Vietnam", "who": "", "nation": "Nhật Bản, Việt Nam"}
+                for n in names
+            ]
+        if "CÁC CẢNH:" in question:
+            lines = re.findall(r"^\[(\d+)\] ", question, re.M)
+            return "SCENES", [
+                {"n": int(n), "topic": 1 + (int(n) - 1) * 3 // len(lines), "see": "hai đoàn bắt tay", "who": "", "common": False}
+                for n in lines
+            ]
+        if re.search(r"^NGUỒN 1:", question, re.M):
+            most = re.findall(r"^NGUỒN (\d+):.*lấy tối đa (\d+)", question, re.M)
+            return "FIT", [{"n": int(n), "best": list(range(1, 1 + min(int(m), 8)))} for n, m in most]
+        if films:
+            pieces = [
+                {
+                    "n": n,
+                    "film": 1 + (n + k) % films,
+                    "from": f"00:{8 + 14 * ((n + k) % 3):02d}",
+                    "to": f"00:{30 + 14 * ((n + k) % 3):02d}",
+                    "fit": 90 - 5 * k,
+                    "right": True,
+                    "nation": "Nhật Bản, Việt Nam",
+                    "calm": n % 2 == 0,
+                }
+                for n in needed
+                for k in range(2)
+            ]
+            return "WATCH", pieces
+        if needed:
+            return "SEEN", [
+                {
+                    "n": n,
+                    "best": [
+                        {"sheet": 1 + (n + k) % sheets, "frame": 4 + 5 * k, "fit": 88 - k, "right": True, "clean": True, "nation": "Nhật Bản"}
+                        for k in range(4)
+                    ],
+                }
+                for n in needed
+            ]
+        if "duyệt lần cuối" in question:
+            # One of them has a mark left on it: it is to be cut again.
+            return "CHECK", [
+                {"n": n + 1, "ok": True, "logo": "top-right" if n == 0 else "none"} for n in range(sheets)
+            ]
+        if "CẢNH TÌM LẠI 1" in question:
+            again = re.findall(r"^CẢNH TÌM LẠI (\d+)", question, re.M)
+            return "REWORD", [
+                {"n": int(n), "vi": f"đoàn Nhật Bản {n}", "en": "Japan", "see": "hai đoàn", "who": ""} for n in again
+            ]
+        return "???", []
+
+    class Gemini(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            parts = body["contents"][0]["parts"]
+            kind, passages = answer(parts[0]["text"], parts)
+            with lock:
+                asked.append(kind)
+                # The first video it is to watch is turned away: pictures
+                # of it have to do.
+                refused = kind == "WATCH" and asked.count("WATCH") == 1
+                with open(log, "a", encoding="utf-8") as file:
+                    file.write(f"{time.strftime('%H:%M:%S')} {kind}{' refused' if refused else ''}\n")
+            time.sleep(0.5)
+            if refused:
+                self.reply(403, {"error": {"message": "The caller does not have permission"}})
+                return
+            text = json.dumps({"passages": passages}, ensure_ascii=False)
+            self.reply(200, {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": text}]}}]})
+
+        def reply(self, code, said):
+            data = json.dumps(said).encode()
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *_):
+            pass
+
+    start(Gemini, port)
+    return asked
+
+
+class Server(http.server.ThreadingHTTPServer):
+    def handle_error(self, *_):
+        """FFmpeg hangs up when it has what it came for."""
+
+
+def start(handler, port):
+    server = Server(("127.0.0.1", port), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server

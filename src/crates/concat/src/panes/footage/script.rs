@@ -44,6 +44,8 @@ pub enum ScriptMsg {
     Commons(bool),
     /// Marks at a picture's edge left out of it.
     Reframe(bool),
+    /// Whether calm scenes go a little slower.
+    Slow(bool),
     /// Back to the text, to change it.
     Rewrite,
     YouTube(bool),
@@ -118,8 +120,9 @@ struct Passage {
     /// What its picture is to show, and whether any of the kind will do.
     see: String,
     common: bool,
-    /// Whose names tell that it is the right one.
+    /// Whose names tell that it is the right one, and of what countries.
     who: String,
+    nation: String,
     seconds: f64,
     /// None until it has been looked for.
     finds: Option<Vec<Find>>,
@@ -359,8 +362,8 @@ pub enum After {
 }
 
 /// Which way of cutting a narration the passages kept with a project are
-/// of: 2 cuts them as long as a picture stays up.
-const CUT_BY: u32 = 2;
+/// of: 2 cuts them as long as a picture stays up, 3 by the story they tell.
+const CUT_BY: u32 = 3;
 
 /// Where a project's narration is kept: with the footage it brought in.
 fn kept_at(project: &str) -> PathBuf {
@@ -508,6 +511,7 @@ impl FootagePane {
                             see: passage.see.clone(),
                             common: passage.common,
                             who: passage.who.clone(),
+                            nation: passage.nation.clone(),
                             seconds: passage.seconds,
                         },
                         scenes: (first.into_iter())
@@ -562,6 +566,7 @@ impl FootagePane {
                 see: written.see,
                 common: written.common,
                 who: written.who,
+                nation: written.nation,
                 seconds: written.seconds,
                 finds: None,
                 busy: false,
@@ -748,6 +753,10 @@ impl FootagePane {
             }
             ScriptMsg::Reframe(on) => {
                 studio.prefs.footage_whole = !on;
+                studio.prefs.save(&studio.host.dirs);
+            }
+            ScriptMsg::Slow(on) => {
+                studio.prefs.footage_unslowed = !on;
                 studio.prefs.save(&studio.host.dirs);
             }
             ScriptMsg::Commons(on) => {
@@ -961,6 +970,7 @@ impl FootagePane {
                 see: passage.see.clone(),
                 common: passage.common,
                 who: passage.who.clone(),
+                nation: passage.nation.clone(),
                 shots: shots(passage.seconds),
                 sought,
                 videos,
@@ -1267,6 +1277,7 @@ impl FootagePane {
             avoided: studio.prefs.footage_avoided.clone(),
             commons: studio.prefs.footage_commons,
             reframe: !studio.prefs.footage_whole,
+            slowly: !studio.prefs.footage_unslowed,
             tube: !self.script.without_tube,
             tongue: tongue_of(studio),
             channels: studio.prefs.footage_channels.clone(),
@@ -1707,6 +1718,7 @@ impl FootagePane {
         page.set_avoided(slint::ModelRc::new(slint::VecModel::from(avoided)));
         page.set_commons_only(studio.prefs.footage_commons);
         page.set_reframes(!studio.prefs.footage_whole);
+        page.set_slows(!studio.prefs.footage_unslowed);
         page.set_credits(self.credits().into());
         page.set_tube_wanted(!script.without_tube);
         page.set_photos_wanted(script.photos);
@@ -1758,6 +1770,8 @@ pub(super) struct Asker {
     commons: bool,
     /// Marks and running lines at a picture's edge are left out of it.
     pub(super) reframe: bool,
+    /// What only is there to be looked at goes a little slower.
+    pub(super) slowly: bool,
     pub(super) tube: bool,
     /// What YouTube is searched in: a place in [`TONGUES`].
     pub(super) tongue: usize,

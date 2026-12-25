@@ -105,16 +105,19 @@ pub fn sheet(pictures: &[(f64, Frame)]) -> Option<Sheet> {
     })
 }
 
-/// A few `pictures` of one scene side by side, larger than on a sheet of a
+/// A few `pictures` of one scene, three in a row, larger than on a sheet of a
 /// whole video: for someone to say whether it is what it was taken for.
 pub fn strip(pictures: &[(f64, Frame)]) -> Option<Sheet> {
     const EACH: (u32, u32) = (512, 288);
     if pictures.is_empty() {
         return None;
     }
-    let mut whole = Frame::black(EACH.0 * pictures.len() as u32, EACH.1);
+    let across = pictures.len().min(3);
+    let down = pictures.len().div_ceil(3);
+    let mut whole = Frame::black(EACH.0 * across as u32, EACH.1 * down as u32);
     for (nth, (_, picture)) in pictures.iter().enumerate() {
-        whole.blit(&fitted(picture, EACH.0, EACH.1)?, nth as u32 * EACH.0, 0);
+        let (x, y) = ((nth % 3) as u32 * EACH.0, (nth / 3) as u32 * EACH.1);
+        whole.blit(&fitted(picture, EACH.0, EACH.1)?, x, y);
     }
     Some(Sheet {
         jpeg: concat_media::jpeg(&whole, 5).ok()?,

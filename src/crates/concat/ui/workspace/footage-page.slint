@@ -219,6 +219,9 @@ export global Footage {
     callback commons-only-picked(on: bool);
     in property <bool> reframes;
     callback reframes-picked(on: bool);
+    // Calm scenes go a little slower.
+    in property <bool> slows;
+    callback slows-picked(on: bool);
     /// The service: 0 Gemini, 1 Pexels, 2 Pixabay.
     callback keys-added(service: int, text: string);
     callback key-removed(service: int, index: int);
@@ -1369,6 +1372,11 @@ component WhereToLook inherits VerticalLayout {
         text: I18n.t("footage.reframe");
         on: Footage.reframes;
         toggled(on) => { Footage.reframes-picked(on); }
+    }
+    Choice {
+        text: I18n.t("footage.slows");
+        on: Footage.slows;
+        toggled(on) => { Footage.slows-picked(on); }
     }
     if Footage.commons-only: Words {
         text: I18n.t("footage.commonsHint");
