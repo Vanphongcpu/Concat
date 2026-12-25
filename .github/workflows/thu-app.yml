@@ -1,0 +1,49 @@
+name: Thử app trên Windows
+
+# Tries the installer the way its user does, on a clean windows-latest:
+# installed silently, opened, a short script pasted, footage found, cut and
+# laid. Pictures of the window and every log are kept with the run. See
+# scripts/ci/thu-app/thu_app.py for what is stood in for.
+#
+# build-app.yml calls it before it publishes. On a branch thu/** it tries
+# the newest published release, to try the trial itself.
+on:
+  push:
+    branches: ["thu/**"]
+  workflow_call:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  thu:
+    name: cài và chạy thử
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Lấy file cài
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir goi
+          case "$GITHUB_REF" in
+            refs/heads/thu/*) gh release download --pattern '*-setup.exe' --dir goi ;;
+            *) gh run download "$GITHUB_RUN_ID" --name Concat-windows-x86_64 --dir goi ;;
+          esac
+          ls -l goi
+          python -m pip install --quiet pillow
+      - name: Cài, mở, chạy thử một bài ngắn
+        shell: bash
+        timeout-minutes: 35
+        env:
+          PYTHONUTF8: "1"
+        run: python scripts/ci/thu-app/thu_app.py --setup goi/*-setup.exe --out ket-qua
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: thu-app-anh-va-log
+          path: ket-qua
+          if-no-files-found: warn
