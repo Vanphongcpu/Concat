@@ -13,7 +13,7 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 15 | Ảnh báo, ảnh kho; nhớ video đã xem | Lượt 1: 55 đoạn, trống 23. Lượt 2: 51 đoạn, trống 8 nhưng lệch |
 | 16 | Không phát hành, hỏng bài chạy thử | |
 | 17 | Mỗi câu một từ khóa, Pixabay trước cho vật và nước | 75 đoạn, trống 19; Pixabay 43/57 cảnh; hơn nửa lệch. **Không đạt** |
-| 18 | Chọn hình theo loại câu (xem dưới) | Chưa chạy với bài thật |
+| 18 | Chọn hình theo loại câu (xem dưới) | 81 đoạn, 42 phút: đúng 32, tạm 31, lệch 10, trống 8. YouTube 50 cảnh, ảnh 21, phim Pixabay 6. **Khá hơn, chưa đạt**: 10 đoạn mở đầu chỉ đúng 4 |
 
 ## Bản 18
 
@@ -31,9 +31,18 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 - Khâu soát có ba cửa loại thẳng: nước, tầm sự việc, ý chính của câu.
 - Phim kho cùng một thứ không lặp lại; Gemini bận một bước không làm dừng cả bài; nhật ký ghi lý do nhận hay bỏ cảnh.
 
+## Bản 18 chạy thật cho thấy
+
+- 5 video "cùng chuyện" đều là video bình luận của kênh ưa thích; chúng gánh 19 đoạn mà chỉ đúng 2, lệch 7.
+- Video tin tức của đúng buổi gặp có trên YouTube, nhưng app chỉ gặp sau khi đã chốt các đoạn mở đầu.
+- Hai model Gemini lớn hết lượt ngày ngay lần hỏi đầu, nên cả bài do bản nhỏ soát: 10 cảnh lệch vẫn được 70–90 điểm.
+- Nơi có tên (19 đoạn) không trống đoạn nào, ảnh báo dùng tốt. AI trên máy tải và chạy được.
+
 ## Còn phải làm
 
-- Chạy bản 18 với bài thật, đếm: số đoạn, số trống, nguồn hình, số cảnh lệch; ghi vào bảng trên.
+- **Bản 19, làm trước:** sửa cách gom video sự kiện (tìm cả YouTube, tin tức đúng ngày trước, bình luận sau); giữ lượt
+  model lớn cho khâu soát; ghi vì sao cảnh lọt cửa mà không được đặt; xếp lại lần hai không nhân đôi track.
+- Ô "AI dự phòng" nhận mọi AI theo chuẩn OpenAI, chỉ dùng khi Gemini bận hay hết lượt.
 - Để dành cho bản 19 (đổi lớn, chờ số đo của bản 18): chọn cảnh YouTube trên bản 360p, chốt rồi mới tải 1080p một lần,
   gom theo video; chia cả video thành từng cú máy và lập mục lục; dò vùng chữ ngay trên máy; so hình trùng bằng AI trên máy.
 - Chấm tay một bài thật làm bộ chuẩn, để mỗi lần sửa đo lại được.
