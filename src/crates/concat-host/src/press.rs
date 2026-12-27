@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use crate::stock::{File, Item, Kind, Source, Trouble, encoded, get};
 
 /// What papers give out of their new pieces: some days' worth each.
-const FEEDS: [&str; 12] = [
+const FEEDS: [&str; 22] = [
     "https://vnexpress.net/rss/thoi-su.rss",
     "https://vnexpress.net/rss/the-gioi.rss",
     "https://vnexpress.net/rss/kinh-doanh.rss",
@@ -30,6 +30,16 @@ const FEEDS: [&str; 12] = [
     "https://vietnamnet.vn/thoi-su.rss",
     "https://vietnamnet.vn/the-gioi.rss",
     "https://vietnamnet.vn/kinh-doanh.rss",
+    "https://dantri.com.vn/rss/thoi-su.rss",
+    "https://dantri.com.vn/rss/the-gioi.rss",
+    "https://dantri.com.vn/rss/kinh-doanh.rss",
+    "https://baochinhphu.vn/chinh-tri.rss",
+    "https://baochinhphu.vn/kinh-te.rss",
+    "https://baoquocte.vn/rss_feed/thoi-su",
+    "https://www.qdnd.vn/rss/cate/quoc-phong-an-ninh.rss",
+    "https://vov.vn/rss/chinh-tri.rss",
+    "https://vtv.vn/rss/chinh-tri.rss",
+    "https://vneconomy.vn/tin-moi.rss",
 ];
 /// How long what they gave is good for.
 const FRESH: Duration = Duration::from_secs(1200);
@@ -120,8 +130,11 @@ fn stories(words: &str, nation: &str, stop: &AtomicBool) -> Result<Vec<Story>, T
 /// A piece in a paper, to be read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Piece {
+    /// Its headline.
     pub title: String,
+    /// Its address.
     pub link: String,
+    /// Whose it is, as its site is called.
     pub paper: String,
     /// When it was printed, as it says.
     pub day: String,
@@ -303,7 +316,7 @@ fn fed(stop: &AtomicBool) -> Vec<Story> {
         return stories.clone();
     }
     let mut all: Vec<Story> = Vec::new();
-    for few in FEEDS.chunks(4) {
+    for few in FEEDS.chunks(8) {
         if stop.load(Ordering::Relaxed) {
             return all;
         }
@@ -654,6 +667,24 @@ mod tests {
             println!("== {words}: {}", found.len());
             for item in &found {
                 println!("{} | {} | {}", item.author, item.title, item.thumb);
+            }
+            assert!(!found.is_empty());
+        }
+        for words in [
+            "APEC 2027 Phú Quốc",
+            "kim ngạch xuất nhập khẩu",
+            "Tô Lâm thăm Nhật Bản",
+        ] {
+            let found = pieces(words, "", 3, &stop).expect("an answer");
+            println!("== {words}: {}", found.len());
+            for one in &found {
+                println!(
+                    "{} | {} | {} | {:?}",
+                    one.paper,
+                    one.day,
+                    one.title,
+                    one.told.first()
+                );
             }
             assert!(!found.is_empty());
         }

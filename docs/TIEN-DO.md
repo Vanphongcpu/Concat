@@ -38,10 +38,25 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 - Hai model Gemini lớn hết lượt ngày ngay lần hỏi đầu, nên cả bài do bản nhỏ soát: 10 cảnh lệch vẫn được 70–90 điểm.
 - Nơi có tên (19 đoạn) không trống đoạn nào, ảnh báo dùng tốt. AI trên máy tải và chạy được.
 
+## Bản 19
+
+Đã làm:
+
+- Video sự kiện: luôn tìm cả YouTube, tìm riêng video đăng trong tháng, Gemini chia bản tin quay đúng việc với video bình
+  luận. Bản tin xem trước và lấy hình ở đâu cũng được; bình luận chỉ lấy đúng chỗ họ nói cùng ý. Mỗi video nhiều nhất 4 lần.
+- Trang báo (`drawn.rs`, `press::pieces`, `gemini::quoted`): tìm bài, Gemini chọn một câu có nguyên văn trong bài, trình
+  duyệt có sẵn trên máy (Edge) chụp trang, bôi vàng, lại gần. App tự so câu với bài; không khớp từng chữ thì bỏ.
+- Tấm chữ, con số, mốc thời gian vẽ ngay trên máy, không cần AI vẽ. Số nào không có trong lời đọc thì bỏ tấm đó. Chữ to,
+  mỗi màn một ý, đủ thời gian đọc; không kịp đọc thì bớt chữ. Không quá hai cảnh vẽ liền nhau.
+- Câu có số liệu, tin chính: báo và tấm chữ trước. Câu sự kiện: video, rồi báo, rồi ảnh, rồi tấm chữ.
+- Khâu soát hỏi thêm: chữ đọc được trong hình, có đồ họa không, có nhảy cảnh không. Model lớn chỉ dùng cho cảnh sự kiện.
+- Cảnh cắt không tải tiếng; nhật ký ghi số đoạn khi cắt hỏng; bấm xếp lần nữa không nhân đôi track.
+- Thêm RSS của Dân trí, Báo Chính phủ, Thế giới và Việt Nam, Quân đội nhân dân, VOV, VTV, VnEconomy.
+
+Chưa làm: kho hình dùng chung cho các đoạn cùng chuyện; bản đồ 2D (phải có mẫu đủ Hoàng Sa, Trường Sa, người dùng duyệt).
+
 ## Còn phải làm
 
-- **Bản 19, làm trước:** sửa cách gom video sự kiện (tìm cả YouTube, tin tức đúng ngày trước, bình luận sau); giữ lượt
-  model lớn cho khâu soát; ghi vì sao cảnh lọt cửa mà không được đặt; xếp lại lần hai không nhân đôi track.
 - Ô "AI dự phòng" nhận mọi AI theo chuẩn OpenAI, chỉ dùng khi Gemini bận hay hết lượt.
 - Để dành cho bản 19 (đổi lớn, chờ số đo của bản 18): chọn cảnh YouTube trên bản 360p, chốt rồi mới tải 1080p một lần,
   gom theo video; chia cả video thành từng cú máy và lập mục lục; dò vùng chữ ngay trên máy; so hình trùng bằng AI trên máy.

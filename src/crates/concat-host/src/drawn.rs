@@ -25,13 +25,31 @@ use crate::dirs::AppDirs;
 #[serde(rename_all = "lowercase")]
 pub enum Card {
     /// A piece in a paper, and words that are in it.
-    Page { link: String, quote: String },
+    Page {
+        /// Its address.
+        link: String,
+        /// As printed.
+        quote: String,
+    },
     /// A number, with what it is of over it.
-    Figure { over: String, figure: String },
+    Figure {
+        /// What of.
+        over: String,
+        /// With its unit.
+        figure: String,
+    },
     /// A few points, one under another as they are said.
-    Lines { head: String, lines: Vec<String> },
+    Lines {
+        /// Over them.
+        head: String,
+        /// Each of them.
+        lines: Vec<String>,
+    },
     /// Days, one after another, each by itself.
-    Dates { points: Vec<(String, String)> },
+    Dates {
+        /// A day and what is on it.
+        points: Vec<(String, String)>,
+    },
 }
 
 /// How many syllables are read in a second by someone who listens as well.
@@ -225,7 +243,7 @@ fn in_words(text: &str, add: &mut dyn FnMut(String)) {
             let parts = &rest[..end];
             let one = |word: &String| digit(word).map(|digit| digit.to_string());
             let spelt: Option<String> = parts.iter().map(one).collect();
-            for whole in values.last() {
+            if let Some(whole) = values.last() {
                 if let Some(parts) = valued(parts).last() {
                     add(format!("{whole},{parts}"));
                 }
@@ -315,7 +333,9 @@ struct Layer {
 /// The arguments that make a film of a card, but for how it is encoded; and
 /// what is to be gone once it is made.
 pub struct Film {
+    /// What is read, with its options.
     pub inputs: Vec<OsString>,
+    /// The graph, from those to `[out]`.
     pub filter: String,
     folder: PathBuf,
 }

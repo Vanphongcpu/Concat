@@ -23,6 +23,7 @@ const CELL: (u32, u32) = (256, 144);
 /// Numbered pictures of a video, and when in it each is.
 #[derive(Clone, Debug)]
 pub struct Sheet {
+    /// All of them in one.
     pub jpeg: Vec<u8>,
     /// The moment of picture 1, of picture 2, and so on.
     pub moments: Vec<f64>,

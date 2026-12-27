@@ -862,14 +862,23 @@ impl Sieve<'_> {
         let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
         drawn.insert(one.task.id);
         drop(drawn);
-        let chosen = Chosen {
+        let chosen = |details: Details, why: String| Chosen {
             details: Arc::new(details),
             at: 0.0,
             until: 0.0,
             sure: true,
             why,
         };
-        self.settle(one.task.id, Settled::Found(chosen, Vec::new(), Vec::new()));
+        // A page that will not open again leaves the words it was to prove.
+        let press = (details.video.still.as_ref()).is_some_and(|still| still.press);
+        let spares = (one.plan.card.clone().into_iter())
+            .filter(|_| press)
+            .map(|card| chosen(carded(card), t("footage.autoCard")))
+            .collect();
+        self.settle(
+            one.task.id,
+            Settled::Found(chosen(details, why), Vec::new(), spares),
+        );
     }
 
     /// Shows passages by pieces in the papers that bear them out: with
@@ -942,6 +951,25 @@ impl Sieve<'_> {
                 }
             };
             halted(asker)?;
+            // A page takes a while to be photographed: a few at once, and they
+            // are kept for being asked after below.
+            let pages: Vec<(&str, &str)> = (quotes.iter().zip(&asked))
+                .filter_map(|(quote, asked)| {
+                    let (at, words) = quote.as_ref()?;
+                    Some((asked.pieces.get(*at)?.link.as_str(), words.as_str()))
+                })
+                .collect();
+            for part in pages.chunks(2) {
+                std::thread::scope(|scope| {
+                    for (link, words) in part {
+                        let dirs = self.reader.dirs;
+                        scope.spawn(move || {
+                            concat_host::drawn::can_be_shown(dirs, link, words, stop)
+                        });
+                    }
+                });
+                halted(asker)?;
+            }
             let mut held: HashSet<String> = HashSet::new();
             for ((one, asked), quote) in few.into_iter().zip(asked).zip(quotes) {
                 let shown = quote.and_then(|(at, quote)| {
@@ -1001,12 +1029,7 @@ impl Sieve<'_> {
                 continue;
             };
             log::info!("footage: passage {}: drawn here, {card:?}", one.task.id);
-            let title = format!("{} · {}", t("footage.card"), card.told());
-            self.drawn(
-                &one,
-                drawn_here(card, title, "Concat", ""),
-                t("footage.autoCard"),
-            );
+            self.drawn(&one, carded(card), t("footage.autoCard"));
         }
         lacking
     }
@@ -2700,6 +2723,7 @@ fn photograph(item: &Item) -> Option<Details> {
         title: format!("{name} · {}", item.title),
         channel: item.author.clone(),
         still: Some(footage::Still {
+            card: None,
             url: item.large()?,
             thumb: item.thumb.clone(),
             page: item.page.clone(),
@@ -2708,6 +2732,12 @@ fn photograph(item: &Item) -> Option<Details> {
         }),
         ..Video::default()
     }))
+}
+
+/// A few large words, as something to pick.
+fn carded(card: Card) -> Details {
+    let title = format!("{} · {}", t("footage.card"), card.told());
+    drawn_here(card, title, "Concat", "")
 }
 
 /// A scene drawn here, as something to pick.

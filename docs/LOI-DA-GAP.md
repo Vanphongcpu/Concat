@@ -23,9 +23,9 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 | Tờ đô la cho câu nói tiền yên, dân văn phòng cho cuộc họp cấp bộ trưởng | Khâu soát chỉ cho một điểm chung | Có ba cửa, sai một là loại: đúng nước (`place`), đúng tầm (`level`), đúng ý chính (`sense`) |
 | Cảnh gõ bàn phím lặp lại ba lần | Chỉ nhớ mã phim, không nhớ phim quay gì | Phim kho trùng quá nửa nhãn với phim đã đặt thì bị trừ điểm (`alike`) |
 | Không biết vì sao chọn hay bỏ một cảnh | Nhật ký không ghi | Nhật ký ghi từng đoạn: loại câu, từ khóa, thấy gì, đạt hay bị loại vì đâu |
-| Mở đầu ra tàu chiến, phòng sạch, bản đồ thay cho cuộc gặp (bản 18) | `telling` thấy kênh ưa thích có đủ 12 video là thôi, không tìm cả YouTube; chọn chỉ theo tên, không biết ngày | Luôn tìm cả YouTube; đưa ngày đăng, tên kênh cho Gemini; tin tức của đúng ngày xếp trước video bình luận. **Chưa sửa** |
-| Đúng hai nước nhưng của dịp khác (bản 18) | Không so ngày của sự kiện với ngày của video | Câu có ngày thì video phải gần ngày đó. **Chưa sửa** |
-| Cảnh lệch vẫn 70–90 điểm (bản 18) | Model lớn hết lượt từ đầu, model nhỏ chấm dễ dãi | Đừng tin riêng điểm số; để dành lượt model lớn cho khâu soát. **Chưa sửa** |
+| Mở đầu ra tàu chiến, phòng sạch, bản đồ thay cho cuộc gặp (bản 18) | `telling` thấy kênh ưa thích có đủ 12 video là thôi, không tìm cả YouTube; chọn chỉ theo tên, không biết ngày | Luôn tìm cả YouTube; đưa ngày đăng, tên kênh cho Gemini; tin tức của đúng ngày xếp trước video bình luận. Bản 19 |
+| Đúng hai nước nhưng của dịp khác (bản 18) | Không so ngày của sự kiện với ngày của video | Bản 19 tìm riêng video trong tháng và hỏi có đúng lần đó không; chưa so ngày bằng mã |
+| Cảnh lệch vẫn 70–90 điểm (bản 18) | Model lớn hết lượt từ đầu, model nhỏ chấm dễ dãi | Đừng tin riêng điểm số; để dành lượt model lớn cho khâu soát. Bản 19 |
 | Cảnh công nhân cho câu nói về cuộc họp | Lấy cảnh đoạn bên cạnh rồi đổi luôn hình cần thấy | Giữ nguyên hình cần thấy của đoạn, so lại theo ý |
 | Cảnh sai vẫn 90 điểm | Câu duyệt "tạm hợp cũng được" | Bắt tả cái nhìn thấy trước, chấm điểm sau |
 
@@ -52,7 +52,8 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 ## Cắt và xếp
 
 - Kéo chậm dư một tẹo đẩy cảnh sau sang track khác. Tính theo độ dài đã làm tròn theo khung hình.
-- Mỗi cảnh nằm hai lần trên hai track (bản 18): khi mọi đoạn đã xếp, `lay` xếp lại tất cả lên track mới. **Chưa sửa**
+- Trang tìm của báo: xem `robots.txt` trước. Quân đội nhân dân, Nghệ An cấm; chỉ Dân trí cho. Báo khác thì dùng RSS.
+- Mỗi cảnh nằm hai lần trên hai track (bản 18): khi mọi đoạn đã xếp, `lay` xếp lại tất cả lên track mới. Bản 19: còn track cũ thì báo, không xếp nữa.
 - "Nothing was written into output file" làm hỏng 4 cảnh ở bản 18, không ghi là của đoạn nào. **Chưa sửa**
 - Nhiều luồng ghi cùng một tệp ảnh trên Windows thì có luồng bị từ chối.
 - `Can't write packet with unknown timestamp` khi chép nguyên luồng H.264: đã thêm `-fflags +genpts`, bản 17
