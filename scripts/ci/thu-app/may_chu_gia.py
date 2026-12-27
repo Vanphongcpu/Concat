@@ -91,7 +91,10 @@ def files(folder, port):
                 page = (
                     f'<html><head><meta property="og:image" content="{at}/anh2.jpg"></head><body><figure class="image">'
                     f'<img src="data:image/svg+xml,x" data-original="{at}/anh1.jpg"><figcaption><p>Hai đoàn Nhật Bản, Việt Nam</p></figcaption>'
-                    "</figure></body></html>"
+                    "</figure><h1>Kim ngạch Việt Nam Nhật Bản lập kỷ lục</h1><time datetime=\"2026-12-20 08:00\">20/12/2026</time>"
+                    "<p>Theo ngành hải quan, tính đến giữa tháng mười hai, kim ngạch thương mại giữa hai nước đạt 46 tỷ USD, cao nhất từ trước tới nay.</p>"
+                    "<p>Hai bên đặt mục tiêu tiếp tục mở rộng thương mại, đầu tư và hợp tác công nghiệp trong những năm tới.</p>"
+                    "</body></html>"
                 )
             data = page.encode()
             self.send_response(200)
@@ -148,10 +151,21 @@ def gemini(port, log):
                  "kind": "thing" if int(n) % 3 == 1 else "event", "key": f"japan flag {n}", "signs": ["tokyo street", "cargo ship"]}
                 for n in lines
             ]
+        if "CÁC ĐOẠN CẦN DỰNG:" in question:
+            # One for a paper, one for a number; the others are for films.
+            plans = []
+            for n, said in re.findall(r"^\[(\d+)\] \(\d+ giây\) (.*)$", question, re.M):
+                paper, number = "bốn mươi sáu" in said, "sáu mươi tỷ" in said
+                plans.append({"n": int(n), "paper": "kim ngạch Việt Nam Nhật Bản" if paper else "", "want": "46 tỷ USD", "first": paper,
+                              "card": "figure" if number else "none", "over": "Mục tiêu thương mại", "figure": "60 tỷ USD", "head": "",
+                              "lines": [], "dates": [], "strong": number})
+            return "PLAN", plans
+        if "ĐOẠN CẦN BÁO 1:" in question:
+            return "QUOTE", [{"n": 1, "piece": 1, "quote": "kim ngạch thương mại giữa hai nước đạt 46 tỷ USD", "fit": 95}]
         if "5 câu tìm" in question:
             return "TALE WORDS", [{"words": "Nhật Bản Việt Nam"}, {"words": "bộ trưởng Nhật"}]
         if "BÀI CỦA TÔI:" in question:
-            return "TALES", [{"n": n} for n in (1, 2, 3, 4, 5)]
+            return "TALES", [{"n": n, "news": n < 4} for n in (1, 2, 3, 4, 5)]
         if "CÁC ĐOẠN:" in question:
             # Two of them are told nowhere.
             count = len(re.findall(r"^\[(\d+)\] ", question, re.M))

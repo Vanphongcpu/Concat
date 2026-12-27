@@ -30,6 +30,7 @@ pub mod consolidate;
 pub mod crash;
 pub mod cutout;
 pub mod dirs;
+pub mod drawn;
 #[cfg(test)]
 mod earlier_project_tests;
 pub mod enhance;

@@ -43,7 +43,11 @@ TABLE = (
     "Đoàn cũng ghé cảng Cát Lái, nơi hàng hóa Nhật Bản vào Việt Nam mỗi ngày, trước khi trở lại trung tâm thành phố. | "
     "cảng Cát Lái | Cat Lai port Vietnam | NƠI\n"
     "Những tờ tiền yên Nhật ấy rồi sẽ thành cầu, thành đường, thành những nhà máy sáng đèn ở cả hai đất nước. | "
-    "tiền yên Nhật | Japanese yen banknotes | VẬT"
+    "tiền yên Nhật | Japanese yen banknotes | VẬT\n"
+    "Kim ngạch thương mại giữa hai nước năm nay đã vượt bốn mươi sáu tỷ đô la Mỹ, cao nhất từ trước tới nay, theo ngành hải quan. | "
+    "kim ngạch Việt Nam Nhật Bản | Vietnam Japan trade | SỰ KIỆN\n"
+    "Cả hai bên đều muốn đưa con số ấy lên sáu mươi tỷ đô la trong vài năm tới. | "
+    "thương mại Việt Nam Nhật Bản | Vietnam Japan trade | SỰ KIỆN"
 )
 SETTINGS = {
     "pixabayKey": "khoa-thu",
@@ -433,7 +437,7 @@ def main():
         project(table)
         before = read(out / "gemini-gia.log").count("SCENES")
         may_chu_gia.BUSY["left"] = 12
-        if run(screen, exe, table, out, logs, said.minutes, "-bai-ba", TABLE, "SEEN"):
+        if run(screen, exe, table, out, logs, said.minutes, "-bai-ba", TABLE, "PLAN"):
             check(may_chu_gia.BUSY["left"] == 0 and "who tells the same story is not told: Busy" in read(newest(logs)), "có lúc Gemini báo bận mà bài vẫn làm đến hết")
             check(read(out / "gemini-gia.log").count("SCENES") == before, "bảng tách sẵn thì không nhờ Gemini chia lại")
             asked = read(work / "bao.log")
@@ -442,7 +446,14 @@ def main():
             check("phim cat lai" not in read(work / "pixabay.log").lower(), "nơi có tên thì không lấy phim Pixabay")
             files = [file.name for file in (table / "footage").glob("*.mp4")]
             check(any("Ảnh" in name for name in files) and any("Pixabay" in name for name in files), f"có cảnh từ ảnh và từ Pixabay: {files}")
-            journal(read(newest(logs)))
+            text = read(newest(logs))
+            check(re.search(r"passage \d+: drawn here, Figure", text) and "drawn here, 1" not in text and re.search(r"s of Figure", text), "có tấm chữ ghi con số")
+            check(re.search(r"passage \d+: a paper, ", text) and re.search(r"s of Page", text), "có trang báo bôi vàng")
+            for kind, at in (("Tấm chữ", 3), ("127.0.0.1", 5)):
+                made = next((table / "footage").glob(f"*{kind}*.mp4"), None)
+                if check(made, f"có tệp {kind}"):
+                    subprocess.run([cutter, "-y", "-loglevel", "error", "-ss", str(at), "-i", made, "-frames:v", "1", out / f"5-{'chu' if at == 3 else 'bao'}.png"], check=False)
+            journal(text)
     finally:
         for log in glob.glob(str(logs / "*.log")):
             shutil.copy(log, out)
@@ -523,8 +534,8 @@ def results(where, cutter):
                               errors="replace")
         size = re.search(r"Video: .*?(\d{3,4}x\d{3,4})", done.stderr)
         sizes.add(size[1] if size else "?")
-        if done.returncode or not size or "Audio:" not in done.stderr and "Ảnh" not in file.name and "Pixabay" not in file.name:
-            check(False, f"tệp cảnh hỏng hoặc mất tiếng: {file.name}: {done.stderr[-300:]}")
+        if done.returncode or not size or "Audio:" in done.stderr and "Pixabay" not in file.name:
+            check(False, f"tệp cảnh hỏng hoặc còn tiếng: {file.name}: {done.stderr[-300:]}")
     check(sizes == {"1920x1080"}, f"cảnh cắt ra cỡ {', '.join(sorted(sizes))}")
     names = [re.search(r"\[(\w{11}) ", file.name) for file in files]
     counts = [name[1] for name in names if name]
@@ -539,7 +550,7 @@ def journal(text):
     check("panicked" not in text, "nhật ký không có sập")
     bad = re.findall(r"^.* ERROR .*$", text, re.M)
     check(not bad, f"nhật ký không có lỗi nặng {bad[:3] if bad else ''}")
-    turned = re.findall(r"^.*(?:would not be fetched as it is|a scene would not be cut).*$", text, re.M)
+    turned = re.findall(r"^.*(?:would not be fetched as it is|would not be cut|no picture of the page).*$", text, re.M)
     check(not turned, f"cảnh nào cũng cắt được {turned[:2] if turned else ''}")
     for line in re.findall(r"^.*(?:cut with|renderer|adapter|window did not answer).*$", text, re.M)[:12]:
         say("   " + line[:200])

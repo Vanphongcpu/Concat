@@ -121,6 +121,8 @@ pub struct Still {
     pub license: String,
     /// A newspaper's: not one that anyone may use.
     pub press: bool,
+    /// It is no photograph but drawn here.
+    pub card: Option<crate::drawn::Card>,
 }
 
 /// How fast a slow scene goes: enough to be calmer, too little to be seen
@@ -1946,6 +1948,9 @@ fn shown_moving(
     progress: &mut dyn FnMut(f32),
 ) -> Result<(), Trouble> {
     let cutter = cutter().ok_or(Trouble::NoCutter)?;
+    if let Some(card) = &still.card {
+        return drawn(dirs, (&cutter, card), length, lines, to, cancel, progress);
+    }
     let photo = crate::stock::kept(dirs, &still.url).map_err(Trouble::Other)?;
     let size = crate::stock::size_of(&photo).ok_or(Trouble::Unavailable)?;
     if let Some(folder) = to.parent() {
@@ -1984,6 +1989,48 @@ fn shown_moving(
         size.0,
         size.1
     );
+    Ok(())
+}
+
+/// A scene drawn here.
+fn drawn(
+    dirs: &AppDirs,
+    (cutter, card): (&Path, &crate::drawn::Card),
+    length: f64,
+    lines: u32,
+    to: &Path,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(f32),
+) -> Result<(), Trouble> {
+    if let Some(folder) = to.parent() {
+        std::fs::create_dir_all(folder).map_err(|error| Trouble::Other(error.to_string()))?;
+    }
+    let frames = (length * f64::from(crate::drawn::RATE)).round().max(1.0);
+    // A frame more is drawn than is taken.
+    let film = crate::drawn::film(dirs, card, length + 0.1, lines, cancel).map_err(|why| {
+        if cancel.load(Ordering::Relaxed) {
+            Trouble::Cancelled
+        } else {
+            Trouble::Other(why)
+        }
+    })?;
+    let args = |encoder: &str, partial: &Path| {
+        let mut args: Vec<std::ffi::OsString> =
+            ["-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
+                .map(Into::into)
+                .to_vec();
+        args.extend(["-progress", "pipe:1"].map(Into::into));
+        args.extend(film.inputs.iter().cloned());
+        args.extend(["-filter_complex", &film.filter, "-map", "[out]"].map(Into::into));
+        args.extend(["-frames:v", &frames.to_string(), "-c:v", encoder].map(Into::into));
+        let rate = f64::from(crate::drawn::RATE);
+        args.extend(encoding(encoder, lines, rate).into_iter().map(Into::into));
+        args.extend(["-movflags", "+faststart", "-f", "mp4"].map(Into::into));
+        args.push(partial.into());
+        args
+    };
+    encoded_to(cutter, to, &args, length, cancel, progress)?;
+    log::info!("footage: drawn here, {length:.1} s of {card:?}");
     Ok(())
 }
 
@@ -3074,5 +3121,86 @@ mod tests {
         assert!(said.speaks("Phan Văn Giang", 30.0, 30.0).is_some());
         assert!(said.speaks("Phan Văn Giang", 90.0, 30.0).is_none());
         assert_eq!(said.times("Phan Văn Giang"), [10.0]);
+    }
+
+    /// `CONCAT_CARDS` is a folder to keep them in, to be looked at.
+    #[test]
+    #[ignore = "needs ffmpeg, a browser and the network"]
+    fn cards_are_drawn() {
+        use crate::drawn::Card;
+        let folder = PathBuf::from(std::env::var("CONCAT_CARDS").expect("a folder"));
+        let dirs = AppDirs {
+            config: folder.join("config"),
+            data: folder.join("data"),
+        };
+        let point = |day: &str, what: &str| (day.to_owned(), what.to_owned());
+        let cards = [
+            (
+                "so",
+                5.0,
+                Card::Figure {
+                    over: "Vốn đầu tư Nhật Bản tại Việt Nam".into(),
+                    figure: "81 tỷ USD".into(),
+                },
+            ),
+            (
+                "chu",
+                10.0,
+                Card::Lines {
+                    head: "BỐN KHÔNG".into(),
+                    lines: vec![
+                        "Không liên minh quân sự".into(),
+                        "Không theo nước này chống nước kia".into(),
+                        "Không cho đặt căn cứ".into(),
+                        "Không dùng vũ lực".into(),
+                    ],
+                },
+            ),
+            (
+                "moc",
+                8.0,
+                Card::Dates {
+                    points: vec![
+                        point("Tháng 7", "Hai bộ trưởng hội đàm"),
+                        point("9/11", "Chốt lịch đối thoại"),
+                        point("23/12", "Đối thoại quốc phòng"),
+                    ],
+                },
+            ),
+            (
+                "bao",
+                9.0,
+                Card::Page {
+                    link: std::env::var("CONCAT_PAGE").unwrap_or_default(),
+                    quote: std::env::var("CONCAT_QUOTE").unwrap_or_default(),
+                },
+            ),
+        ];
+        std::thread::scope(|scope| {
+            for (name, length, card) in &cards {
+                let (dirs, folder) = (&dirs, &folder);
+                scope.spawn(move || {
+                    let begun = Instant::now();
+                    let still = Still {
+                        card: Some(card.clone()),
+                        ..Still::default()
+                    };
+                    let to = folder.join(format!("{name}.mp4"));
+                    let _ = std::fs::remove_file(&to);
+                    let made = shown_moving(
+                        dirs,
+                        &Video::default(),
+                        &still,
+                        *length,
+                        1080,
+                        &to,
+                        &AtomicBool::new(false),
+                        &mut |_| {},
+                    );
+                    println!("{name}: {made:?} in {:.1} s", begun.elapsed().as_secs_f64());
+                    assert!(made.is_ok());
+                });
+            }
+        });
     }
 }

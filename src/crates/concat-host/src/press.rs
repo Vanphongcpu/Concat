@@ -47,9 +47,10 @@ struct Story {
     link: String,
 }
 
-/// Photographs the papers have for `words`, in Vietnamese, of the countries in
-/// `nation` where that names any. None is no trouble; that nobody answered is.
-pub fn photographs(words: &str, nation: &str, stop: &AtomicBool) -> Result<Vec<Item>, Trouble> {
+/// Pieces the papers have on `words`, in Vietnamese, of the countries in
+/// `nation` where that names any, the nearest first. None is no trouble; that
+/// nobody answered is.
+fn stories(words: &str, nation: &str, stop: &AtomicBool) -> Result<Vec<Story>, Trouble> {
     let mut found: Vec<(f64, Story)> = Vec::new();
     let mut why = None;
     // At home everything is of Vietnam: it tells nothing apart.
@@ -113,9 +114,106 @@ pub fn photographs(words: &str, nation: &str, stop: &AtomicBool) -> Result<Vec<I
     if found.is_empty() {
         return why.map_or(Ok(Vec::new()), Err);
     }
+    Ok(found.into_iter().map(|(_, story)| story).collect())
+}
+
+/// A piece in a paper, to be read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Piece {
+    pub title: String,
+    pub link: String,
+    pub paper: String,
+    /// When it was printed, as it says.
+    pub day: String,
+    /// Its paragraphs, the first of them.
+    pub told: Vec<String>,
+}
+
+/// What the papers print on `words`, opened: no more than `most` of them.
+pub fn pieces(
+    words: &str,
+    nation: &str,
+    most: usize,
+    stop: &AtomicBool,
+) -> Result<Vec<Piece>, Trouble> {
+    let mut found = stories(words, nation, stop)?;
+    found.truncate(most);
+    Ok(std::thread::scope(|scope| {
+        let hands: Vec<_> = (found.iter())
+            .map(|story| {
+                scope.spawn(move || match get(&story.link, None, 6 << 20) {
+                    Ok(page) => read(&String::from_utf8_lossy(&page), story),
+                    Err(trouble) => {
+                        log::info!("footage: a piece would not open: {trouble:?}");
+                        None
+                    }
+                })
+            })
+            .collect();
+        (hands.into_iter())
+            .filter_map(|hand| hand.join().ok().flatten())
+            .collect()
+    }))
+}
+
+fn paper_of(link: &str) -> String {
+    (link.split("://").nth(1))
+        .and_then(|rest| rest.split('/').next())
+        .unwrap_or_default()
+        .trim_start_matches("www.")
+        .to_owned()
+}
+
+/// The words of a piece; none where there are none to speak of.
+fn read(page: &str, story: &Story) -> Option<Piece> {
+    const PARTS: usize = 14;
+    let day = (page.split("<time").nth(1))
+        .and_then(|time| field(time.split('>').next()?, "datetime"))
+        .or_else(|| {
+            let meta = page
+                .split("<meta")
+                .find(|meta| meta.contains("article:published_time"))?;
+            field(meta.split('>').next()?, "content")
+        })
+        .unwrap_or_default();
+    let mut told: Vec<String> = Vec::new();
+    // The headline above them, however long the list of what else there is.
+    let body = page.split_once("<h1").map_or(page, |(_, rest)| rest);
+    for (tag, end) in [("<h2", "</h2>"), ("<p", "</p>")] {
+        for one in body.split(tag).skip(1) {
+            // Not another whose name begins so.
+            let Some(inside) = one
+                .strip_prefix(['>', ' ', '\n', '\t'])
+                .and_then(|_| one.split_once('>'))
+                .and_then(|(_, rest)| rest.split_once(end))
+            else {
+                continue;
+            };
+            let words = plain(inside.0);
+            let long = words.chars().count();
+            if (50..1200).contains(&long) && told.len() < PARTS && !told.contains(&words) {
+                told.push(words);
+            }
+            if tag == "<h2" {
+                break;
+            }
+        }
+    }
+    (!told.is_empty()).then(|| Piece {
+        title: story.title.clone(),
+        link: story.link.clone(),
+        paper: paper_of(&story.link),
+        day: day.chars().take(16).collect(),
+        told,
+    })
+}
+
+/// Photographs the papers have for `words`: see [`stories`].
+pub fn photographs(words: &str, nation: &str, stop: &AtomicBool) -> Result<Vec<Item>, Trouble> {
+    let found = stories(words, nation, stop)?;
     let pages: Vec<Vec<Item>> = std::thread::scope(|scope| {
         let hands: Vec<_> = (found.iter())
-            .map(|(_, story)| scope.spawn(move || opened(story)))
+            .map(|story| scope.spawn(move || opened(story)))
             .collect();
         (hands.into_iter())
             .map(|hand| hand.join().unwrap_or_default())
@@ -284,11 +382,7 @@ fn opened(story: &Story) -> Vec<Item> {
 fn pictures(page: &str, story: &Story) -> Vec<Item> {
     let mut found: Vec<Item> = Vec::new();
     let mut names: Vec<String> = Vec::new();
-    let paper = (story.link.split("://").nth(1))
-        .and_then(|rest| rest.split('/').next())
-        .unwrap_or_default()
-        .trim_start_matches("www.")
-        .to_owned();
+    let paper = paper_of(&story.link);
     let mut add = |url: String, under: &str| {
         let bare = url.to_lowercase();
         let sign = ["logo", "default", "placeholder", "icon", ".svg", ".gif"]
@@ -457,6 +551,23 @@ fn letter(sign: &str) -> Option<char> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_piece_is_read() {
+        let long = "Kim ngạch xuất khẩu của cả nước đạt 463,7 tỷ USD, tăng 25,9% so với cùng kỳ năm trước.";
+        let page = format!(
+            "<p>{long} Ở đầu trang.</p><h1>Tít</h1><time datetime=\"2026-10-28 13:19\">x</time>\
+             <h2 class=a>{long} Tóm tắt.</h2><path d=1><p>Ngắn.</p><p class=b>{long}</p>"
+        );
+        let story = Story {
+            title: "Tít".into(),
+            link: "https://www.a.vn/1.htm".into(),
+        };
+        let piece = read(&page, &story).expect("read");
+        assert_eq!(piece.paper, "a.vn");
+        assert_eq!(piece.day, "2026-10-28 13:19");
+        assert_eq!(piece.told, [format!("{long} Tóm tắt."), long.to_owned()]);
+    }
 
     #[test]
     fn a_list_is_read_however_it_is_written() {

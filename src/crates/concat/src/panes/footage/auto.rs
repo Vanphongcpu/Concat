@@ -34,10 +34,12 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use concat_host::drawn::Card;
 use concat_host::eye::{self, Eye};
 use concat_host::footage::{self, Crop, Details, Tongue, Transcript, Trouble, Video};
 use concat_host::gemini::{self, Near};
 use concat_host::look::{self, Sheet};
+use concat_host::press;
 use concat_host::script::{self, Sort};
 use concat_host::stock::Item;
 
@@ -58,6 +60,14 @@ const RETOLD: usize = 4;
 const TALES: usize = 8;
 const TALES_AT_ONCE: usize = 4;
 const TALE: f64 = 2700.0;
+/// How many passages are planned for in one question, and how many are held
+/// against the papers in one.
+const PLANNED: usize = 45;
+const PAPERED: usize = 9;
+/// How long a page of a paper is up at the least and at the most, and how long
+/// a few words are.
+const PAGES: (f64, f64) = (5.0, 13.0);
+const CARDS: f64 = 14.0;
 /// How many searches of channels are made for them at the most.
 const ASKED: usize = 40;
 /// How much of a narration the libraries' films may show at the most: they
@@ -449,6 +459,8 @@ struct Open {
     /// Every search made for it, and the names they brought.
     tried: Vec<String>,
     titles: Vec<String>,
+    /// What it could be shown by that nobody filmed.
+    plan: gemini::Plan,
 }
 
 /// What some passages are of, looked for once for all of them.
@@ -664,6 +676,7 @@ fn by_sight(
         turned: AtomicUsize::new(0),
         busy: AtomicUsize::new(0),
         laid: Mutex::default(),
+        drawn: Mutex::default(),
         spare: Mutex::default(),
         most: AtomicUsize::new(OFTEN),
     };
@@ -676,6 +689,7 @@ fn by_sight(
             near: Near::Same,
             tried: Vec::new(),
             titles: Vec::new(),
+            plan: gemini::Plan::default(),
         })
         .collect();
     for Open { task, .. } in &open {
@@ -693,14 +707,27 @@ fn by_sight(
     // A thing is in the libraries under its own name. What happened is shown
     // by those who were there: videos of the very event first, all of them
     // looked through. A place that has a name is in photographs of it.
+    // What is best told by a paper, or by a number as large as the screen,
+    // is told so before anything like it is found.
+    sieve.planned(asker, &mut open)?;
+    open = sieve.papered(asker, open, true)?;
+    open = sieve.carded(open, true);
     open = sieve.symbols(asker, open, false)?;
     open = sieve.pictured(asker, open, Sort::Place)?;
     sieve.most.store(RETOLD, Ordering::Relaxed);
     open = sieve.retold(asker, open)?;
     sieve.most.store(OFTEN, Ordering::Relaxed);
+    open = sieve.papered(asker, open, false)?;
     for near in [Near::Same, Near::Akin, Near::Kind] {
         if open.is_empty() {
             break;
+        }
+        if near == Near::Kind {
+            // A few true words sooner than a film of something like it.
+            open = sieve.carded(open, false);
+            if open.is_empty() {
+                break;
+            }
         }
         if near != Near::Same {
             sieve.doing(tf("footage.doAgain", &[&open.len()]));
@@ -766,6 +793,8 @@ struct Sieve<'a> {
     busy: AtomicUsize,
     /// What the libraries' films laid by now are of.
     laid: Mutex<Vec<String>>,
+    /// The passages shown by something drawn here.
+    drawn: Mutex<HashSet<i32>>,
     /// What was good and not needed where it was found.
     spare: Mutex<Vec<Spare>>,
     /// How many scenes one video may give by now.
@@ -795,6 +824,191 @@ impl Sieve<'_> {
 
     fn settle(&self, id: i32, settled: Settled) {
         (self.tell)(ScriptMsg::Settled(self.run, id, settled));
+    }
+
+    /// Asks what each passage could be shown by that nobody filmed.
+    fn planned(&self, asker: &Asker, open: &mut [Open]) -> Result<(), Failed> {
+        self.doing(t("footage.doPlan"));
+        for few in open.chunks_mut(PLANNED) {
+            let needed: Vec<gemini::Needed> = few.iter().map(|one| needed(&one.task)).collect();
+            let plans = gemini::planned(&asker.gemini, self.about, &needed, &asker.stop);
+            halted(asker)?;
+            match plans {
+                Ok(plans) => {
+                    for (one, plan) in few.iter_mut().zip(plans) {
+                        log::info!("footage: passage {}: {plan:?}", one.task.id);
+                        one.plan = plan;
+                    }
+                }
+                Err(why) => {
+                    log::warn!("footage: nothing is to be drawn: {why:?}");
+                    if !self.passes(&why) {
+                        return Err(silent(asker, &why));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether another drawn scene may stand at `id`: not a third in a row.
+    fn room_to_draw(&self, id: i32) -> bool {
+        let drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
+        let is = |by: i32| drawn.contains(&(id + by));
+        !(is(-1) && is(-2) || is(-1) && is(1) || is(1) && is(2))
+    }
+
+    fn drawn(&self, one: &Open, details: Details, why: String) {
+        let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
+        drawn.insert(one.task.id);
+        drop(drawn);
+        let chosen = Chosen {
+            details: Arc::new(details),
+            at: 0.0,
+            until: 0.0,
+            sure: true,
+            why,
+        };
+        self.settle(one.task.id, Settled::Found(chosen, Vec::new(), Vec::new()));
+    }
+
+    /// Shows passages by pieces in the papers that bear them out: with
+    /// `first` those that are best shown so.
+    fn papered(
+        &self,
+        asker: &mut Asker,
+        open: Vec<Open>,
+        first: bool,
+    ) -> Result<Vec<Open>, Failed> {
+        let fits = |one: &Open| {
+            let seconds = one.task.sought.seconds;
+            !one.plan.paper.is_empty()
+                && (!first || one.plan.first)
+                && (PAGES.0..=PAGES.1).contains(&seconds)
+                && self.room_to_draw(one.task.id)
+        };
+        let (scenes, mut lacking): (Vec<Open>, Vec<Open>) = open.into_iter().partition(fits);
+        if scenes.is_empty() || concat_host::drawn::browser().is_none() {
+            lacking.extend(scenes);
+            lacking.sort_by_key(|one| one.task.id);
+            return Ok(lacking);
+        }
+        self.doing(tf("footage.doPapers", &[&scenes.len()]));
+        let mut scenes: VecDeque<Open> = scenes.into();
+        let stop = &*asker.stop;
+        while !scenes.is_empty() {
+            let few: Vec<Open> = scenes.drain(..scenes.len().min(PAPERED)).collect();
+            let mut asked: Vec<gemini::Borne> = Vec::new();
+            for part in few.chunks(3) {
+                let found: Vec<_> = std::thread::scope(|scope| {
+                    let hands: Vec<_> = (part.iter())
+                        .map(|one| {
+                            let (plan, nation) = (&one.plan, &one.task.nation);
+                            scope.spawn(move || press::pieces(&plan.paper, nation, 3, stop))
+                        })
+                        .collect();
+                    hands.into_iter().map(|hand| hand.join()).collect()
+                });
+                halted(asker)?;
+                for (one, found) in part.iter().zip(found) {
+                    let pieces = match found {
+                        Ok(Ok(pieces)) => pieces,
+                        Ok(Err(why)) => {
+                            log::info!("footage: no papers for {:?}: {why:?}", one.plan.paper);
+                            Vec::new()
+                        }
+                        Err(_) => Vec::new(),
+                    };
+                    asked.push(gemini::Borne {
+                        text: one.task.text.clone(),
+                        want: one.plan.want.clone(),
+                        pieces,
+                    });
+                }
+            }
+            let quotes = if asked.iter().all(|one| one.pieces.is_empty()) {
+                vec![None; few.len()]
+            } else {
+                match gemini::quoted(&asker.gemini, self.about, &asked, stop) {
+                    Ok(quotes) => quotes,
+                    Err(why) => {
+                        halted(asker)?;
+                        log::warn!("footage: the papers were not read: {why:?}");
+                        if !self.passes(&why) {
+                            return Err(silent(asker, &why));
+                        }
+                        vec![None; few.len()]
+                    }
+                }
+            };
+            halted(asker)?;
+            let mut held: HashSet<String> = HashSet::new();
+            for ((one, asked), quote) in few.into_iter().zip(asked).zip(quotes) {
+                let shown = quote.and_then(|(at, quote)| {
+                    let piece = asked.pieces.get(at)?;
+                    let card = Card::Page {
+                        link: piece.link.clone(),
+                        quote: quote.clone(),
+                    }
+                    .fitted(one.task.sought.seconds)?;
+                    // The same words are not marked twice.
+                    let new = held.insert(quote.clone());
+                    let may = new && self.room_to_draw(one.task.id);
+                    let there = may
+                        && concat_host::drawn::can_be_shown(
+                            self.reader.dirs,
+                            &piece.link,
+                            &quote,
+                            stop,
+                        );
+                    there.then(|| (card, piece.clone(), quote))
+                });
+                halted(asker)?;
+                let Some((card, piece, quote)) = shown else {
+                    lacking.push(one);
+                    continue;
+                };
+                log::info!(
+                    "footage: passage {}: a paper, {} {:?}: {quote:?}",
+                    one.task.id,
+                    piece.link,
+                    piece.title
+                );
+                let why = tf("footage.autoPaper", &[&piece.paper, &quote]);
+                let title = format!("{} · {}", piece.paper, piece.title);
+                self.drawn(
+                    &one,
+                    drawn_here(card, title, &piece.paper, &piece.link),
+                    why,
+                );
+            }
+        }
+        lacking.sort_by_key(|one| one.task.id);
+        Ok(lacking)
+    }
+
+    /// Shows passages by a few large words: with `strong` those that are best
+    /// shown so, and else those nothing was found for.
+    fn carded(&self, open: Vec<Open>, strong: bool) -> Vec<Open> {
+        let mut lacking = Vec::new();
+        for one in open {
+            let may = (!strong || one.plan.strong) && self.room_to_draw(one.task.id);
+            // One is not looked at for longer than that.
+            let long = one.task.sought.seconds > CARDS;
+            let card = one.plan.card.clone().filter(|_| may && !long);
+            let Some(card) = card else {
+                lacking.push(one);
+                continue;
+            };
+            log::info!("footage: passage {}: drawn here, {card:?}", one.task.id);
+            let title = format!("{} · {}", t("footage.card"), card.told());
+            self.drawn(
+                &one,
+                drawn_here(card, title, "Concat", ""),
+                t("footage.autoCard"),
+            );
+        }
+        lacking
     }
 
     /// Something else to look for, a step further away.
@@ -2496,6 +2710,29 @@ fn photograph(item: &Item) -> Option<Details> {
     }))
 }
 
+/// A scene drawn here, as something to pick.
+fn drawn_here(card: Card, title: String, whose: &str, page: &str) -> Details {
+    let mark = concat_host::media::fnv1a(format!("{card:?}").as_bytes()) & 0xff_ffff_ffff;
+    let press = matches!(card, Card::Page { .. });
+    Details::kept(Video {
+        id: format!("b{mark:010x}"),
+        title: title.chars().take(200).collect(),
+        channel: whose.to_owned(),
+        still: Some(footage::Still {
+            page: page.to_owned(),
+            license: if press {
+                "Trang báo, có bản quyền".into()
+            } else {
+                String::new()
+            },
+            press,
+            card: Some(card),
+            ..footage::Still::default()
+        }),
+        ..Video::default()
+    })
+}
+
 /// Whether each scene has all it is to be shown by, and one more to fall
 /// back on.
 fn served(scenes: &[Open], offered: &[Vec<Offered>]) -> bool {
@@ -3315,6 +3552,7 @@ mod tests {
             near: Near::Same,
             tried: Vec::new(),
             titles: Vec::new(),
+            plan: gemini::Plan::default(),
         }
     }
 
