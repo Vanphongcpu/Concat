@@ -10,6 +10,9 @@
 //! none. See `concat_host::script` for the passages and their words, and
 //! `concat_host::gemini` for who cuts and words them best.
 
+use std::sync::PoisonError;
+use std::time::{Duration, Instant};
+
 use concat_doc::model::{LaneId, Media};
 use concat_host::footage::Tongue;
 use concat_host::gemini;
@@ -133,6 +136,8 @@ struct Passage {
     /// What its picture is to show, and whether any of the kind will do.
     see: String,
     common: bool,
+    /// Where it is looked for first.
+    sort: script::Sort,
     /// Whose names tell that it is the right one, and of what countries.
     who: String,
     nation: String,
@@ -537,6 +542,7 @@ impl FootagePane {
                             vi: passage.vi.clone(),
                             see: passage.see.clone(),
                             common: passage.common,
+                            sort: passage.sort,
                             who: passage.who.clone(),
                             nation: passage.nation.clone(),
                             signs: passage.signs.clone(),
@@ -599,6 +605,7 @@ impl FootagePane {
                 vi: written.vi,
                 see: written.see,
                 common: written.common,
+                sort: written.sort,
                 who: written.who,
                 nation: written.nation,
                 signs: written.signs,
@@ -1037,6 +1044,7 @@ impl FootagePane {
                 text: passage.text.clone(),
                 see: passage.see.clone(),
                 common: passage.common,
+                sort: passage.sort,
                 who: passage.who.clone(),
                 nation: passage.nation.clone(),
                 signs: passage.signs.clone(),
@@ -1881,8 +1889,8 @@ pub(super) struct Asker {
     commons: bool,
     /// Of YouTube's the favourite channels' alone.
     only: bool,
-    /// The papers turned a search away: left alone by everyone for the rest.
-    press_shut: Arc<AtomicBool>,
+    /// When the world's papers turned a search away.
+    press_shut: Arc<Mutex<Option<Instant>>>,
     /// Marks and running lines at a picture's edge are left out of it.
     pub(super) reframe: bool,
     /// What only is there to be looked at goes a little slower.
@@ -1974,17 +1982,28 @@ impl Asker {
         }
     }
 
-    /// Photographs for `words`, in English: the papers' of the event, and the
-    /// free libraries' of the people, ships and places.
-    pub(super) fn photographs(&mut self, words: &str) -> Vec<Item> {
-        let mut press = Vec::new();
-        if !self.commons && !self.press_shut.load(Ordering::Relaxed) {
-            match stock::press(words, &self.stop) {
+    /// Photographs for `words`, in English, and `vi`, in Vietnamese: the
+    /// papers' of the event, and the free libraries' of the people, ships and
+    /// places.
+    pub(super) fn photographs(&mut self, words: &str, vi: &str) -> Vec<Item> {
+        let mut press: Vec<Item> = Vec::new();
+        if !self.commons {
+            // Vietnam's own first; one that is silent shuts nobody else out.
+            match concat_host::press::photographs(vi, &self.stop) {
                 Ok(items) => press = items,
-                Err(trouble) => {
-                    log::warn!("footage: no papers' photographs: {trouble:?}");
-                    // Busy it is for a while, and the wait for it is long.
-                    self.press_shut.store(true, Ordering::Relaxed);
+                Err(trouble) => log::warn!("footage: Vietnam's papers gave nothing: {trouble:?}"),
+            }
+            if !words.is_empty() && self.press_waits() {
+                match stock::press(words, &self.stop) {
+                    Ok(items) => press.extend(items),
+                    Err(trouble) => {
+                        log::warn!("footage: no papers' photographs: {trouble:?}");
+                        let mut shut = self
+                            .press_shut
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner);
+                        *shut = Some(Instant::now());
+                    }
                 }
             }
         }
@@ -1995,6 +2014,7 @@ impl Asker {
             .collect();
         shelves.push((Source::Commons, Vec::new()));
         shelves.push((Source::Openverse, Vec::new()));
+        let words = if words.is_empty() { vi } else { words };
         for (source, keys) in shelves {
             let mut why = None;
             let found = self.shelf(source, Kind::Photo, &keys, words, 8, 0.0, &mut why);
@@ -2028,6 +2048,17 @@ impl Asker {
             }
             found.extend(one.into_iter().chain(other));
         }
+    }
+
+    /// Whether the world's papers are asked: turned away, they are let be for
+    /// some minutes.
+    fn press_waits(&self) -> bool {
+        const REST: Duration = Duration::from_secs(180);
+        let shut = self
+            .press_shut
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        shut.is_none_or(|at| at.elapsed() > REST)
     }
 
     /// The free libraries' films for `words`, long enough and sharp enough.

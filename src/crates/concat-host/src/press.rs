@@ -1,0 +1,453 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
+
+//! Newspapers' photographs of what a passage is about.
+//!
+//! Three ways to them, none of which wants a key: the lists of new pieces
+//! papers give out for programs to read, a paper's own search where its
+//! robots.txt lets one in, and GDELT's list of what the world's papers print
+//! ([`crate::stock::press`]). One that does not answer is no reason to leave
+//! the others. From each piece come the picture it is shown by and those
+//! within it, with what is written under them: that says who is in them.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use crate::stock::{File, Item, Kind, Source, Trouble, encoded, get};
+
+/// What papers give out of their new pieces: some days' worth each.
+const FEEDS: [&str; 12] = [
+    "https://vnexpress.net/rss/thoi-su.rss",
+    "https://vnexpress.net/rss/the-gioi.rss",
+    "https://vnexpress.net/rss/kinh-doanh.rss",
+    "https://tuoitre.vn/rss/thoi-su.rss",
+    "https://tuoitre.vn/rss/the-gioi.rss",
+    "https://tuoitre.vn/rss/kinh-doanh.rss",
+    "https://thanhnien.vn/rss/thoi-su.rss",
+    "https://thanhnien.vn/rss/the-gioi.rss",
+    "https://thanhnien.vn/rss/kinh-te.rss",
+    "https://vietnamnet.vn/thoi-su.rss",
+    "https://vietnamnet.vn/the-gioi.rss",
+    "https://vietnamnet.vn/kinh-doanh.rss",
+];
+/// How long what they gave is good for.
+const FRESH: Duration = Duration::from_secs(1200);
+/// How many pieces are opened for one search, and how many pictures are
+/// taken from within one.
+const OPENED: usize = 6;
+const WITHIN: usize = 3;
+/// How much of what is looked for a title is to have.
+const NEAR: f64 = 0.5;
+
+/// A piece in a paper.
+#[derive(Clone, Debug, PartialEq)]
+struct Story {
+    title: String,
+    link: String,
+}
+
+/// Photographs the papers have for `words`, in Vietnamese. None is no
+/// trouble; that nobody answered is.
+pub fn photographs(words: &str, stop: &AtomicBool) -> Result<Vec<Item>, Trouble> {
+    let mut found: Vec<(f64, Story)> = Vec::new();
+    let mut why = None;
+    for phrase in words.split(',').map(str::trim).take(2) {
+        if phrase.is_empty() || stop.load(Ordering::Relaxed) {
+            continue;
+        }
+        let mut add = |stories: Vec<Story>, least: f64| {
+            for story in stories {
+                let near = nearness(phrase, &story.title);
+                if near >= least && found.iter().all(|(_, held)| held.link != story.link) {
+                    found.push((near, story));
+                }
+            }
+        };
+        add(fed(stop), NEAR);
+        match searched(phrase) {
+            // It gives its newest where it has nothing.
+            Ok(stories) => add(stories, 0.2),
+            Err(trouble) => why = Some(trouble),
+        }
+    }
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    found.truncate(OPENED);
+    if found.is_empty() {
+        return why.map_or(Ok(Vec::new()), Err);
+    }
+    let pages: Vec<Vec<Item>> = std::thread::scope(|scope| {
+        let hands: Vec<_> = (found.iter())
+            .map(|(_, story)| scope.spawn(move || opened(story)))
+            .collect();
+        (hands.into_iter())
+            .map(|hand| hand.join().unwrap_or_default())
+            .collect()
+    });
+    // One of each piece in turn.
+    let most = pages.iter().map(Vec::len).max().unwrap_or(0);
+    Ok((0..most)
+        .flat_map(|nth| pages.iter().filter_map(move |items| items.get(nth).cloned()))
+        .collect())
+}
+
+/// How much of `words` is in `title`, pairs of syllables counted: a
+/// Vietnamese word is most often two of them, and one alone is in anything.
+fn nearness(words: &str, title: &str) -> f64 {
+    let (words, title) = (crate::footage::heard(words), crate::footage::heard(title));
+    let has = |part: &[String]| title.windows(part.len()).any(|there| there == part);
+    if words.len() < 2 {
+        return f64::from(u8::from(!words.is_empty() && has(&words)));
+    }
+    let pairs = words.windows(2);
+    let count = pairs.len() as f64;
+    pairs.filter(|pair| has(pair)).count() as f64 / count
+}
+
+/// The new pieces of all the papers, asked for once in a while.
+fn fed(stop: &AtomicBool) -> Vec<Story> {
+    static HELD: Mutex<Option<(Instant, Vec<Story>)>> = Mutex::new(None);
+    // A test on this machine asks nobody else.
+    if crate::stock::on_test().is_some() {
+        return Vec::new();
+    }
+    let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((at, stories)) = &*held
+        && at.elapsed() < FRESH
+    {
+        return stories.clone();
+    }
+    let mut all: Vec<Story> = Vec::new();
+    for few in FEEDS.chunks(4) {
+        if stop.load(Ordering::Relaxed) {
+            return all;
+        }
+        let lists: Vec<_> = std::thread::scope(|scope| {
+            let hands: Vec<_> = (few.iter())
+                .map(|url| scope.spawn(move || get(url, None, 8 << 20)))
+                .collect();
+            hands.into_iter().map(|hand| hand.join()).collect()
+        });
+        for (url, list) in few.iter().zip(lists) {
+            match list {
+                Ok(Ok(bytes)) => all.extend(listed(&String::from_utf8_lossy(&bytes))),
+                Ok(Err(trouble)) => log::info!("footage: {url} gave nothing: {trouble:?}"),
+                Err(_) => {}
+            }
+        }
+    }
+    log::info!("footage: {} new pieces in the papers' lists", all.len());
+    *held = Some((Instant::now(), all.clone()));
+    all
+}
+
+/// The pieces in a paper's list.
+fn listed(list: &str) -> Vec<Story> {
+    (list.split("<item>").skip(1))
+        .filter_map(|item| {
+            let title = plain(between(item, "<title>", "</title>")?);
+            let link = plain(between(item, "<link>", "</link>")?);
+            (link.starts_with("https://") && !title.is_empty()).then_some(Story { title, link })
+        })
+        .collect()
+}
+
+/// What a paper's own search finds. Dân trí's: others' robots.txt keep
+/// programs out of theirs.
+fn searched(words: &str) -> Result<Vec<Story>, Trouble> {
+    let at = crate::stock::on_test().unwrap_or_else(|| "https://dantri.com.vn".to_owned());
+    let page = get(
+        &format!("{at}/tim-kiem/{}.htm", encoded(words)),
+        None,
+        8 << 20,
+    )?;
+    Ok(results(&String::from_utf8_lossy(&page), &at))
+}
+
+fn results(page: &str, at: &str) -> Vec<Story> {
+    let mut found: Vec<Story> = Vec::new();
+    for one in page.split("<article").skip(1).take(20) {
+        let one = one.split("</article>").next().unwrap_or(one);
+        let (Some(title), Some(link)) = (field(one, "alt"), field(one, "href")) else {
+            continue;
+        };
+        let link = if link.starts_with('/') {
+            format!("{at}{link}")
+        } else {
+            link
+        };
+        if link.starts_with("http") && found.iter().all(|held| held.link != link) {
+            found.push(Story { title, link });
+        }
+    }
+    found
+}
+
+/// The pictures of a piece.
+fn opened(story: &Story) -> Vec<Item> {
+    match get(&story.link, None, 6 << 20) {
+        Ok(page) => pictures(&String::from_utf8_lossy(&page), story),
+        Err(trouble) => {
+            log::info!("footage: a piece would not open: {trouble:?}");
+            Vec::new()
+        }
+    }
+}
+
+fn pictures(page: &str, story: &Story) -> Vec<Item> {
+    let mut found: Vec<Item> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
+    let paper = (story.link.split("://").nth(1))
+        .and_then(|rest| rest.split('/').next())
+        .unwrap_or_default()
+        .trim_start_matches("www.")
+        .to_owned();
+    let mut add = |url: String, under: &str| {
+        let bare = url.to_lowercase();
+        let sign = ["logo", "default", "placeholder", "icon", ".svg", ".gif"]
+            .iter()
+            .any(|sign| bare.contains(sign));
+        // The same picture is had in several sizes, by one name.
+        let name = (bare.split('?').next().unwrap_or(&bare))
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        if !url.starts_with("http") || sign || names.contains(&name) {
+            return;
+        }
+        names.push(name);
+        let title = if under.is_empty() || story.title.contains(under) {
+            story.title.clone()
+        } else {
+            format!("{under} — {}", story.title)
+        };
+        found.push(Item {
+            id: format!(
+                "press-p-{:x}",
+                crate::media::fnv1a(url.as_bytes())
+            ),
+            source: Source::Press,
+            kind: Kind::Photo,
+            title: title.chars().take(260).collect(),
+            author: paper.clone(),
+            license: "Ảnh báo chí, có bản quyền".into(),
+            page: story.link.clone(),
+            duration: 0.0,
+            width: 0,
+            height: 0,
+            thumb: url.clone(),
+            files: vec![File { lines: 0, url }],
+            listing: String::new(),
+        });
+    };
+    // Those within have their words under them, and are whole.
+    for figure in page.split("<figure").skip(1).take(WITHIN) {
+        let figure = figure.split("</figure>").next().unwrap_or(figure);
+        let url = ["data-original", "data-src", "content", "src"]
+            .iter()
+            .filter_map(|name| field(figure, name))
+            .find(|url| url.starts_with("http"));
+        let under = (figure.split("<figcaption").nth(1))
+            .and_then(|rest| rest.split_once('>'))
+            .map(|(_, rest)| plain(rest))
+            .unwrap_or_default();
+        if let Some(url) = url {
+            add(url, &under);
+        }
+    }
+    let shown = (page.split("<meta"))
+        .find(|meta| meta.split('>').next().unwrap_or("").contains("\"og:image\""))
+        .and_then(|meta| field(meta.split('>').next().unwrap_or(""), "content"));
+    if let Some(url) = shown {
+        add(url, "");
+    }
+    found
+}
+
+fn between<'a>(text: &'a str, from: &str, to: &str) -> Option<&'a str> {
+    text.split_once(from)?.1.split_once(to).map(|(inside, _)| inside)
+}
+
+/// What a tag's `name="…"` says; the first of them.
+fn field(text: &str, name: &str) -> Option<String> {
+    let mut from = 0;
+    while let Some(at) = text[from..].find(name) {
+        let at = from + at;
+        from = at + name.len();
+        // Not the end of a longer name.
+        if !text[..at].ends_with(|c: char| c.is_whitespace()) {
+            continue;
+        }
+        let rest = text[from..].trim_start();
+        let Some(rest) = rest.strip_prefix('=') else {
+            continue;
+        };
+        let rest = rest.trim_start();
+        let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''));
+        let Some(quote) = quote else { continue };
+        let value = rest[1..].split(quote).next().unwrap_or_default();
+        return Some(plain(value));
+    }
+    None
+}
+
+/// Words out of a page's: no tags, and its signs as the letters they are.
+fn plain(text: &str) -> String {
+    let text = text.replace("<![CDATA[", "").replace("]]>", "");
+    let mut bare = String::with_capacity(text.len());
+    let mut inside = false;
+    for c in text.chars() {
+        match c {
+            '<' => inside = true,
+            '>' if inside => {
+                inside = false;
+                bare.push(' ');
+            }
+            _ if !inside => bare.push(c),
+            _ => {}
+        }
+    }
+    let mut out = String::with_capacity(bare.len());
+    let mut rest = bare.as_str();
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let sign = (rest.find(';').filter(|end| *end <= 10))
+            .and_then(|end| Some((letter(&rest[1..end])?, end)));
+        match sign {
+            Some((c, end)) => {
+                out.push(c);
+                rest = &rest[end + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The letter a page's sign stands for: by its number, or a letter with a
+/// mark over it by both their names, as Vietnamese ones are written.
+fn letter(sign: &str) -> Option<char> {
+    if let Some(number) = sign.strip_prefix('#') {
+        let code = match number.strip_prefix(['x', 'X']) {
+            Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+            None => number.parse().ok()?,
+        };
+        return char::from_u32(code);
+    }
+    match sign {
+        "amp" => return Some('&'),
+        "quot" | "ldquo" | "rdquo" => return Some('"'),
+        "apos" | "lsquo" | "rsquo" => return Some('\''),
+        "lt" => return Some('<'),
+        "gt" => return Some('>'),
+        "nbsp" => return Some(' '),
+        "ndash" | "mdash" => return Some('–'),
+        "hellip" => return Some('…'),
+        _ => {}
+    }
+    let first = sign.chars().next().filter(char::is_ascii_alphabetic)?;
+    let mark = match &sign[1..] {
+        "grave" => '\u{300}',
+        "acute" => '\u{301}',
+        "circ" => '\u{302}',
+        "tilde" => '\u{303}',
+        _ => return None,
+    };
+    unicode_normalization::char::compose(first, mark)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_list_is_read_however_it_is_written() {
+        let list = "<rss><item><title><![CDATA[Vỉa h&egrave; &amp; đường]]></title>\
+            <link>https://a.vn/1.htm</link></item>\
+            <item><title>Hai\n đoàn</title><link><![CDATA[https://b.vn/2.htm]]></link></item>\
+            <item><title>Không có đường dẫn</title></item></rss>";
+        let found = listed(list);
+        let told: Vec<(&str, &str)> = (found.iter())
+            .map(|one| (one.title.as_str(), one.link.as_str()))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                ("Vỉa hè & đường", "https://a.vn/1.htm"),
+                ("Hai đoàn", "https://b.vn/2.htm")
+            ]
+        );
+    }
+
+    #[test]
+    fn a_title_is_near_by_its_words_in_pairs() {
+        let near = |title: &str| nearness("Phan Văn Giang", title);
+        assert!(near("Đại tướng Phan Văn Giang tiếp khách") > 0.99);
+        assert!(near("Văn phòng ở Hà Giang") < 0.01);
+        assert!(nearness("AEON", "AEON Mall Huế") > 0.99);
+        assert!(nearness("", "gì cũng được") < 0.01);
+    }
+
+    #[test]
+    fn a_piece_gives_its_pictures_with_what_is_under_them() {
+        let story = Story {
+            title: "Hai nước hội đàm".into(),
+            link: "https://www.bao.vn/bai.htm".into(),
+        };
+        let page = r#"<meta property="og:image" content="https://cdn/zoom/to.jpg?w=1200&amp;h=0" />
+            <figure class="x"><img src="data:image/svg+xml,a" data-original="https://cdn/a.webp" title="t">
+            <figcaption class="c"><p>Hai bộ trưởng bắt tay</p></figcaption></figure>
+            <figure><img src="https://cdn/thumb/to.jpg"></figure>
+            <figure><img src="https://cdn/logo.png"></figure>"#;
+        let found = pictures(page, &story);
+        let told: Vec<(&str, &str)> = (found.iter())
+            .map(|one| (one.title.as_str(), one.thumb.as_str()))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                (
+                    "Hai bộ trưởng bắt tay — Hai nước hội đàm",
+                    "https://cdn/a.webp"
+                ),
+                ("Hai nước hội đàm", "https://cdn/thumb/to.jpg"),
+            ]
+        );
+        assert_eq!(found[0].author, "bao.vn");
+        assert_eq!(found[0].source, Source::Press);
+    }
+
+    /// The papers themselves: `cargo test … papers_answer -- --ignored`.
+    #[test]
+    #[ignore = "asks the papers over the network"]
+    fn the_papers_answer() {
+        let stop = AtomicBool::new(false);
+        for words in ["Phan Văn Giang Koizumi Shinjiro", "cảng Cát Lái", "AEON Mall"] {
+            let found = photographs(words, &stop).expect("an answer");
+            println!("== {words}: {}", found.len());
+            for item in &found {
+                println!("{} | {} | {}", item.author, item.title, item.thumb);
+            }
+            assert!(!found.is_empty());
+        }
+    }
+
+    #[test]
+    fn what_a_search_found_is_read() {
+        let page = r#"<article class="a"><a href="/bai-1.htm"><img alt="Bài &quot;một&quot;" data-src="x"></a></article>
+            <article><a href="https://x.vn/2.htm"><img data-alt="không" alt="Bài hai"></a></article><article>rỗng</article>"#;
+        let found = results(page, "https://x.vn");
+        assert_eq!(found.len(), 2);
+        assert_eq!(
+            (found[0].title.as_str(), found[0].link.as_str()),
+            ("Bài \"một\"", "https://x.vn/bai-1.htm")
+        );
+        assert_eq!(found[1].title, "Bài hai");
+    }
+}

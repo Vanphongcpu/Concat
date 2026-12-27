@@ -18,6 +18,47 @@
 
 use serde::{Deserialize, Serialize};
 
+/// What a passage is to be shown by, which is where it is looked for first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Sort {
+    /// Someone, or something that happened: of the very ones, or nothing.
+    #[default]
+    Event,
+    /// A place, a building, a company that has a name.
+    Place,
+    /// Any of the kind will do.
+    Thing,
+}
+
+impl Sort {
+    /// By the word a table has for it.
+    fn named(word: &str) -> Option<Sort> {
+        let word = word.trim_matches(['"', '[', ']', '*', '`', '.', ' ']);
+        Some(match word.to_lowercase().as_str() {
+            "sự kiện" | "người" | "nhân vật" | "event" | "person" => Sort::Event,
+            "nơi" | "nơi chốn" | "địa điểm" | "địa danh" | "place" => Sort::Place,
+            "vật" | "cảnh" | "cảnh chung" | "chung" | "thing" => Sort::Thing,
+            _ => return None,
+        })
+    }
+
+    /// Where nobody says: a thing with no name of its own is of a kind, and
+    /// one with a name is of itself.
+    fn guessed(cue: &str) -> Sort {
+        // The countries' own names tell whose it is, and not what.
+        let named = cue.split(',').any(|phrase| {
+            let mut words = phrase.split_whitespace().skip(1);
+            let own = |word: &str| word.chars().next().is_some_and(char::is_uppercase);
+            let mut rest = phrase.to_lowercase();
+            for name in NATIONS.iter().flat_map(|names| names.iter()) {
+                rest = rest.replace(name, " ");
+            }
+            words.any(|word| own(word) && rest.contains(&word.to_lowercase()))
+        });
+        if named { Sort::Event } else { Sort::Thing }
+    }
+}
+
 /// A piece of the narration.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Passage {
@@ -36,6 +77,9 @@ pub struct Passage {
     /// else it is to be of the very people, place or event.
     #[serde(default)]
     pub common: bool,
+    /// Where it is looked for first.
+    #[serde(default)]
+    pub sort: Sort,
     /// Those by whose names it is known to be the right picture, a comma
     /// between two; empty where it is of nobody in particular.
     #[serde(default)]
@@ -75,21 +119,28 @@ pub fn written(script: &str) -> bool {
 }
 
 /// The passages of `script`. Lines of `what is said | Vietnamese words |
-/// English words`, or of `what is said | words`, are taken as they are;
-/// anything else is cut at its sentences.
+/// English words | event, place or thing`, or of fewer of those, are taken as
+/// they are, a long one shown by one of its words after another; anything
+/// else is cut at its sentences.
 pub fn passages(script: &str) -> Vec<Passage> {
     if !written(script) {
         return gathered(&units(script));
     }
     let mut found: Vec<Passage> = Vec::new();
     for line in script.lines().map(plain).filter(|line| !line.is_empty()) {
-        let parts: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+        let mut parts: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
         // The rule under a table's head: what was above it is no passage.
         if (parts.iter()).all(|part| part.chars().all(|c| "-: ".contains(c))) {
             if found.len() == 1 {
                 found.clear();
             }
             continue;
+        }
+        let sort = (parts.len() > 2)
+            .then(|| parts.last().and_then(|last| Sort::named(last)))
+            .flatten();
+        if sort.is_some() {
+            parts.pop();
         }
         let (text, vi, en) = match parts.as_slice() {
             [text] => ((*text).to_owned(), "", ""),
@@ -105,9 +156,58 @@ pub fn passages(script: &str) -> Vec<Passage> {
         if text.is_empty() || text.to_lowercase() == "lời của đoạn" {
             continue;
         }
-        found.push(passage(&text, vi, en));
+        if vi.is_empty() && en.is_empty() {
+            found.push(passage(&text, vi, en));
+        } else {
+            found.extend(cued(&text, vi, en, sort));
+        }
     }
     found
+}
+
+/// A line that says itself what it is to be shown by. One that is said for
+/// long, and has words for more than one picture, has one after another.
+fn cued(text: &str, vi: &str, en: &str, sort: Option<Sort>) -> Vec<Passage> {
+    let cues: Vec<&str> = (vi.split([',', ';']).map(str::trim))
+        .filter(|cue| !cue.is_empty())
+        .collect();
+    let texts = if cues.len() > 1 {
+        parted(text)
+    } else {
+        vec![text.to_owned()]
+    };
+    let count = texts.len();
+    (texts.iter().enumerate())
+        .map(|(nth, text)| {
+            // Its own first, and the others for want of it.
+            let own = if count > 1 { nth % cues.len() } else { 0 };
+            let mut order: Vec<&str> = cues.clone();
+            order.rotate_left(if cues.is_empty() { 0 } else { own });
+            let cue = order.first().copied().unwrap_or_default();
+            let mut passage = passage(text, &order.join(", "), en);
+            passage.sort = sort.unwrap_or_else(|| Sort::guessed(cue));
+            passage.common = passage.sort == Sort::Thing;
+            // The English is of the first of them.
+            passage.see = match (cue, passage.words.as_str()) {
+                ("", en) => en.to_owned(),
+                (cue, en) if own == 0 && !en.is_empty() => format!("{cue} ({en})"),
+                (cue, _) => cue.to_owned(),
+            };
+            if own == 0 || passage.sort == Sort::Thing {
+                passage.signs = passage.words.to_lowercase().replace(',', " ");
+            }
+            if passage.sort == Sort::Event {
+                passage.who = telling(&phrases(cue));
+            }
+            let of = nations(&passage.see);
+            passage.nation = if of.is_empty() && passage.sort == Sort::Event {
+                nations(text).join(", ")
+            } else {
+                of.join(", ")
+            };
+            passage
+        })
+        .collect()
 }
 
 /// Countries as they are named in a video, a title or an answer; the first
@@ -226,6 +326,7 @@ pub(crate) fn passage(text: &str, vi: &str, en: &str) -> Passage {
         vi: if vi.is_empty() { phrases(text) } else { vi },
         see: String::new(),
         common: false,
+        sort: Sort::Event,
         who: String::new(),
         nation: String::new(),
         signs: String::new(),
@@ -403,6 +504,11 @@ fn joined(parts: Vec<Passage>) -> Passage {
     whole.who = names.join(", ");
     whole.signs = signs.join(", ");
     whole.common = parts.iter().all(|part| part.common);
+    if !whole.common && whole.sort == Sort::Thing {
+        whole.sort = (parts.iter().map(|part| part.sort))
+            .find(|sort| *sort != Sort::Thing)
+            .unwrap_or_default();
+    }
     whole
 }
 
@@ -845,20 +951,24 @@ pub fn timed(texts: &[&str], words: &[(f64, String)]) -> Option<Vec<f64>> {
     Some(starts)
 }
 
-/// How the words are to be chosen: said to an assistant, and to Gemini.
-pub(crate) const CHOOSING: &str = "Từ khóa tả thứ nhìn thấy được trong cảnh quay hợp với đoạn đó, không dùng ý trừu tượng, \
-    không lặp lại liên tục một cụm. Từ khóa tiếng Việt gồm 1 đến 2 cụm từ có dấu đầy đủ, mỗi cụm 2 đến 5 tiếng, \
-    cách nhau bằng dấu phẩy, viết như tên video trên YouTube tiếng Việt (ví dụ: tàu sân bay Mỹ, Biển Đỏ). \
-    Từ khóa tiếng Anh gồm 2 đến 4 từ (ví dụ: aircraft carrier at sea).";
-
 /// What to ask an assistant so that its answer can be pasted back.
 pub fn request(script: &str) -> String {
     format!(
-        "Chia kịch bản dưới đây thành từng đoạn ngắn 1 đến 2 câu, giữ nguyên từng chữ, không bỏ câu nào. \
-         Mỗi đoạn viết trên một dòng theo đúng mẫu:\n\
-         lời của đoạn | từ khóa tiếng Việt | từ khóa tiếng Anh\n\n\
-         {CHOOSING} \
-         Chỉ trả về các dòng đó, không thêm lời dẫn hay đánh số.\n\n\
+        "Bạn là đạo diễn hình ảnh dựng video tư liệu. Đọc HẾT bài dưới đây để hiểu bài kể chuyện gì, rồi chia thành từng \
+         dòng, giữ nguyên từng chữ, đúng thứ tự, không bỏ câu nào. Mỗi dòng đọc khoảng 10 giây (20 đến 40 tiếng); câu dài \
+         hơn thì cắt ở dấu phẩy hay dấu chấm phẩy, không bao giờ cắt giữa cụm từ. Mỗi dòng viết đúng mẫu:\n\
+         lời của đoạn | từ khóa tiếng Việt | từ khóa tiếng Anh | loại hình\n\n\
+         - Loại hình là một trong ba chữ: SỰ KIỆN (người có tên, chuyến thăm, cuộc họp, việc đã xảy ra), NƠI (thành phố, \
+         công trình, công ty có tên), VẬT (đồ vật, nghề, cảnh chung, ai quay cũng được).\n\
+         - Từ khóa tiếng Việt: 1 đến 2 cụm có dấu, cách nhau bằng dấu phẩy, viết như tên video trên YouTube. Dòng SỰ KIỆN \
+         phải có tên người, tên nước hay tên sự kiện.\n\
+         - Từ khóa tiếng Anh: 2 đến 5 từ tả đúng cụm đầu, có tên nước khi hình phải là của nước đó (ví dụ: Vietnam garment \
+         factory, Japanese yen banknotes).\n\
+         - Từ khóa tả thứ NHÌN THẤY được khi nghe câu đó. Mấy dòng mở đầu phải là hình của chính chuyện cả bài đang kể. Lời \
+         chào, câu bình luận, câu chuyển ý thì dùng hình của chuyện đang kể ở đó. Nói bóng gió thì lấy nghĩa thật, đừng lấy \
+         nghĩa đen: bàn cờ chính trị không phải quân cờ, dậy sóng không phải sóng biển.\n\
+         - Không lặp một từ khóa ở nhiều dòng liền nhau, trừ khi cùng kể một sự kiện.\n\
+         Chỉ trả về các dòng đó, không thêm lời dẫn, không đánh số, không kẻ bảng.\n\n\
          KỊCH BẢN:\n{}",
         script.trim()
     )
@@ -1202,6 +1312,58 @@ const PLACES: [(&str, &str); 71] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_table_says_what_sort_each_line_is() {
+        let table = "Ông tới Hà Nội sáng nay. | Phan Văn Giang tiếp khách | Phan Van Giang meeting | SỰ KIỆN\n\
+            Đoàn ghé cảng. | cảng Cát Lái | Cat Lai port Vietnam | nơi\n\
+            Tiền về tới tay người dân. | tiền yên Nhật | Japanese yen banknotes | VẬT\n\
+            Câu này không ghi loại hình. | công nhân nhà máy | factory workers";
+        assert!(written(table));
+        let found = passages(table);
+        let told: Vec<(Sort, bool, &str)> = (found.iter())
+            .map(|one| (one.sort, one.common, one.who.as_str()))
+            .collect();
+        assert_eq!(
+            told,
+            [
+                (Sort::Event, false, "Phan Văn Giang"),
+                (Sort::Place, false, ""),
+                (Sort::Thing, true, ""),
+                (Sort::Thing, true, ""),
+            ]
+        );
+        assert_eq!(found[2].nation, "nhật bản");
+        assert_eq!(found[2].signs, "japanese yen banknotes");
+        assert!(found[1].see.contains("cảng Cát Lái"));
+        assert!(found[0].text.ends_with("sáng nay."));
+    }
+
+    #[test]
+    fn a_long_line_is_shown_by_its_words_in_turn() {
+        let said = "một hai ba bốn năm sáu bảy tám chín mười, ".repeat(6);
+        let line = format!("{said} | nhà máy Honda Việt Nam, tiền yên | Honda factory Vietnam | NƠI");
+        let found = passages(&line);
+        assert!(found.len() > 1, "{}", found.len());
+        assert!(found[0].vi.starts_with("nhà máy Honda"));
+        assert!(found[1].vi.starts_with("tiền yên"));
+        let whole: Vec<&str> = found.iter().map(|one| one.text.as_str()).collect();
+        assert_eq!(
+            whole.join(" ").split_whitespace().count(),
+            said.split_whitespace().count()
+        );
+        // With one thing to show it by it is one.
+        let one = passages(&format!("{said} | cảng Cát Lái | Cat Lai port | NƠI"));
+        assert_eq!(one.len(), 1);
+    }
+
+    #[test]
+    fn a_name_of_its_own_is_no_kind_of_thing() {
+        assert_eq!(Sort::guessed("công nhân nhà máy"), Sort::Thing);
+        assert_eq!(Sort::guessed("cảng biển Việt Nam"), Sort::Thing);
+        assert_eq!(Sort::guessed("Tiền yên Nhật Bản"), Sort::Thing);
+        assert_eq!(Sort::guessed("Đại tướng Phan Văn Giang"), Sort::Event);
+    }
 
     #[test]
     fn a_passage_is_looked_for_by_what_can_be_seen() {

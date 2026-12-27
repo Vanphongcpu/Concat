@@ -1,0 +1,55 @@
+# Lỗi đã gặp ở Kho cảnh, đừng lặp lại
+
+**Đọc tệp này trước khi sửa phần tìm cảnh theo kịch bản.** Mỗi lần gặp lỗi mới: ghi thêm
+một mục (thấy gì, vì sao, đã sửa thế nào, lần sau tránh gì). Tiến độ từng bản ở
+[TIEN-DO.md](TIEN-DO.md).
+
+Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội dung riêng của ai vào đây.
+
+## Chọn sai hình
+
+| Thấy gì | Vì sao | Cách làm đúng |
+|---|---|---|
+| Mở bài kể chuyến thăm mà ra cảnh bàn phím, điện thoại | Lời chào, câu bình luận bị coi là "vật", lấy phim kho | Câu nằm trong chuyện nào thì là SỰ KIỆN của chuyện đó. SỰ KIỆN không bao giờ lấy phim Pixabay |
+| Quá nhiều Pixabay (43/57 cảnh ở bản 17) | Pixabay chạy đầu tiên, được tới 70% bài | Tìm video đúng sự kiện trước; phim kho nhiều nhất khoảng 34% (`SIGNS`) |
+| Ảnh gần như không dùng, báo không ra tấm nào | Chỉ tìm ảnh khi đã thiếu; GDELT bận một lần là tắt báo cả lượt | NƠI tìm ảnh ngay từ đầu; hỏi báo Việt Nam trước; nguồn bận chỉ nghỉ vài phút, không kéo nguồn khác tắt theo |
+| Hình hoạt hình, tôn giáo cho "nồi cơm bà con" | Phim Pixabay không hề được nhìn lại trước khi đặt | Mọi cảnh đều qua `judged`, kể cả `Shot::Film`; Pixabay chỉ hỏi loại quay thật |
+| 11/14 cảnh YouTube, ảnh được đặt mà chưa ai soi | Gemini bận thì mã coi như đạt | Hỏi lại, rồi AI trên máy; không ai soi được thì **không đặt** |
+| Cảnh trái ý ở các câu cuối | Bước vớt ép `right: fit.right \|\| last` | Không bao giờ sửa lời Gemini "không đúng" thành đúng, kể cả ở bước cuối |
+| Bàn cờ ra quân cờ, Biển Đông dậy sóng ra sóng biển | Lấy nghĩa đen | Lời nhờ chia câu phải nói rõ: nói bóng gió thì lấy nghĩa thật |
+| Siêu thị, đường phố của nước khác | Từ khóa tiếng Anh không có tên nước | Từ khóa phải kèm tên nước khi hình phải là của nước đó |
+| Cảnh công nhân cho câu nói về cuộc họp | Lấy cảnh đoạn bên cạnh rồi đổi luôn hình cần thấy | Giữ nguyên hình cần thấy của đoạn, so lại theo ý |
+| Cảnh sai vẫn 90 điểm | Câu duyệt "tạm hợp cũng được" | Bắt tả cái nhìn thấy trước, chấm điểm sau |
+
+## Chia câu
+
+- Cắt theo số chữ làm đoạn bắt đầu giữa câu. Chỉ cắt ở dấu câu.
+- Mỗi câu một từ khóa riêng làm bài vỡ thành 75 đoạn (trước đó 51). Các câu cùng một sự kiện thì gộp.
+- Pixabay phải hỏi theo từng câu, không theo chủ đề chung của cả bài.
+
+## Mạng và Gemini
+
+- Gemini chờ quá lâu mà không trả lời thì **đổi model**, không hỏi lại chính nó: mỗi lần mất tới 3 phút.
+- Khóa miễn phí hết lượt thì dừng, bấm lại để chạy tiếp. Không xoay khóa miễn phí để lách hạn mức.
+- Máy ngủ giữa chừng làm mất 39 phút: giữ `Awake` suốt lúc tìm cảnh.
+- Video không có phụ đề vẫn là video tốt: xem hình của nó, đừng bỏ.
+- Báo nào cấm máy tìm kiếm (robots.txt hoặc điều khoản) thì không dùng: Tuổi Trẻ, Thanh Niên, VietNamNet chỉ
+  lấy qua RSS họ mở; Google News và Bing News không dùng.
+- Ô tìm của báo trả cả bài mới không liên quan khi không có kết quả: lọc tít theo từng cặp chữ.
+- YouTube chặn máy chủ. Không tìm cách lách; phần cắt video thật phải chạy ở máy người dùng.
+
+## Cắt và xếp
+
+- Kéo chậm dư một tẹo đẩy cảnh sau sang track khác. Tính theo độ dài đã làm tròn theo khung hình.
+- Nhiều luồng ghi cùng một tệp ảnh trên Windows thì có luồng bị từ chối.
+- `Can't write packet with unknown timestamp` khi chép nguyên luồng H.264: đã thêm `-fflags +genpts`, bản 17
+  **vẫn còn gặp 8 lần**; app nén lại nên cảnh vẫn ra, chỉ chậm hơn. Chưa sửa xong.
+
+## Khi làm việc với mã
+
+- Không viết cứng từ khóa của một chủ đề vào mã hay câu hỏi cho Gemini: app chạy cho mọi chủ đề.
+- Bài chạy thử dùng YouTube, Gemini, Pixabay và báo **giả**: đạt hết không có nghĩa là chọn hình đúng. Phải nói rõ
+  phần nào chưa thử với dữ liệu thật.
+- Không chạy `thu_app.py` trên máy người dùng: nó ghi đè cài đặt và khóa của họ.
+- Bài thử đặt `CONCAT_PRESS_TEST_SERVER` thì mọi nguồn mới (báo, AI trên máy) phải nghe theo, không gọi ra mạng.
+- `cargo fmt` hay đụng tệp không liên quan: trả lại trước khi ghi.

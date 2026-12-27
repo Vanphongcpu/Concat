@@ -527,7 +527,7 @@
   "footage.reframe": "Phóng khung cố định để bỏ logo và dòng chữ ở mép",
   "footage.removeChannel": "Bỏ kênh này",
   "footage.requestCopy": "Chép câu nhờ AI",
-  "footage.requestHint": "Không có khóa thì bấm nút dưới, dán vào Claude hoặc ChatGPT, rồi lấy câu trả lời dán vào ô trên thay cho kịch bản.",
+  "footage.requestHint": "Chia chuẩn nhất: bấm nút dưới để chép lời nhờ, gửi cho Claude (Opus) hoặc ChatGPT, rồi dán câu trả lời vào ô trên thay cho kịch bản. Mỗi dòng có lời, từ khóa Việt, từ khóa Anh và loại hình (SỰ KIỆN, NƠI, VẬT); làm cách này không tốn lượt Gemini để chia.",
   "footage.results": "Kết quả",
   "footage.rights": "Video này thuộc về người làm ra nó. Dùng lại có thể bị đánh bản quyền; video của bạn hoặc video cho phép dùng lại thì yên tâm hơn.",
   "footage.roomAny": "Để hết",

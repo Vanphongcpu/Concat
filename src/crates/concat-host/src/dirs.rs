@@ -124,8 +124,9 @@ impl AppDirs {
 
 /// The folders under `data`, each named where it is made: models, caches
 /// and logs. What is not listed is the settings', and stays in `config`.
-const DATA_FOLDERS: [&str; 10] = [
+const DATA_FOLDERS: [&str; 11] = [
     "cutout-models",  // concat-vision, models.rs
+    "look-models",    // eye.rs: tells what a picture is of
     "whisper-models", // concat-speech, transcribe.rs
     "tts-models",     // concat-speech, tts.rs
     "cards",          // concat, studio.rs

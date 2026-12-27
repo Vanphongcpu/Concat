@@ -35,6 +35,7 @@ mod earlier_project_tests;
 pub mod enhance;
 pub mod export;
 pub mod export_apart;
+pub mod eye;
 pub mod footage;
 pub mod gemini;
 pub mod jobs;
@@ -48,6 +49,7 @@ pub mod memory;
 pub mod models;
 pub mod net;
 pub mod playback;
+pub mod press;
 pub mod preview;
 #[cfg(test)]
 mod project_save_tests;

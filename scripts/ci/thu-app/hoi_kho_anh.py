@@ -46,6 +46,18 @@ for name, url in asked.items():
         except Exception as error:  # noqa: BLE001 - told, not failed
             lines.append(f"{name}: {error}")
             time.sleep(12)
+# Vietnam's papers, as press.rs asks them: a page, not a list.
+for name, url, sign in [
+    ("Dân trí", "https://dantri.com.vn/tim-kiem/" + urllib.parse.quote("Koizumi Shinjiro") + ".htm", b"<article"),
+    ("VnExpress", "https://vnexpress.net/rss/thoi-su.rss", b"<item>"),
+    ("Tuổi Trẻ", "https://tuoitre.vn/rss/thoi-su.rss", b"<item>"),
+    ("Thanh Niên", "https://thanhnien.vn/rss/thoi-su.rss", b"<item>"),
+    ("VietNamNet", "https://vietnamnet.vn/thoi-su.rss", b"<item>"),
+]:
+    try:
+        lines.append(f"{name}: {get(url).count(sign)} mục")
+    except Exception as error:  # noqa: BLE001 - told, not failed
+        lines.append(f"{name}: {error}")
 text = "\n".join(lines)
 print(text)
 with open(sys.argv[1], "w", encoding="utf-8") as file:

@@ -27,6 +27,9 @@ def files(folder, port):
             if self.path.startswith("/api/"):
                 self.pixabay()
                 return
+            if self.path.startswith(("/tim-kiem/", "/bai-dan-tri")):
+                self.home_paper()
+                return
             path = os.path.join(folder, os.path.basename(self.path))
             if not os.path.isfile(path):
                 self.send_response(404)
@@ -76,13 +79,33 @@ def files(folder, port):
             self.end_headers()
             self.wfile.write(data)
 
+        def home_paper(self):
+            """A Vietnamese paper: what its search finds, and a piece of it."""
+            at = f"http://127.0.0.1:{port}"
+            asked = urllib.parse.unquote(self.path.rsplit("/", 1)[-1]).removesuffix(".htm")
+            with open(os.path.join(folder, "..", "bao.log"), "a", encoding="utf-8") as file:
+                file.write(f"{self.path.split('/')[1]} {asked}\n")
+            if self.path.startswith("/tim-kiem/"):
+                page = f'<article class="article-item"><a href="/bai-dan-tri-1.htm"><img alt="{asked} ở Việt Nam và Nhật Bản" data-src="x"></a></article>'
+            else:
+                page = (
+                    f'<html><head><meta property="og:image" content="{at}/anh2.jpg"></head><body><figure class="image">'
+                    f'<img src="data:image/svg+xml,x" data-original="{at}/anh1.jpg"><figcaption><p>Hai đoàn Nhật Bản, Việt Nam</p></figcaption>'
+                    "</figure></body></html>"
+                )
+            data = page.encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
         def pixabay(self):
             """Films by a word, as Pixabay lists them; no photographs. The
             first is shorter than what is said over it."""
             at = f"http://127.0.0.1:{port}"
             asked = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)["q"][0]
             with open(os.path.join(folder, "..", "pixabay.log"), "a", encoding="utf-8") as file:
-                file.write(f"{asked}\n")
+                file.write(f"{'phim' if '/videos/' in self.path else 'ảnh'} {asked}\n")
             first = sum(asked.encode()) * 10
             films = [("ngan.mp4", 5), ("dai.mp4", 30)] if "/videos/" in self.path else []
             hits = [
@@ -122,7 +145,7 @@ def gemini(port, log):
             lines = re.findall(r"^\[(\d+)\] ", question, re.M)
             return "SCENES", [
                 {"n": int(n), "topic": 1 + (int(n) - 1) * 3 // len(lines), "see": "hai đoàn bắt tay", "who": "",
-                 "common": int(n) % 3 == 1, "key": f"japan flag {n}", "signs": ["tokyo street", "cargo ship"]}
+                 "kind": "thing" if int(n) % 3 == 1 else "event", "key": f"japan flag {n}", "signs": ["tokyo street", "cargo ship"]}
                 for n in lines
             ]
         if "5 câu tìm" in question:

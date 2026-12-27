@@ -35,6 +35,16 @@ SCRIPT = (
     "Phía Nhật Bản cũng giới thiệu các nhà máy đóng tàu của mình, nơi làm ra những con tàu tuần tra hiện đại. "
     "Những con tàu ấy được dùng để tuần tra, cứu hộ và bảo vệ các tuyến hàng hải trong khu vực."
 )
+# As an assistant cuts it, asked with the request the app gives: each line
+# says what it is shown by, and of what sort that is.
+TABLE = (
+    "Bộ trưởng Quốc phòng Nhật Bản đã tới Hà Nội sáng nay, bắt đầu chuyến thăm chính thức Việt Nam kéo dài ba ngày. | "
+    "Bộ trưởng Quốc phòng Nhật Bản thăm Việt Nam | Japan defense minister visit Vietnam | SỰ KIỆN\n"
+    "Đoàn cũng ghé cảng Cát Lái, nơi hàng hóa Nhật Bản vào Việt Nam mỗi ngày, trước khi trở lại trung tâm thành phố. | "
+    "cảng Cát Lái | Cat Lai port Vietnam | NƠI\n"
+    "Những tờ tiền yên Nhật ấy rồi sẽ thành cầu, thành đường, thành những nhà máy sáng đèn ở cả hai đất nước. | "
+    "tiền yên Nhật | Japanese yen banknotes | VẬT"
+)
 SETTINGS = {
     "pixabayKey": "khoa-thu",
     "locale": "vi",
@@ -417,12 +427,26 @@ def main():
             had = len(re.findall(r"WATCH$", read(out / "gemini-gia.log"), re.M)) - more
             check(any(int(one) for one in known) or had <= 0, f"nhớ video đã xem {known}, xem thêm {more} lượt")
             journal(text)
+
+        say("bài thứ ba: dán bảng đã tách sẵn, có cột loại hình")
+        table = work / "bai-ba"
+        project(table)
+        before = read(out / "gemini-gia.log").count("SCENES")
+        if run(screen, exe, table, out, logs, said.minutes, "-bai-ba", TABLE, "TALE WORDS"):
+            check(read(out / "gemini-gia.log").count("SCENES") == before, "bảng tách sẵn thì không nhờ Gemini chia lại")
+            asked = read(work / "bao.log")
+            check("cảng Cát Lái" in asked and "bai-dan-tri" in asked, "hỏi báo Việt Nam và mở bài lấy ảnh")
+            check("phim japanese yen banknotes" in read(work / "pixabay.log").lower(), "vật thì tìm ở Pixabay")
+            check("phim cat lai" not in read(work / "pixabay.log").lower(), "nơi có tên thì không lấy phim Pixabay")
+            files = [file.name for file in (table / "footage").glob("*.mp4")]
+            check(any("Ảnh" in name for name in files), f"có cảnh từ ảnh: {files}")
+            journal(read(newest(logs)))
     finally:
         for log in glob.glob(str(logs / "*.log")):
             shutil.copy(log, out)
 
 
-def run(screen, exe, where, out, logs, minutes, name):
+def run(screen, exe, where, out, logs, minutes, name, script=SCRIPT, first="TOPICS"):
     """Opens the project at `where` and has the script shown in it."""
     env = {"CONCAT_GEMINI_TEST_SERVER": "http://127.0.0.1:8765", "CONCAT_PRESS_TEST_SERVER": "http://127.0.0.1:8770"}
     asked = len(read(out / "gemini-gia.log"))
@@ -435,13 +459,13 @@ def run(screen, exe, where, out, logs, minutes, name):
     screen.click(60, 160)
     screen.click(60, 160)
     screen.click(230, 250)
-    screen.paste(SCRIPT, out)
+    screen.paste(script, out)
     screen.picture(out / f"2-dan-kich-ban{name}.png")
     screen.click(230, 378)
     time.sleep(4)
     screen.picture(out / f"3-dang-tim{name}.png")
     begun = time.time()
-    if not check(until(lambda: "TOPICS" in read(out / "gemini-gia.log")[asked:], 40), "bấm nút, app hỏi Gemini"):
+    if not check(until(lambda: first in read(out / "gemini-gia.log")[asked:], 40), "bấm nút, app hỏi Gemini"):
         return False
     follow(screen, child, out, logs, begun, minutes)
     screen.save()

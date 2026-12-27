@@ -527,7 +527,7 @@
   "footage.reframe": "Enlarge the picture to leave out logos and tickers",
   "footage.removeChannel": "Remove this channel",
   "footage.requestCopy": "Copy the request for an AI",
-  "footage.requestHint": "Without a key, copy the request below, give it to Claude or ChatGPT, and paste the answer in place of the narration.",
+  "footage.requestHint": "For the best split, copy the request below, give it to Claude or ChatGPT, and paste the answer in place of the narration. Each line has the words said, Vietnamese and English keywords, and the kind of picture (event, place or thing).",
   "footage.results": "Results",
   "footage.rights": "This video belongs to whoever made it. Using it may bring a copyright claim; what is yours, or shared for reuse, is safe.",
   "footage.roomAny": "Never",

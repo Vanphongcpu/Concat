@@ -293,7 +293,7 @@ fn refused(answer: &Value) -> Option<Trouble> {
 
 /// Who stands in for the papers and for Pixabay in a test, on this machine
 /// and nowhere else.
-fn on_test() -> Option<String> {
+pub(crate) fn on_test() -> Option<String> {
     std::env::var("CONCAT_PRESS_TEST_SERVER")
         .ok()
         .filter(|server| server.starts_with("http://127.0.0.1:"))
@@ -337,8 +337,14 @@ fn address(query: &Query) -> String {
                 (_, Shape::Portrait) => "&orientation=vertical",
             };
             let lang = if query.words.is_ascii() { "en" } else { "vi" };
+            // What was filmed or photographed, and nothing drawn.
+            let made = if video {
+                "&video_type=film"
+            } else {
+                "&image_type=photo"
+            };
             format!(
-                "{}/api/{}?key={}&q={words}&lang={lang}&per_page={PER_PAGE}&page={page}&safesearch=true{shape}",
+                "{}/api/{}?key={}&q={words}&lang={lang}&per_page={PER_PAGE}&page={page}&safesearch=true{shape}{made}",
                 on_test().unwrap_or_else(|| "https://pixabay.com".to_owned()),
                 if video { "videos/" } else { "" },
                 encoded(query.key.trim())
