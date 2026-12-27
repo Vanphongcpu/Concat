@@ -53,6 +53,8 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 
 - Kéo chậm dư một tẹo đẩy cảnh sau sang track khác. Tính theo độ dài đã làm tròn theo khung hình.
 - Trang tìm của báo: xem `robots.txt` trước. Quân đội nhân dân, Nghệ An cấm; chỉ Dân trí cho. Báo khác thì dùng RSS.
+- Chụp trang báo hai lần để dò chỗ bôi vàng: hình tải chậm làm hai ảnh khác nhau ở chỗ khác, app tưởng bôi khắp trang (VietNamNet). Bản 19 chỉ tính đúng màu vàng của app.
+- Tấm chữ từng được dùng trước ảnh báo. Thứ tự phải là video, báo, ảnh báo, rồi mới tới chữ.
 - Mỗi cảnh nằm hai lần trên hai track (bản 18): khi mọi đoạn đã xếp, `lay` xếp lại tất cả lên track mới. Bản 19: còn track cũ thì báo, không xếp nữa.
 - "Nothing was written into output file" làm hỏng 4 cảnh ở bản 18, không ghi là của đoạn nào. **Chưa sửa**
 - Nhiều luồng ghi cùng một tệp ảnh trên Windows thì có luồng bị từ chối.

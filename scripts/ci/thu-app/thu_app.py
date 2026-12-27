@@ -450,7 +450,7 @@ def main():
             check(re.search(r"passage \d+: drawn here, Figure", text) and "drawn here, 1" not in text and re.search(r"s of Figure", text), "có tấm chữ ghi con số")
             check(re.search(r"passage \d+: a paper, ", text) and re.search(r"s of Page", text), "có trang báo bôi vàng")
             for kind, at in (("Tấm chữ", 3), ("127.0.0.1", 5)):
-                made = next((table / "footage").glob(f"*{kind}*.mp4"), None)
+                made = next((table / "footage").glob(f"{kind}*.mp4"), None)
                 if check(made, f"có tệp {kind}"):
                     subprocess.run([cutter, "-y", "-loglevel", "error", "-ss", str(at), "-i", made, "-frames:v", "1", out / f"5-{'chu' if at == 3 else 'bao'}.png"], check=False)
             journal(text)
