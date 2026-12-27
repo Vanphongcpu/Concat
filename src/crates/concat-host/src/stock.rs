@@ -291,12 +291,17 @@ fn refused(answer: &Value) -> Option<Trouble> {
     )
 }
 
-/// Who lists what the papers print; another only for a test on this machine.
-fn papers() -> String {
+/// Who stands in for the papers and for Pixabay in a test, on this machine
+/// and nowhere else.
+fn on_test() -> Option<String> {
     std::env::var("CONCAT_PRESS_TEST_SERVER")
         .ok()
         .filter(|server| server.starts_with("http://127.0.0.1:"))
-        .unwrap_or_else(|| "https://api.gdeltproject.org".to_owned())
+}
+
+/// Who lists what the papers print.
+fn papers() -> String {
+    on_test().unwrap_or_else(|| "https://api.gdeltproject.org".to_owned())
 }
 
 /// The address `query` asks.
@@ -333,7 +338,8 @@ fn address(query: &Query) -> String {
             };
             let lang = if query.words.is_ascii() { "en" } else { "vi" };
             format!(
-                "https://pixabay.com/api/{}?key={}&q={words}&lang={lang}&per_page={PER_PAGE}&page={page}&safesearch=true{shape}",
+                "{}/api/{}?key={}&q={words}&lang={lang}&per_page={PER_PAGE}&page={page}&safesearch=true{shape}",
+                on_test().unwrap_or_else(|| "https://pixabay.com".to_owned()),
                 if video { "videos/" } else { "" },
                 encoded(query.key.trim())
             )
@@ -746,9 +752,108 @@ fn from_address(page: &str) -> String {
         .join(" ")
 }
 
-/// The folder it all goes into.
+/// Where the user would have it kept.
+static PLACE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// Keeps it all in `place` from here on; none for the app's own folder.
+pub fn keep_in(place: Option<PathBuf>) {
+    *PLACE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = place;
+}
+
+/// The folder it all goes into: the user's, or the app's own where that is
+/// not there, being on a disk that was taken out.
 pub fn folder(dirs: &AppDirs) -> PathBuf {
-    dirs.data.join("footage")
+    let place = PLACE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    (place.clone())
+        .filter(|place| place.is_dir())
+        .unwrap_or_else(|| dirs.data.join("footage"))
+}
+
+/// Takes all of it from where it is into `to`, which it is kept in from here
+/// on. What would not go is left where it was, and fetched anew if it is
+/// wanted.
+pub fn move_to(dirs: &AppDirs, to: &Path) -> Result<(), String> {
+    let from = folder(dirs);
+    if to == from {
+        return Ok(());
+    }
+    if to.starts_with(&from) {
+        return Err(to.display().to_string());
+    }
+    let said = |error: std::io::Error| error.to_string();
+    std::fs::create_dir_all(to).map_err(said)?;
+    // Whether anything can be written there is best known now.
+    let probe = to.join(".concat");
+    std::fs::write(&probe, b"").map_err(said)?;
+    let _ = std::fs::remove_file(probe);
+    for name in ["files", "youtube", "looks", "thumbs", "watched"] {
+        let Ok(entries) = std::fs::read_dir(from.join(name)) else {
+            continue;
+        };
+        std::fs::create_dir_all(to.join(name)).map_err(said)?;
+        for entry in entries.flatten() {
+            let (old, new) = (entry.path(), to.join(name).join(entry.file_name()));
+            // Another disk takes a copy.
+            if std::fs::rename(&old, &new).is_err() {
+                match std::fs::copy(&old, &new) {
+                    Ok(_) => drop(std::fs::remove_file(&old)),
+                    Err(error) => {
+                        let _ = std::fs::remove_file(&new);
+                        return Err(error.to_string());
+                    }
+                }
+            }
+        }
+    }
+    keep_in(Some(to.to_owned()));
+    Ok(())
+}
+
+/// Every file of it, with how large each is and when it came. What was seen
+/// in videos watched is left out: it is small, and dear to have again.
+fn all_held(dirs: &AppDirs) -> Vec<(std::time::SystemTime, u64, PathBuf)> {
+    (["files", "youtube", "looks", "thumbs"].iter())
+        .filter_map(|name| std::fs::read_dir(folder(dirs).join(name)).ok())
+        .flat_map(Iterator::flatten)
+        .filter_map(|entry| {
+            let about = entry.metadata().ok().filter(std::fs::Metadata::is_file)?;
+            Some((about.modified().ok()?, about.len(), entry.path()))
+        })
+        .collect()
+}
+
+/// How much room it all takes, in bytes.
+pub fn weight(dirs: &AppDirs) -> u64 {
+    all_held(dirs).iter().map(|(_, size, _)| size).sum()
+}
+
+/// Where it takes more than `most` bytes, the oldest of it gone until it
+/// takes three quarters of that. What came within `fresh` stays: it may be
+/// on its way to a timeline. How many bytes went. A project keeps its own,
+/// so nothing goes from one.
+pub fn clear_to(dirs: &AppDirs, most: u64, fresh: Duration) -> u64 {
+    let mut held = all_held(dirs);
+    let mut whole: u64 = held.iter().map(|(_, size, _)| size).sum();
+    if whole <= most {
+        return 0;
+    }
+    held.sort_by_key(|(at, _, _)| *at);
+    let mut gone = 0;
+    for (at, size, path) in held {
+        if whole <= most / 4 * 3 {
+            break;
+        }
+        let young = at.elapsed().is_ok_and(|age| age < fresh);
+        if !young && std::fs::remove_file(&path).is_ok() {
+            whole -= size;
+            gone += size;
+        }
+    }
+    gone
 }
 
 /// `name` as a file's, on any system, and no longer than a path has room
@@ -1011,6 +1116,50 @@ pub fn credit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_oldest_goes_where_there_is_too_much() {
+        let root = std::env::temp_dir().join(format!("concat-tidy-{}", std::process::id()));
+        let dirs = AppDirs::under(&root);
+        let at = |name: &str| folder(&dirs).join(name);
+        for name in ["youtube", "watched"] {
+            std::fs::create_dir_all(at(name)).expect("a folder");
+        }
+        for (nth, name) in ["youtube/a", "youtube/b", "youtube/c", "youtube/d"]
+            .iter()
+            .enumerate()
+        {
+            std::fs::write(at(name), [0; 100]).expect("written");
+            let when = std::time::SystemTime::now() - Duration::from_secs(4000 - nth as u64 * 500);
+            let file = std::fs::File::options().write(true).open(at(name));
+            file.expect("open").set_modified(when).expect("dated");
+        }
+        std::fs::write(at("watched/x"), [0; 900]).expect("written");
+        assert_eq!(weight(&dirs), 400);
+        let none = Duration::ZERO;
+        assert_eq!(clear_to(&dirs, 400, none), 0, "room enough");
+        assert_eq!(
+            clear_to(&dirs, 300, Duration::from_secs(9000)),
+            0,
+            "all new"
+        );
+        assert_eq!(clear_to(&dirs, 300, none), 200);
+        assert!(!at("youtube/b").exists() && at("youtube/c").exists());
+        assert_eq!(clear_to(&dirs, 0, none), 200);
+        assert!(at("watched/x").exists());
+        // All of it to another place, and the app's own where that is gone.
+        std::fs::write(at("youtube/e"), [0; 100]).expect("written");
+        let (own, there) = (folder(&dirs), root.join("elsewhere"));
+        assert!(move_to(&dirs, &own.join("within")).is_err());
+        move_to(&dirs, &there).expect("moved");
+        assert_eq!(folder(&dirs), there);
+        assert!(there.join("youtube/e").exists() && there.join("watched/x").exists());
+        assert!(!own.join("youtube/e").exists());
+        std::fs::remove_dir_all(&there).expect("taken out");
+        assert_eq!(folder(&dirs), own);
+        keep_in(None);
+        let _ = std::fs::remove_dir_all(root);
+    }
 
     fn query(source: Source, kind: Kind) -> Query {
         Query {

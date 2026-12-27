@@ -199,6 +199,8 @@ export global Footage {
     callback script-edited(text: string);
     callback script-split();
     callback script-rewrite();
+    // The scenes off the timeline, and all of it from the beginning.
+    callback script-anew();
     callback tube-picked(on: bool);
     callback photos-picked(on: bool);
     callback look-all();
@@ -219,6 +221,9 @@ export global Footage {
     callback avoid-added(text: string);
     callback avoid-removed(index: int);
     callback commons-only-picked(on: bool);
+    // Of YouTube's the favourite channels' alone.
+    in property <bool> only-channels;
+    callback only-channels-picked(on: bool);
     in property <bool> reframes;
     callback reframes-picked(on: bool);
     // Calm scenes go a little slower.
@@ -271,6 +276,14 @@ export global Footage {
     callback bin(card: string);
     callback page(card: string);
     callback remove(card: string);
+    // How many gigabytes the library takes, how many it may, and all of it gone.
+    in property <string> room-taken;
+    in property <int> room-most;
+    callback room-picked(index: int);
+    callback clear-kept();
+    // Where it is, and another place for it.
+    in property <string> room-place;
+    callback move-kept();
     callback cancel(card: string);
 }
 
@@ -1286,22 +1299,27 @@ component StockSearch inherits VerticalLayout {
     }
 }
 
-// A switch's box and the words beside it.
+// A switch's box and the words beside it; dim and still where there is
+// nothing for it to do.
 component Choice inherits HorizontalLayout {
     in property <string> text;
     in property <bool> on;
+    in property <bool> idle;
     callback toggled(on: bool);
     spacing: 8px;
     VerticalLayout {
         alignment: start;
         Check {
+            opacity: root.idle ? 0.4 : 1;
             checked: root.on;
+            enabled: !root.idle;
             toggled(on) => { root.toggled(on); }
         }
     }
     Words {
         horizontal-stretch: 1;
         text: root.text;
+        opacity: root.idle ? 0.5 : 1;
     }
 }
 
@@ -1370,7 +1388,14 @@ component WhereToLook inherits VerticalLayout {
         }
     }
     Choice {
+        text: I18n.t("footage.onlyChannels");
+        idle: Footage.channels.length == 0;
+        on: Footage.only-channels;
+        toggled(on) => { Footage.only-channels-picked(on); }
+    }
+    Choice {
         text: I18n.t("footage.commonsScript");
+        idle: Footage.only-channels;
         on: Footage.commons-only;
         toggled(on) => { Footage.commons-only-picked(on); }
     }
@@ -1402,7 +1427,7 @@ component WhereToLook inherits VerticalLayout {
         text: I18n.t("footage.stillsHint");
         color: Theme.fg-dim;
     }
-    if Footage.commons-only: Words {
+    if Footage.commons-only && !Footage.only-channels: Words {
         text: I18n.t("footage.commonsHint");
         color: Theme.fg-dim;
     }
@@ -1647,6 +1672,8 @@ component PassageRow inherits Rectangle {
 
 component ScriptShelf inherits VerticalLayout {
     in property <length> room;
+    // Whether it is asked if all of it is to be done anew.
+    property <bool> anew;
     spacing: 8px;
 
     if Footage.passages.length == 0: VerticalLayout {
@@ -1743,6 +1770,30 @@ component ScriptShelf inherits VerticalLayout {
                 }
             }
         }
+        if !root.anew: Button {
+            block: true;
+            label: I18n.t("footage.anew");
+            glyph: Glyph.rotate;
+            clicked => { root.anew = true; }
+        }
+        if root.anew: Words { text: I18n.t("footage.anewAsk"); }
+        if root.anew: HorizontalLayout {
+            spacing: 6px;
+            Button {
+                block: true;
+                label: I18n.t("common.cancel");
+                clicked => { root.anew = false; }
+            }
+            Button {
+                block: true;
+                danger: true;
+                label: I18n.t("footage.anewYes");
+                clicked => {
+                    root.anew = false;
+                    Footage.script-anew();
+                }
+            }
+        }
         if Footage.stage != "": Text {
             text: Footage.stage;
             color: Theme.accent;
@@ -1806,6 +1857,54 @@ component ScriptShelf inherits VerticalLayout {
     }
 }
 
+// How much room the library takes and may take, and all of it gone.
+component KeptRoom inherits VerticalLayout {
+    property <bool> sure;
+    spacing: 6px;
+    Words { text: I18n.t2("footage.roomTaken", Footage.room-taken, Footage.room-place); }
+    Button {
+        block: true;
+        label: I18n.t("footage.moveKept");
+        glyph: Glyph.folder;
+        enabled: !Footage.looking;
+        clicked => { Footage.move-kept(); }
+    }
+    Words {
+        text: I18n.t("footage.roomMost");
+        color: Theme.fg-dim;
+    }
+    SegmentedControl {
+        options: ["5 GB", "10 GB", "20 GB", I18n.t("footage.roomAny")];
+        current: Footage.room-most;
+        changed(index) => { Footage.room-picked(index); }
+    }
+    if !root.sure: Button {
+        block: true;
+        label: I18n.t("footage.clearKept");
+        glyph: Glyph.trash;
+        enabled: !Footage.looking;
+        clicked => { root.sure = true; }
+    }
+    if root.sure: Words { text: I18n.t("footage.clearAsk"); }
+    if root.sure: HorizontalLayout {
+        spacing: 6px;
+        Button {
+            block: true;
+            label: I18n.t("common.cancel");
+            clicked => { root.sure = false; }
+        }
+        Button {
+            block: true;
+            danger: true;
+            label: I18n.t("footage.clearYes");
+            clicked => {
+                root.sure = false;
+                Footage.clear-kept();
+            }
+        }
+    }
+}
+
 export component FootagePage inherits VerticalLayout {
     /// The width it is given: what the cards are laid out in.
     in property <length> room;
@@ -1821,6 +1920,7 @@ export component FootagePage inherits VerticalLayout {
         Words {
             text: Footage.cards.length > 0 ? I18n.t("footage.keptHint") : I18n.t("footage.nothingKept");
         }
+        KeptRoom { }
         CardGrid { room: root.room - 16px; }
     }
 }

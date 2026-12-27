@@ -489,6 +489,13 @@ pub struct Preferences {
     pub footage_avoided: Vec<String>,
     /// Only videos under a Creative Commons licence, for a script.
     pub footage_commons: bool,
+    /// Where the library of footage is kept; none for the app's own folder.
+    pub footage_folder: Option<String>,
+    /// How much room the library of footage may take, a place in the page's
+    /// list; none for what it is at first.
+    pub footage_room: Option<u8>,
+    /// Of YouTube's only the favourite channels', for a script.
+    pub footage_only_channels: bool,
     /// A script's scenes keep the whole of the picture, a channel's mark
     /// at its edge and all; else they are framed to leave that out.
     pub footage_whole: bool,
@@ -612,6 +619,12 @@ impl Default for VoiceoverPrefs {
 }
 
 impl Preferences {
+    /// Whether a script takes from the favourite channels alone: only where
+    /// there are any.
+    pub fn keeps_to_channels(&self) -> bool {
+        self.footage_only_channels && !self.footage_channels.is_empty()
+    }
+
     /// Whether the timeline shows its VU meters; see `vu_meters`.
     pub fn meters_shown(&self) -> bool {
         self.vu_meters.unwrap_or(true)

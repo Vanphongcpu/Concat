@@ -1897,6 +1897,22 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             let msg = ScriptMsg::Split;
             state.handle(Msg::Footage(FootageMsg::Script(msg)));
         }));
+        page.on_room_picked(on_window!(|state, nth: i32| {
+            state.handle(Msg::Footage(FootageMsg::Room(nth)));
+        }));
+        page.on_move_kept(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::MoveKept));
+        }));
+        page.on_clear_kept(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::ClearKept));
+        }));
+        page.on_script_anew(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::Script(ScriptMsg::Anew)));
+        }));
+        page.on_only_channels_picked(on_window!(|state, on: bool| {
+            let msg = ScriptMsg::OnlyChannels(on);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
         page.on_script_rewrite(on_window!(|state| {
             let msg = ScriptMsg::Rewrite;
             state.handle(Msg::Footage(FootageMsg::Script(msg)));

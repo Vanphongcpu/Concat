@@ -49,6 +49,23 @@ const BATCH: usize = 20;
 const READ: usize = 4;
 /// A video used this often leaves the turn to others.
 pub(super) const OFTEN: usize = 3;
+/// The same of one that tells this very story: others' pictures of it are the
+/// same ones over again.
+const RETOLD: usize = 6;
+/// How many videos that tell the same story are read, how many are held
+/// against the narration in one question, and how long one may be.
+const TALES: usize = 8;
+const TALES_AT_ONCE: usize = 4;
+const TALE: f64 = 2700.0;
+/// How many searches of channels are made for them at the most.
+const ASKED: usize = 40;
+/// How much of a narration the libraries' films may show before YouTube is
+/// asked: looked for by one word they are of just that, and of nothing that
+/// happened.
+const SIGNS: f64 = 0.7;
+/// A library's film shorter than what is said over it is slowed to its
+/// length, down to this pace.
+pub(super) const SLOWEST: f64 = 0.55;
 /// How far apart two scenes of one video are kept.
 const APART: f64 = 4.0;
 /// How many scenes are held against pictures in one question, and the most
@@ -105,6 +122,8 @@ pub(super) struct Task {
     /// of.
     pub who: String,
     pub nation: String,
+    /// What else would stand for it, in English, a comma between two.
+    pub signs: String,
     /// How many scenes it is to be shown in.
     pub shots: usize,
     pub sought: Sought,
@@ -308,6 +327,7 @@ impl Reader<'_> {
         }
         let mut details = details?;
         details.video.commons = video.commons || details.commons();
+        details.video.chosen = video.chosen;
         let said = footage::transcripts(&details, &[Tongue::Vietnamese, Tongue::English]);
         let asked = begun.elapsed().as_secs_f64();
         let length = details.video.duration;
@@ -453,6 +473,8 @@ enum Shot {
 struct Offered {
     shot: Shot,
     worth: i32,
+    /// What is seen in it, where that was told.
+    what: String,
 }
 
 impl Offered {
@@ -466,7 +488,7 @@ impl Offered {
             Shot::Tube(chosen) if chosen.still() => STILL,
             Shot::Tube(chosen) if chosen.until > 0.0 => chosen.until - chosen.at,
             Shot::Tube(_) => UNWATCHED,
-            Shot::Film(item, _) => item.duration,
+            Shot::Film(item, _) => item.duration / SLOWEST,
         }
     }
 
@@ -492,9 +514,9 @@ fn lock(used: &Used) -> MutexGuard<'_, Held> {
     used.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Whether another piece of video `id` is one too many.
-fn often(held: &Held, id: &str) -> bool {
-    held.get(id).map_or(0, Vec::len) >= OFTEN
+/// Whether another piece of video `id` is one more than `most`.
+fn often(held: &Held, id: &str, most: usize) -> bool {
+    held.get(id).map_or(0, Vec::len) >= most
 }
 
 /// Whether nothing of `each` seconds from there was taken before.
@@ -603,6 +625,7 @@ fn by_sight(
         blind: AtomicBool::new(false),
         turned: AtomicUsize::new(0),
         spare: Mutex::default(),
+        most: AtomicUsize::new(OFTEN),
     };
     let mut open: Vec<Open> = (tasks.into_iter())
         .map(|task| Open {
@@ -615,6 +638,13 @@ fn by_sight(
             titles: Vec::new(),
         })
         .collect();
+    // What a sentence is about, where that is a thing and no event, is in the
+    // libraries under its own name. For the rest, those who tell the same
+    // story have put pictures to it already.
+    open = sieve.symbols(asker, open, false)?;
+    sieve.most.store(RETOLD, Ordering::Relaxed);
+    open = sieve.retold(asker, open)?;
+    sieve.most.store(OFTEN, Ordering::Relaxed);
     for near in [Near::Same, Near::Akin, Near::Kind] {
         if open.is_empty() {
             break;
@@ -624,13 +654,14 @@ fn by_sight(
             sieve.reword(asker, &mut open, near)?;
         }
         open = sieve.all(asker, topics(std::mem::take(&mut open)))?;
-        // What is beside it is of the same story: rather more of that than
-        // something of another.
-        // And from further off, sooner than leave a hole.
+        // Of all that was good and not needed, what says the same.
         if near != Near::Same && !open.is_empty() {
-            let reach = if near == Near::Akin { 4 } else { 10 };
-            open = sieve.borrow(asker, open, reach)?;
+            open = sieve.borrow(asker, open)?;
         }
+    }
+    // Sooner than leave a hole.
+    if !open.is_empty() {
+        open = sieve.symbols(asker, open, true)?;
     }
     halted(asker)?;
     for one in open {
@@ -669,13 +700,13 @@ struct Sieve<'a> {
     turned: AtomicUsize,
     /// What was good and not needed where it was found.
     spare: Mutex<Vec<Spare>>,
+    /// How many scenes one video may give by now.
+    most: AtomicUsize,
 }
 
-/// A scene left over, and the passage it was found for.
+/// A scene left over, and the countries it is of.
+#[derive(Clone)]
 struct Spare {
-    id: i32,
-    see: String,
-    who: String,
     nation: String,
     offered: Offered,
 }
@@ -725,6 +756,9 @@ impl Sieve<'_> {
                     one.task.see = words.see;
                 }
                 one.task.who = words.who;
+                if !words.signs.is_empty() {
+                    one.task.signs = words.signs;
+                }
             }
         }
         halted(asker)
@@ -825,7 +859,7 @@ impl Sieve<'_> {
             (Vec::new(), Vec::new())
         } else {
             let poor: Vec<&Open> = poor.iter().map(|nth| &scenes[*nth]).collect();
-            self.sheets(asker, &poor)?
+            self.sheets(asker, &poor, true)?
         };
         for seen in unwatched.into_iter().chain(later) {
             if poor.is_empty() {
@@ -881,7 +915,18 @@ impl Sieve<'_> {
     }
 
     fn deal(&self, scenes: &[Open], offered: &[Vec<Offered>]) -> Vec<Vec<usize>> {
-        dealt(scenes, offered, &mut lock(self.used), &mut self.left())
+        let most = self.most();
+        dealt(
+            scenes,
+            offered,
+            &mut lock(self.used),
+            &mut self.left(),
+            most,
+        )
+    }
+
+    fn most(&self) -> usize {
+        self.most.load(Ordering::Relaxed)
     }
 
     fn left(&self) -> MutexGuard<'_, f64> {
@@ -1067,47 +1112,458 @@ impl Sieve<'_> {
         self.blind.load(Ordering::Relaxed)
     }
 
-    /// For passages nothing was found for: more of what is beside them, of
-    /// the same countries, that was good and not needed.
-    fn borrow(&self, asker: &mut Asker, open: Vec<Open>, reach: i32) -> Result<Vec<Open>, Failed> {
-        let mut lacking = Vec::new();
-        let (mut scenes, mut offered) = (Vec::new(), Vec::new());
-        {
+    /// For passages nothing was found for: of all that was good elsewhere and
+    /// not needed, what says the same as they do. By what is seen in it, and
+    /// not by where it was found: beside a passage is as often as not another
+    /// thing.
+    fn borrow(&self, asker: &mut Asker, open: Vec<Open>) -> Result<Vec<Open>, Failed> {
+        const HELD: usize = 90;
+        let mut spare: Vec<Spare> = {
             let mut spare = self.spare.lock().unwrap_or_else(PoisonError::into_inner);
             spare.sort_by_key(|one| std::cmp::Reverse(one.offered.worth));
-            for mut one in open {
-                let near = |spare: &&Spare| (spare.id - one.task.id).abs();
-                let nations = script::nations(&one.task.nation);
-                let source = (spare.iter())
-                    .filter(|spare| near(spare) <= reach)
-                    .filter(|spare| nations.is_empty() || nations == script::nations(&spare.nation))
-                    .min_by_key(near)
-                    .map(|spare| (spare.id, spare.see.clone(), spare.who.clone()));
-                let Some((from, see, who)) = source else {
-                    lacking.push(one);
-                    continue;
+            let mut held: Vec<(String, f64)> = Vec::new();
+            spare.retain(|one| {
+                let (id, at) = one.offered.place();
+                let new = (held.iter()).all(|(of, from)| of != id || (from - at).abs() >= 3.0);
+                if new {
+                    held.push((id.to_owned(), at));
+                }
+                new && !one.offered.what.is_empty()
+            });
+            spare.clone()
+        };
+        {
+            let used = lock(self.used);
+            spare.retain(|one| free(&used, one.offered.place(), 4.0));
+        }
+        spare.truncate(HELD);
+        if spare.is_empty() {
+            return Ok(open);
+        }
+        let known: Vec<(String, gemini::Known)> = (spare.iter())
+            .map(|one| {
+                let name = match &one.offered.shot {
+                    Shot::Tube(chosen) => called(&chosen.details),
+                    Shot::Film(item, _) => item.title.clone(),
                 };
-                let found: Vec<Offered> = (spare.iter())
-                    .filter(|spare| spare.id == from)
-                    .map(|spare| {
-                        let mut offered = spare.offered.clone();
-                        if let Shot::Tube(chosen) = &mut offered.shot {
-                            chosen.why = format!("{} · {}", chosen.why, t("footage.fitBeside"));
-                            chosen.sure &= (from - one.task.id).abs() <= 2;
-                        }
-                        offered
-                    })
-                    .collect();
-                // It is held against what it was found for.
-                (one.task.see, one.task.who) = (see, who);
-                one.task.shots = pieces(&one.task, &found);
-                scenes.push(one);
-                offered.push(found);
+                let at = one.offered.place().1;
+                let known = gemini::Known {
+                    from: at,
+                    to: at + one.offered.reach(),
+                    nation: one.nation.clone(),
+                    calm: false,
+                    what: one.offered.what.clone(),
+                };
+                (name, known)
+            })
+            .collect();
+        let needed: Vec<gemini::Needed> = open.iter().map(|one| needed(&one.task)).collect();
+        let found = gemini::recalled(&asker.gemini, self.about, &needed, &known, &asker.stop);
+        halted(asker)?;
+        let found = match found {
+            Ok(found) => found,
+            Err(why) if passing(&why) => return Ok(open),
+            Err(why) => return Err(silent(asker, &why)),
+        };
+        let mut lacking = Vec::new();
+        let (mut scenes, mut offered) = (Vec::new(), Vec::new());
+        for (mut one, fits) in open.into_iter().zip(found) {
+            let found: Vec<Offered> = (fits.iter())
+                .filter(|fit| fit.right && fit.fit >= SURELY)
+                .filter(|fit| script::of_nation(&one.task.nation, &fit.nation, &one.task.text))
+                .map(|fit| {
+                    let mut offered = spare[fit.sheet].offered.clone();
+                    offered.worth = fit.fit as i32;
+                    if let Shot::Tube(chosen) = &mut offered.shot {
+                        let fit = tf("footage.fit", &[&fit.fit]);
+                        chosen.why = format!("{fit} · {}", t("footage.fitBeside"));
+                        chosen.sure = one.near == Near::Same;
+                    }
+                    offered
+                })
+                .collect();
+            if found.is_empty() {
+                lacking.push(one);
+                continue;
+            }
+            one.task.shots = pieces(&one.task, &found);
+            scenes.push(one);
+            offered.push(found);
+        }
+        log::info!(
+            "footage: {} passages may do with what was left of {} scenes, {} may not",
+            scenes.len(),
+            spare.len(),
+            lacking.len()
+        );
+        if !scenes.is_empty() {
+            self.most.store(RETOLD, Ordering::Relaxed);
+            let dealt = self.deal(&scenes, &offered);
+            let cut = self.cut(asker, scenes, offered, dealt);
+            self.most.store(OFTEN, Ordering::Relaxed);
+            lacking.extend(cut?);
+        }
+        lacking.sort_by_key(|one| one.task.id);
+        Ok(lacking)
+    }
+
+    /// Chooses among the pictures of those who tell the same story: channels
+    /// of a kind write each other's anew, in other words and with much the
+    /// same pictures. Their videos are found by what the whole is about, what
+    /// is said in them is held against each passage for its meaning, and only
+    /// where they say the same are their pictures looked at. What none of
+    /// them shows is given back.
+    fn retold(&self, asker: &mut Asker, open: Vec<Open>) -> Result<Vec<Open>, Failed> {
+        if open.len() < 3 {
+            return Ok(open);
+        }
+        self.doing(t("footage.doRetold"));
+        let words = match gemini::headlines(&asker.gemini, self.about, &asker.stop) {
+            Ok(words) => words,
+            Err(why) => {
+                halted(asker)?;
+                log::warn!("footage: nothing to look for the same story by: {why:?}");
+                return if passing(&why) {
+                    Ok(open)
+                } else {
+                    Err(silent(asker, &why))
+                };
+            }
+        };
+        let found = asker.telling(&words, ASKED)?;
+        halted(asker)?;
+        let found: Vec<Video> = (found.into_iter())
+            .filter(|video| (40.0..=TALE).contains(&video.duration))
+            .take(120)
+            .collect();
+        if found.is_empty() {
+            return Ok(open);
+        }
+        let titles: Vec<String> = (found.iter())
+            .map(|video| {
+                let minutes = (video.duration / 60.0).ceil();
+                format!("{} ({}, {minutes} phút)", video.title, video.channel)
+            })
+            .collect();
+        let (keys, stop) = (asker.gemini.clone(), Arc::clone(&asker.stop));
+        let liked = match gemini::retelling(&keys, self.about, &titles, TALES, &stop) {
+            Ok(liked) => liked,
+            Err(why) => {
+                halted(asker)?;
+                log::warn!("footage: who tells the same story is not told: {why:?}");
+                return if passing(&why) {
+                    Ok(open)
+                } else {
+                    Err(silent(asker, &why))
+                };
+            }
+        };
+        log::info!(
+            "footage: {} videos of {} for {words:?} tell the same story",
+            liked.len(),
+            found.len()
+        );
+        if liked.is_empty() {
+            return Ok(open);
+        }
+        self.doing(tf("footage.doRead", &[&liked.len()]));
+        let hoped: Vec<Hoped> = (liked.iter())
+            .map(|nth| Hoped {
+                video: found[*nth].clone(),
+                words: Vec::new(),
+                texts: Vec::new(),
+                who: String::new(),
+            })
+            .collect();
+        let seen: Vec<Arc<Seen>> = (self.videos(asker, &hoped)?.into_iter())
+            .filter(|one| !one.said.is_empty() && one.details.board.is_some())
+            .collect();
+        if seen.is_empty() {
+            log::info!("footage: none of them says a word that is written down");
+            return Ok(open);
+        }
+        self.doing(tf("footage.doMatch", &[&seen.len(), &open.len()]));
+        let places = self.places(asker, &open, &seen)?;
+        self.shown_there(asker, open, &seen, &places)
+    }
+
+    /// Where each passage is told in each of `seen`: by the place of the
+    /// video, from when, to when and how nearly.
+    fn places(
+        &self,
+        asker: &Asker,
+        open: &[Open],
+        seen: &[Arc<Seen>],
+    ) -> Result<Vec<Vec<gemini::Place>>, Failed> {
+        let needed: Vec<gemini::Needed> = open.iter().map(|one| needed(&one.task)).collect();
+        let mut places: Vec<Vec<gemini::Place>> = vec![Vec::new(); open.len()];
+        let answers: Vec<_> = std::thread::scope(|scope| {
+            let asked: Vec<_> = (seen.chunks(TALES_AT_ONCE))
+                .map(|few| {
+                    let tales: Vec<gemini::Tale> = (few.iter())
+                        .map(|one| gemini::Tale {
+                            name: called(&one.details),
+                            said: one.said[0].told(8.0),
+                        })
+                        .collect();
+                    let needed = &needed;
+                    scope.spawn(move || gemini::matched(&asker.gemini, needed, &tales, &asker.stop))
+                })
+                .collect();
+            (asked.into_iter())
+                .map(|one| one.join().unwrap_or(Err(gemini::Trouble::Wrong)))
+                .collect()
+        });
+        halted(asker)?;
+        for (nth, answer) in answers.into_iter().enumerate() {
+            match answer {
+                Ok(found) => {
+                    for (held, found) in places.iter_mut().zip(found) {
+                        held.extend(found.into_iter().map(|place| gemini::Place {
+                            tale: place.tale + nth * TALES_AT_ONCE,
+                            ..place
+                        }));
+                    }
+                }
+                Err(why) => {
+                    log::warn!("footage: what they say was not held against ours: {why:?}");
+                    if !passing(&why) {
+                        return Err(silent(asker, &why));
+                    }
+                }
             }
         }
-        if !scenes.is_empty() {
-            let dealt = self.deal(&scenes, &offered);
-            lacking.extend(self.cut(asker, scenes, offered, dealt)?);
+        for held in &mut places {
+            held.sort_by_key(|one| std::cmp::Reverse(one.near));
+            held.truncate(6);
+        }
+        let told = places.iter().filter(|held| !held.is_empty()).count();
+        log::info!(
+            "footage: {told} of {} passages are told in {} videos too",
+            open.len(),
+            seen.len()
+        );
+        Ok(places)
+    }
+
+    /// Looks at what `seen` show at `places`, and chooses among it.
+    fn shown_there(
+        &self,
+        asker: &mut Asker,
+        open: Vec<Open>,
+        seen: &[Arc<Seen>],
+        places: &[Vec<gemini::Place>],
+    ) -> Result<Vec<Open>, Failed> {
+        /// How many passages are chosen for in one question, and how many
+        /// pictures of a place are looked at.
+        const FEW: usize = 8;
+        const LOOKS: usize = 5;
+        let mut lacking = Vec::new();
+        let (mut scenes, mut told) = (Vec::new(), Vec::new());
+        for (one, places) in open.into_iter().zip(places) {
+            if places.is_empty() {
+                lacking.push(one);
+            } else {
+                scenes.push(one);
+                told.push(places.as_slice());
+            }
+        }
+        self.doing(tf("footage.doLook", &[&scenes.len(), &seen.len()]));
+        let parts: Vec<(&[Open], &[&[gemini::Place]])> =
+            scenes.chunks(FEW).zip(told.chunks(FEW)).collect();
+        let mut offered: Vec<Vec<Offered>> = Vec::new();
+        for few in parts.chunks(LOTS) {
+            let answers: Vec<_> = std::thread::scope(|scope| {
+                let asked: Vec<_> = (few.iter())
+                    .map(|(scenes, told)| {
+                        let asker = &*asker;
+                        scope.spawn(move || self.at_places(asker, scenes, seen, told, LOOKS))
+                    })
+                    .collect();
+                (asked.into_iter())
+                    .map(|one| one.join().unwrap_or(Err(None)))
+                    .collect()
+            });
+            halted(asker)?;
+            for answer in answers {
+                offered.extend(answer?);
+            }
+        }
+        for (one, offered) in scenes.iter_mut().zip(&offered) {
+            one.task.shots = pieces(&one.task, offered);
+        }
+        let dealt = self.deal(&scenes, &offered);
+        lacking.extend(self.cut(asker, scenes, offered, dealt)?);
+        lacking.sort_by_key(|one| one.task.id);
+        log::info!("footage: {} passages are left to look for", lacking.len());
+        Ok(lacking)
+    }
+
+    /// What each of a few `scenes` could be shown by, of the pictures at the
+    /// places where it is told.
+    fn at_places(
+        &self,
+        asker: &Asker,
+        scenes: &[Open],
+        seen: &[Arc<Seen>],
+        told: &[&[gemini::Place]],
+        looks: usize,
+    ) -> Result<Vec<Vec<Offered>>, Failed> {
+        let mut shown: Vec<gemini::Shown> = Vec::new();
+        let mut sources: Vec<Source> = Vec::new();
+        for (nth, one) in seen.iter().enumerate() {
+            let Some(board) = &one.details.board else {
+                continue;
+            };
+            let step = board.step().max(2.0);
+            let mut moments: Vec<f64> = Vec::new();
+            let here = told.iter().flat_map(|places| places.iter());
+            for place in here.filter(|place| place.tale == nth) {
+                // Pictures come a little before the words, or after them.
+                let (from, to) = ((place.from - 2.0).max(0.0), place.to + 4.0);
+                let each = ((to - from) / looks as f64).max(step);
+                moments.extend(
+                    (0..looks)
+                        .map(|nth| from + each * nth as f64)
+                        .filter(|at| *at <= to),
+                );
+            }
+            moments.sort_by(f64::total_cmp);
+            moments.dedup_by(|a, b| (*a - *b).abs() < step * 0.9);
+            for few in moments.chunks(25) {
+                if shown.len() >= SHEETS {
+                    break;
+                }
+                let pictures = look::pictures(self.reader.dirs, board, few);
+                let Some(sheet) = look::sheet(&pictures) else {
+                    continue;
+                };
+                let there = Arc::new(Seen {
+                    details: Arc::clone(&one.details),
+                    said: one.said.clone(),
+                    sheet: Some(Arc::new(sheet)),
+                });
+                if let Some(one) = as_shown(&there) {
+                    shown.push(one);
+                    sources.push(Source::Tube(there));
+                }
+            }
+        }
+        if shown.is_empty() {
+            return Ok(vec![Vec::new(); scenes.len()]);
+        }
+        let needed: Vec<gemini::Needed> = scenes.iter().map(|one| needed(&one.task)).collect();
+        let found = gemini::seen(&asker.gemini, self.about, &needed, &shown, &asker.stop);
+        halted(asker)?;
+        let found = match found {
+            Ok(found) => found,
+            Err(why) if passing(&why) => {
+                log::warn!("footage: the pictures of the same story were not looked at: {why:?}");
+                return Ok(vec![Vec::new(); scenes.len()]);
+            }
+            Err(why) => return Err(silent(asker, &why)),
+        };
+        let offered = (scenes.iter().zip(found).zip(told)).map(|((one, fits), places)| {
+            let kept: Vec<Offered> = (fits.iter())
+                .filter_map(|fit| {
+                    let mut offered = weigh(one, fit, sources.get(fit.sheet)?, None)?;
+                    let Shot::Tube(chosen) = &mut offered.shot else {
+                        return None;
+                    };
+                    let id = &chosen.details.video.id;
+                    let same = places.iter().any(|place| {
+                        seen.get(place.tale)
+                            .is_some_and(|seen| seen.details.video.id == *id)
+                            && (place.from - 6.0..=place.to + 8.0).contains(&chosen.at)
+                    });
+                    if same {
+                        offered.worth += 10;
+                        let by = &chosen.details.video.channel;
+                        chosen.why = format!("{} · {}", chosen.why, tf("footage.fitRetold", &[by]));
+                    }
+                    Some(offered)
+                })
+                .collect();
+            log::info!(
+                "footage: passage {}: told in {} places, {} pictures named, {} let through",
+                one.task.id,
+                places.len(),
+                fits.len(),
+                kept.len()
+            );
+            kept
+        });
+        Ok(offered.collect())
+    }
+
+    /// The libraries' films for passages that are of nobody in particular,
+    /// each by the things that would stand for it. With `last`, for whatever
+    /// is still open, and photographs too: better that than a hole.
+    fn symbols(&self, asker: &mut Asker, open: Vec<Open>, last: bool) -> Result<Vec<Open>, Failed> {
+        let all: f64 = open.iter().map(|one| one.task.sought.seconds).sum();
+        let mut room = if last { f64::MAX } else { all * SIGNS };
+        let mut lacking = Vec::new();
+        let mut scenes = Vec::new();
+        for mut one in open {
+            let seconds = one.task.sought.seconds;
+            if !one.task.signs.is_empty() && (last || one.task.common) && room >= seconds * 0.5 {
+                room -= seconds;
+                one.task.common = true;
+                scenes.push(one);
+            } else {
+                lacking.push(one);
+            }
+        }
+        while !scenes.is_empty() {
+            let mut few: Vec<Open> = scenes.drain(..scenes.len().min(SCENES)).collect();
+            let poor: Vec<&Open> = few.iter().collect();
+            if last {
+                let seconds: f64 = few.iter().map(|one| one.task.sought.seconds).sum();
+                let mut left = self.left();
+                *left = left.max(seconds);
+            }
+            let (shown, sources) = self.sheets(asker, &poor, last)?;
+            let mut offered: Vec<Vec<Offered>> = vec![Vec::new(); few.len()];
+            if !shown.is_empty() {
+                self.doing(tf("footage.doLook", &[&few.len(), &shown.len()]));
+                let needed: Vec<gemini::Needed> = few.iter().map(|one| needed(&one.task)).collect();
+                let found = gemini::seen(&asker.gemini, self.about, &needed, &shown, &asker.stop);
+                halted(asker)?;
+                match found {
+                    Ok(found) => {
+                        for ((one, fits), offered) in few.iter().zip(found).zip(&mut offered) {
+                            // Among the first only what is plainly right.
+                            let least = if last { FITS + 5 } else { PLENTY as u32 };
+                            offered.extend(
+                                (fits.iter())
+                                    .filter(|fit| fit.fit >= least)
+                                    .filter_map(|fit| {
+                                        let fit = gemini::Fit {
+                                            right: fit.right || last,
+                                            ..fit.clone()
+                                        };
+                                        weigh(one, &fit, sources.get(fit.sheet)?, None)
+                                    }),
+                            );
+                            log::info!(
+                                "footage: passage {}: {} of the libraries' named, {} let through",
+                                one.task.id,
+                                fits.len(),
+                                offered.len()
+                            );
+                        }
+                    }
+                    Err(why) if passing(&why) => {
+                        log::warn!("footage: the libraries' were not looked at: {why:?}");
+                    }
+                    Err(why) => return Err(silent(asker, &why)),
+                }
+            }
+            for (one, offered) in few.iter_mut().zip(&offered) {
+                one.task.shots = pieces(&one.task, offered);
+            }
+            let dealt = self.deal(&few, &offered);
+            lacking.extend(self.cut(asker, few, offered, dealt)?);
         }
         lacking.sort_by_key(|one| one.task.id);
         Ok(lacking)
@@ -1291,7 +1747,7 @@ impl Sieve<'_> {
                             .filter(|at| !one.offered[*at].still() || *self.left() > 0.5)
                             .filter(|at| {
                                 let place = one.offered[*at].place();
-                                free(&used, place, each) && !often(&used, place.0)
+                                free(&used, place, each) && !often(&used, place.0, self.most())
                             })
                             .max_by_key(|at| one.offered[*at].worth_for(each));
                         match next {
@@ -1373,16 +1829,10 @@ impl Sieve<'_> {
     /// Keeps what was good and not taken: a passage beside it may lack.
     fn keep(&self, open: &Open, offered: &[Offered], tried: &HashSet<usize>) {
         let good = (offered.iter().enumerate()).filter(|(at, one)| {
-            !tried.contains(at)
-                && matches!(one.shot, Shot::Tube(_))
-                && one.worth >= SURELY as i32
-                && open.near != Near::Kind
+            !tried.contains(at) && matches!(one.shot, Shot::Tube(_)) && one.worth >= SURELY as i32
         });
         let mut spare = self.spare.lock().unwrap_or_else(PoisonError::into_inner);
         spare.extend(good.map(|(_, one)| Spare {
-            id: open.task.id,
-            see: open.task.see.clone(),
-            who: open.task.who.clone(),
             nation: open.task.nation.clone(),
             offered: one.clone(),
         }));
@@ -1599,58 +2049,118 @@ impl Sieve<'_> {
     }
 
     /// What is held against scenes no video shows well: the free libraries'
-    /// films where any of the kind will do, and photographs.
+    /// films of what would stand for them where any of the kind will do, and
+    /// photographs if they are wanted.
     fn sheets(
         &self,
         asker: &mut Asker,
         poor: &[&Open],
+        photographs: bool,
     ) -> Result<(Vec<gemini::Shown>, Vec<Source>), Failed> {
+        /// How many things are looked for at once, and in one go.
+        const HANDS: usize = 4;
+        const THINGS: usize = 28;
         let mut shown: Vec<gemini::Shown> = Vec::new();
         let mut sources: Vec<Source> = Vec::new();
         let mut held: HashSet<String> = HashSet::new();
-        let mut words: Vec<&str> = Vec::new();
-        for one in poor {
-            let en = one.task.sought.en.as_str();
-            if !en.is_empty() && !words.contains(&en) {
-                words.push(en);
+        // The first thing for each before the second for any.
+        let mut things: Vec<(String, f64)> = Vec::new();
+        for nth in 0..4 {
+            for one in poor.iter().filter(|one| one.task.common) {
+                let sign = one
+                    .task
+                    .signs
+                    .split(',')
+                    .nth(nth)
+                    .unwrap_or_default()
+                    .trim();
+                let own = nth == 0 && one.task.signs.is_empty();
+                let sign = if own { one.task.sought.en.trim() } else { sign };
+                let seconds = one.task.sought.seconds;
+                match things.iter_mut().find(|(held, _)| held == sign) {
+                    Some((_, most)) => *most = most.max(seconds),
+                    None if !sign.is_empty() => things.push((sign.to_owned(), seconds)),
+                    None => {}
+                }
             }
         }
-        for en in words {
-            let of = || poor.iter().filter(|one| one.task.sought.en == en);
-            if *self.left() >= 3.0
-                && sources.len() < SHEETS / 2
-                && let Some((sheet, source)) = self.photographs(asker, en, &mut held)
-            {
+        things.truncate(THINGS);
+        if !things.is_empty() {
+            self.doing(tf("footage.doSigns", &[&things.len()]));
+        }
+        let mut films: Vec<(Item, _)> = Vec::new();
+        for few in things.chunks(HANDS) {
+            let found: Vec<Vec<(Item, _)>> = std::thread::scope(|scope| {
+                let asked: Vec<_> = (few.iter())
+                    .map(|(sign, seconds)| {
+                        let mut asker = asker.clone();
+                        scope.spawn(move || {
+                            let dirs = asker.dirs.clone();
+                            (asker.films(sign, seconds * SLOWEST).into_iter().take(7))
+                                .filter_map(|item| {
+                                    let frame =
+                                        concat_host::stock::picture(&dirs, &item.thumb, 480);
+                                    Some((item, frame.ok()?))
+                                })
+                                .collect()
+                        })
+                    })
+                    .collect();
+                (asked.into_iter())
+                    .map(|one| one.join().unwrap_or_default())
+                    .collect()
+            });
+            halted(asker)?;
+            for one in found.into_iter().flatten() {
+                if held.insert(one.0.id.clone()) {
+                    films.push(one);
+                }
+            }
+        }
+        for few in films.chunks(25).take(SHEETS / 2) {
+            let pictures: Vec<_> = (few.iter().enumerate())
+                .map(|(nth, (_, frame))| (nth as f64, frame.clone()))
+                .collect();
+            if let Some(sheet) = look::sheet(&pictures) {
+                shown.push(gemini::Shown {
+                    name: "kho phim miễn phí, mỗi khung một phim khác nhau".to_owned(),
+                    sheet: Arc::new(sheet),
+                    said: (few.iter())
+                        .map(|(item, _)| item.title.chars().take(90).collect())
+                        .collect(),
+                });
+                sources.push(Source::Films(
+                    few.iter().map(|(item, _)| item.clone()).collect(),
+                ));
+            }
+        }
+        if !photographs {
+            return Ok((shown, sources));
+        }
+        // An event by what it is looked for by; anything else by the first
+        // thing that would stand for it.
+        let mut words: Vec<&str> = Vec::new();
+        for one in poor {
+            let first = one.task.signs.split(',').next().unwrap_or_default().trim();
+            let en = one.task.sought.en.trim();
+            let word = if one.task.common && !first.is_empty() {
+                first
+            } else {
+                en
+            };
+            if !word.is_empty() && !words.contains(&word) {
+                words.push(word);
+            }
+        }
+        for word in words.into_iter().take(6) {
+            if *self.left() < 3.0 || sources.len() >= SHEETS {
+                break;
+            }
+            if let Some((sheet, source)) = self.photographs(asker, word, &mut held) {
                 shown.push(sheet);
                 sources.push(source);
             }
             halted(asker)?;
-            if !of().any(|one| one.task.common) || sources.len() >= SHEETS / 2 {
-                continue;
-            }
-            let longest = of().map(|one| one.task.sought.seconds);
-            let found = asker.films(en, longest.fold(0.0, f64::max));
-            let mut items = Vec::new();
-            let mut pictures = Vec::new();
-            for item in found {
-                if held.insert(item.id.clone())
-                    && let Ok(frame) =
-                        concat_host::stock::picture(self.reader.dirs, &item.thumb, 480)
-                {
-                    pictures.push((items.len() as f64, frame));
-                    items.push(item);
-                }
-            }
-            halted(asker)?;
-            if let Some(sheet) = look::sheet(&pictures) {
-                let name = format!("kho phim miễn phí, mỗi khung một phim khác nhau ({en})");
-                shown.push(gemini::Shown {
-                    name,
-                    sheet: Arc::new(sheet),
-                    said: Vec::new(),
-                });
-                sources.push(Source::Films(items));
-            }
         }
         Ok((shown, sources))
     }
@@ -1933,11 +2443,11 @@ fn weigh(open: &Open, fit: &gemini::Fit, source: &Source, spot: Option<Spot>) ->
         Source::Films(items) => {
             let item = items.get(fit.frame)?;
             // Nobody in a library's film has a name.
-            if !task.who.trim().is_empty() && !task.common || !nations("") {
+            if !task.who.trim().is_empty() && !task.common || !nations(&item.title) {
                 return None;
             }
             // Free for anyone to use: first where only the kind matters.
-            worth += if open.near == Near::Kind { 12 } else { -6 };
+            worth += if open.near == Near::Kind { 8 } else { 0 };
             Shot::Film(
                 item.clone(),
                 fit.right && fit.fit >= SURELY && open.near == Near::Same,
@@ -2043,7 +2553,11 @@ fn weigh(open: &Open, fit: &gemini::Fit, source: &Source, spot: Option<Spot>) ->
             })
         }
     };
-    Some(Offered { shot, worth })
+    Some(Offered {
+        shot,
+        worth,
+        what: fit.what.clone(),
+    })
 }
 
 /// What each scene is given, by its places in what it was `offered`: dealt
@@ -2060,6 +2574,7 @@ fn dealt(
     offered: &[Vec<Offered>],
     used: &mut Held,
     left: &mut f64,
+    often_at: usize,
 ) -> Vec<Vec<usize>> {
     let mut given: Vec<Vec<usize>> = vec![Vec::new(); scenes.len()];
     let most = scenes.iter().map(|one| one.task.shots.max(1)).max();
@@ -2086,7 +2601,7 @@ fn dealt(
                     .filter(|(at, one)| {
                         !given[nth].contains(at)
                             && free(used, one.place(), each)
-                            && !often(used, one.place().0)
+                            && !often(used, one.place().0, often_at)
                             && one.reach() >= each * 0.5
                             && (!one.still() || room > 0.5)
                     })
@@ -2401,6 +2916,7 @@ mod tests {
             common: false,
             who: String::new(),
             nation: String::new(),
+            signs: String::new(),
             shots: 1,
             sought: Sought {
                 vi: "tàu sân bay Mỹ, Biển Đỏ".into(),
@@ -2436,6 +2952,7 @@ mod tests {
                 common: false,
                 who: who.into(),
                 nation: String::new(),
+                signs: String::new(),
                 shots: 1,
                 sought: Sought {
                     vi: vi.into(),
@@ -2466,6 +2983,7 @@ mod tests {
                 why: String::new(),
             }),
             worth,
+            what: String::new(),
         }
     }
 
@@ -2504,7 +3022,7 @@ mod tests {
         ];
         let mut used = HashMap::new();
         assert_eq!(
-            dealt(&scenes, &all, &mut used, &mut 1e9),
+            dealt(&scenes, &all, &mut used, &mut 1e9, OFTEN),
             [vec![1], vec![0], vec![]]
         );
         assert_eq!(used["a"], [(11.0, 16.0)]);
@@ -2515,7 +3033,7 @@ mod tests {
             vec![offered("a", 12.0, 99), offered("c", 70.0, 60)],
         ];
         assert_eq!(
-            dealt(&scenes, &all, &mut used, &mut 1e9),
+            dealt(&scenes, &all, &mut used, &mut 1e9, OFTEN),
             [vec![0], vec![1], vec![1]],
             "and none twice"
         );
@@ -2531,7 +3049,7 @@ mod tests {
             offered("a", 12.0, 89),
             offered("b", 30.0, 60),
         ]];
-        let given = dealt(&[long], &all, &mut HashMap::new(), &mut 1e9);
+        let given = dealt(&[long], &all, &mut HashMap::new(), &mut 1e9, OFTEN);
         assert_eq!(given, [vec![0, 2]]);
     }
 
@@ -2554,6 +3072,7 @@ mod tests {
             right,
             clean,
             nation: String::new(),
+            what: String::new(),
         };
         let one = open(1, "", "Phan Văn Giang");
         let of = source("Đại tướng Phan Văn Giang hội đàm tại Tokyo");
@@ -2603,6 +3122,7 @@ mod tests {
                 right: true,
                 clean: true,
                 nation: nation.into(),
+                what: String::new(),
             },
             calm: true,
             what: String::new(),
@@ -2675,6 +3195,7 @@ mod tests {
             right,
             clean: true,
             nation: String::new(),
+            what: String::new(),
         };
         let of = |title: &str, width: u32| {
             Source::Stills(vec![(still("p", title), (width, width * 2 / 3))])
@@ -2690,11 +3211,11 @@ mod tests {
         let all = [vec![good]];
         let scenes = [one];
         let mut left = 0.0;
-        let none = dealt(&scenes, &all, &mut HashMap::new(), &mut left);
+        let none = dealt(&scenes, &all, &mut HashMap::new(), &mut left, OFTEN);
         assert_eq!(none, [Vec::<usize>::new()]);
         left = 6.0;
         assert_eq!(
-            dealt(&scenes, &all, &mut HashMap::new(), &mut left),
+            dealt(&scenes, &all, &mut HashMap::new(), &mut left, OFTEN),
             [vec![0]]
         );
         assert_eq!(left, 1.0);
@@ -2729,7 +3250,7 @@ mod tests {
         let all: Vec<Vec<Offered>> = (0..5)
             .map(|nth| vec![offered("a", nth as f64 * 15.0, 90)])
             .collect();
-        let dealt = dealt(&scenes, &all, &mut HashMap::new(), &mut 1e9);
+        let dealt = dealt(&scenes, &all, &mut HashMap::new(), &mut 1e9, OFTEN);
         assert_eq!(
             dealt.iter().filter(|given| !given.is_empty()).count(),
             OFTEN

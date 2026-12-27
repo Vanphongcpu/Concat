@@ -43,6 +43,10 @@ pub struct Passage {
     /// The countries it is of, the same way: whoever is seen is to be theirs.
     #[serde(default)]
     pub nation: String,
+    /// What else would stand for it, thing by thing in English, a comma
+    /// between two: for a library of footage, which knows no event.
+    #[serde(default)]
+    pub signs: String,
     /// About how long it is said for.
     pub seconds: f64,
 }
@@ -224,44 +228,56 @@ pub(crate) fn passage(text: &str, vi: &str, en: &str) -> Passage {
         common: false,
         who: String::new(),
         nation: String::new(),
+        signs: String::new(),
         seconds: seconds(text),
     }
 }
 
-/// A picture is up for as long as it takes to say so many words, five
-/// seconds or so, and no fewer than the first of these.
-const SCENE: (usize, usize) = (13, 24);
+/// A sentence of more words than the second is parted, at a mark and into
+/// parts of no fewer than the first: a picture that changes in the middle of
+/// what is being said is of neither half.
+const SCENE: (usize, usize) = (12, 42);
+/// One with no such mark is parted all the same past this: near twenty
+/// seconds of it.
+const BREATH: usize = 80;
 
-/// The narration as its pictures change: its sentences, the long ones
-/// parted and the short ones of a line joined. How long a picture stays up is settled here and by
-/// nobody else: one asked to put pieces together puts too many.
+/// The narration as its pictures may change: its sentences, the long ones
+/// parted where they pause, and a short one told with what it opens.
 pub(crate) fn scenes(script: &str) -> Vec<Unit> {
     let mut joined: Vec<Unit> = Vec::new();
-    let parts = (units(script).into_iter()).flat_map(|unit| {
-        (parted(&unit.text).into_iter()).map(move |text| Unit {
-            line: unit.line,
-            text,
-        })
-    });
-    for unit in parts {
-        match joined.last_mut() {
-            Some(last)
-                if last.line == unit.line
-                    && (count(&last.text) < SCENE.0 || count(&unit.text) < SCENE.0 / 2)
-                    && count(&last.text) + count(&unit.text) <= SCENE.1 =>
-            {
-                last.text.push(' ');
-                last.text.push_str(&unit.text);
+    let lines = script.lines().map(plain).filter(|line| !line.is_empty());
+    for (line, text) in lines.enumerate() {
+        let from = joined.len();
+        for text in sentences(text).iter().flat_map(|text| parted(text)) {
+            match joined[from..].last_mut() {
+                Some(last)
+                    if count(&last.text) < SCENE.0
+                        && count(&last.text) + count(&text) <= SCENE.1 + SCENE.0 =>
+                {
+                    last.text.push(' ');
+                    last.text.push_str(&text);
+                }
+                _ => joined.push(Unit { line, text }),
             }
-            _ => joined.push(unit),
+        }
+        // The last of a line opens nothing: it goes with what is before it.
+        if joined.len() > from + 1
+            && let Some(last) = joined.pop_if(|last| count(&last.text) < SCENE.0)
+            && let Some(before) = joined.last_mut()
+        {
+            before.text.push(' ');
+            before.text.push_str(&last.text);
         }
     }
     joined
 }
 
 /// How long one story is shown by one video or a few pieces of it, in words
-/// said: some eight seconds to twenty.
-const BLOCK: (usize, usize) = (34, 80);
+/// said: some four seconds to twelve. Longer, and the picture is of what was
+/// said before.
+const BLOCK: (usize, usize) = (18, 54);
+/// Fewer words than this are a stub, told with what is beside them.
+const STUB: usize = 14;
 
 /// `passages`, each with what it is of by number, joined into the stories
 /// they tell: those one after another that are of the same thing, as long
@@ -300,7 +316,7 @@ pub(crate) fn blocks(mut passages: Vec<(usize, Passage)>) -> Vec<Passage> {
     // A stub is told with what is before it, or with what follows.
     let mut at = 0;
     while at < groups.len() {
-        let stub = long(&groups[at]) < BLOCK.0 / 2 && !groups[at].iter().any(|one| strict(&one.1));
+        let stub = long(&groups[at]) < STUB && !groups[at].iter().any(|one| strict(&one.1));
         if stub && at > 0 {
             let group = groups.remove(at);
             groups[at - 1].extend(group);
@@ -358,6 +374,17 @@ fn joined(parts: Vec<Passage>) -> Passage {
     whole.seconds = seconds(&whole.text);
     let mut sees: Vec<&str> = Vec::new();
     let mut names: Vec<&str> = Vec::new();
+    let mut signs: Vec<&str> = Vec::new();
+    // One of each in turn: each part has its own say.
+    for nth in 0..4 {
+        for part in &parts {
+            let sign = part.signs.split(',').nth(nth).unwrap_or_default().trim();
+            if !sign.is_empty() && !signs.contains(&sign) {
+                signs.push(sign);
+            }
+        }
+    }
+    signs.truncate(5);
     for part in &parts {
         let see = part.see.trim().trim_end_matches('.');
         let same = |held: &&str| held.to_lowercase() == see.to_lowercase();
@@ -374,32 +401,33 @@ fn joined(parts: Vec<Passage>) -> Passage {
     names.truncate(4);
     whole.see = sees.join("; ");
     whole.who = names.join(", ");
+    whole.signs = signs.join(", ");
     whole.common = parts.iter().all(|part| part.common);
     whole
 }
 
-/// `text` in pieces of a [`SCENE`] at the most: at a mark where there is one,
-/// else before a word that opens a part of a sentence.
+/// `text` in pieces of a [`SCENE`] at the most, where it has marks to be
+/// parted at; else whole, unless nobody could say it in a [`BREATH`]: then
+/// before a word that opens a part of a sentence.
 fn parted(text: &str) -> Vec<String> {
     const OPENS: &str = "và nhưng khi để mà thì nên vì hoặc rồi trong cùng với bởi tới cho tại";
-    const SHORT: usize = 5;
     let words: Vec<&str> = text.split_whitespace().collect();
     if words.len() <= SCENE.1 {
         return vec![text.to_owned()];
     }
     let middle = words.len() / 2;
-    let near = |marked: bool| {
-        (SHORT..=words.len() - SHORT)
-            .filter(|at| {
-                let mark = words[at - 1].ends_with([',', ';', ':', '.']);
-                mark || !marked && OPENS.split(' ').any(|word| word == words[*at])
-            })
+    let near = |is: &dyn Fn(usize) -> bool| {
+        (SCENE.0..=words.len() - SCENE.0)
+            .filter(|at| is(*at))
             .min_by_key(|at| at.abs_diff(middle))
     };
-    // A mark far to one side leaves the other as long as it was.
-    let at = near(true)
-        .filter(|at| at.abs_diff(middle) <= words.len() / 3)
-        .or_else(|| near(false));
+    let ends = |at: usize, marks: &[char]| words[at - 1].ends_with(marks);
+    // A semicolon parts two things, a comma may only be within one.
+    let at = near(&|at| ends(at, &[';', ':'])).or_else(|| near(&|at| ends(at, &[',', '.'])));
+    let at = at.or_else(|| {
+        let opens = |at: usize| OPENS.split(' ').any(|word| word == words[at]);
+        (words.len() > BREATH).then(|| near(&opens)).flatten()
+    });
     match at {
         Some(at) => {
             let mut parts = parted(&words[..at].join(" "));
@@ -1292,9 +1320,10 @@ mod tests {
         assert!(
             units
                 .iter()
-                .all(|unit| (5..=26).contains(&count(&unit.text))),
+                .all(|unit| (SCENE.0..=SCENE.1).contains(&count(&unit.text))),
             "{units:?}"
         );
+        assert!(units[0].text.ends_with("Shinjiro;"), "{units:?}");
     }
 
     #[test]
@@ -1355,9 +1384,21 @@ mod tests {
             .collect();
         assert_eq!(all, script.split_whitespace().collect::<Vec<_>>());
         let long: Vec<usize> = scenes.iter().map(|unit| count(&unit.text)).collect();
-        assert!(long.iter().all(|words| *words <= SCENE.1 + 2), "{long:?}");
+        assert!(long.iter().all(|words| *words <= SCENE.1), "{long:?}");
         assert_eq!(long.last(), Some(&2), "a line of its own stays one");
-        assert!((5..=6).contains(&long.len()), "{long:?}");
+        assert_eq!(long.len(), 5, "{scenes:?}");
+        for scene in &scenes {
+            assert!(scene.text.ends_with([',', ';', '.']), "{scene:?}");
+        }
+    }
+
+    #[test]
+    fn a_short_sentence_opens_the_next() {
+        let script = "Lớp thứ hai rất hay. Ngay trong buổi chiều cùng ngày hai nước còn tổ chức một \
+            cuộc đối thoại khác ở cấp thứ trưởng. Thế là đủ.";
+        let scenes = scenes(script);
+        assert_eq!(scenes.len(), 1, "{scenes:?}");
+        assert_eq!(scenes[0].text, script);
     }
 
     fn piece(of: usize, words: usize, who: &str) -> (usize, Passage) {
@@ -1384,10 +1425,10 @@ mod tests {
         let blocks = blocks(pieces);
         let long: Vec<usize> = blocks.iter().map(|one| count(&one.text)).collect();
         assert_eq!(long.iter().sum::<usize>(), all, "no word is lost");
-        assert_eq!(long, [75, 20, 26]);
+        assert_eq!(long, [40, 35, 20, 26]);
         assert_eq!(blocks[0].vi, "tìm 1");
         assert_eq!(blocks[0].see, "hình 1");
-        assert_eq!(blocks[1].who, "Tô Lâm");
+        assert_eq!(blocks[2].who, "Tô Lâm");
         // A long one is several, none a stub.
         let long: Vec<usize> = super::blocks((0..14).map(|_| piece(1, 20, "")).collect())
             .iter()
@@ -1395,7 +1436,7 @@ mod tests {
             .collect();
         assert_eq!(long.iter().sum::<usize>(), 280);
         assert!(
-            long.iter().all(|words| (40..=90).contains(words)),
+            long.iter().all(|words| (20..=54).contains(words)),
             "{long:?}"
         );
     }

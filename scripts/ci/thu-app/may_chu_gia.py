@@ -11,6 +11,7 @@ import os
 import re
 import threading
 import time
+import urllib.parse
 
 
 def files(folder, port):
@@ -22,6 +23,9 @@ def files(folder, port):
         def do_GET(self):
             if self.path.startswith("/api/v2/doc/doc"):
                 self.papers()
+                return
+            if self.path.startswith("/api/"):
+                self.pixabay()
                 return
             path = os.path.join(folder, os.path.basename(self.path))
             if not os.path.isfile(path):
@@ -72,6 +76,27 @@ def files(folder, port):
             self.end_headers()
             self.wfile.write(data)
 
+        def pixabay(self):
+            """Films by a word, as Pixabay lists them; no photographs. The
+            first is shorter than what is said over it."""
+            at = f"http://127.0.0.1:{port}"
+            asked = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)["q"][0]
+            with open(os.path.join(folder, "..", "pixabay.log"), "a", encoding="utf-8") as file:
+                file.write(f"{asked}\n")
+            first = sum(asked.encode()) * 10
+            films = [("ngan.mp4", 5), ("dai.mp4", 30)] if "/videos/" in self.path else []
+            hits = [
+                {"id": first + n, "tags": f"{asked}, phim {n}", "user": "nguoi-quay", "pageURL": f"{at}/trang{n}", "duration": long,
+                 "videos": {size: {"url": f"{at}/{name}", "width": 1920, "height": 1080, "thumbnail": f"{at}/to{n + 1}.jpg"}
+                            for size in ("tiny", "small", "medium", "large")}}
+                for n, (name, long) in enumerate(films)
+            ]
+            data = json.dumps({"totalHits": len(hits), "hits": hits}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
         def log_message(self, *_):
             pass
 
@@ -96,8 +121,21 @@ def gemini(port, log):
         if "CÁC CẢNH:" in question:
             lines = re.findall(r"^\[(\d+)\] ", question, re.M)
             return "SCENES", [
-                {"n": int(n), "topic": 1 + (int(n) - 1) * 3 // len(lines), "see": "hai đoàn bắt tay", "who": "", "common": False}
+                {"n": int(n), "topic": 1 + (int(n) - 1) * 3 // len(lines), "see": "hai đoàn bắt tay", "who": "",
+                 "common": int(n) % 3 == 1, "key": f"japan flag {n}", "signs": ["tokyo street", "cargo ship"]}
                 for n in lines
+            ]
+        if "5 câu tìm" in question:
+            return "TALE WORDS", [{"words": "Nhật Bản Việt Nam"}, {"words": "bộ trưởng Nhật"}]
+        if "BÀI CỦA TÔI:" in question:
+            return "TALES", [{"n": n} for n in (1, 2, 3, 4, 5)]
+        if "CÁC ĐOẠN:" in question:
+            # Two of them are told nowhere.
+            count = len(re.findall(r"^\[(\d+)\] ", question, re.M))
+            tales = len(re.findall(r"^VIDEO \d+: ", question, re.M))
+            return "MATCH", [
+                {"n": n, "video": 1 + n % tales, "from": f"00:{10 + 6 * (n % 6):02d}", "to": f"00:{20 + 6 * (n % 6):02d}", "near": 85}
+                for n in range(3, count + 1)
             ]
         if "KHÚC ĐÃ BIẾT:" in question:
             count = len(re.findall(r"^\d+\. .*video: ", question, re.M))
@@ -127,12 +165,25 @@ def gemini(port, log):
             return "WATCH", pieces
         if needed:
             stills = [n for n, part in enumerate(p for p in parts if "TẤM " in p.get("text", "")[:4]) if "kho ảnh" in part["text"]]
+            free = [n for n, part in enumerate(p for p in parts if "TẤM " in p.get("text", "")[:4]) if "kho phim" in part["text"]]
+            if free:
+                return "SEEN FILMS", [
+                    {
+                        "n": n,
+                        "best": [
+                            {"as_seen": "cờ", "sheet": 1 + free[0], "frame": 1 + (2 * n + k) % 4, "fit": 90 - k, "right": True, "clean": True,
+                             "nation": "Nhật Bản"}
+                            for k in range(4)
+                        ],
+                    }
+                    for n in needed
+                ]
             if stills:
                 return "SEEN PHOTOS", [
                     {
                         "n": n,
                         "best": [
-                            {"sheet": 1 + stills[0], "frame": k, "fit": 92 - k, "right": True, "clean": True, "nation": "Nhật Bản"}
+                            {"sheet": 1 + stills[0], "frame": k, "fit": 92 - k, "right": True, "clean": True, "nation": "Nhật Bản", "as_seen": "hai đoàn"}
                             for k in (1, 2)
                         ],
                     }
@@ -142,7 +193,7 @@ def gemini(port, log):
                 {
                     "n": n,
                     "best": [
-                        {"sheet": 1 + (n + k) % sheets, "frame": 4 + 5 * k, "fit": 88 - k, "right": True, "clean": True, "nation": "Nhật Bản"}
+                        {"sheet": 1 + (n + k) % sheets, "frame": 4 + 5 * k, "fit": 88 - k, "right": True, "clean": True, "nation": "Nhật Bản", "as_seen": f"hai đoàn {n} {k}"}
                         for k in range(4)
                     ],
                 }
@@ -151,7 +202,7 @@ def gemini(port, log):
         if "duyệt lần cuối" in question:
             # One of them has a mark left on it: it is to be cut again.
             return "CHECK", [
-                {"n": n + 1, "ok": True, "logo": "top-right" if n == 0 else "none"} for n in range(sheets)
+                {"n": n + 1, "as_seen": "hai đoàn", "fit": 80, "ok": True, "logo": "top-right" if n == 0 else "none"} for n in range(sheets)
             ]
         if "CẢNH TÌM LẠI 1" in question:
             again = re.findall(r"^CẢNH TÌM LẠI (\d+)", question, re.M)

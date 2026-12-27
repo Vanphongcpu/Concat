@@ -98,6 +98,9 @@ pub struct Video {
     pub channel_id: String,
     /// Found among those their makers let others use.
     pub commons: bool,
+    /// Of a channel the user asked for by name: taken whatever it lets
+    /// others do.
+    pub chosen: bool,
     /// The part of its picture a scene of it keeps; none for all of it.
     pub crop: Option<Crop>,
     /// A scene of it is shown a little slower than it was filmed.
@@ -960,7 +963,8 @@ pub fn search(kit: &Kit, search: &Search, cancel: &AtomicBool) -> Result<Vec<Vid
         });
     }
     for video in &mut videos {
-        video.commons = search.commons && search.channel.trim().is_empty();
+        video.chosen = !search.channel.trim().is_empty();
+        video.commons = search.commons && !video.chosen;
     }
     videos.truncate(count);
     Ok(videos)
@@ -1004,6 +1008,7 @@ fn found(answer: &Value) -> Vec<Video> {
                     .unwrap_or_default()
                     .to_owned(),
                 commons: false,
+                chosen: false,
                 crop: None,
                 slow: false,
                 still: None,
@@ -1047,6 +1052,7 @@ fn details(answer: &Value) -> Details {
             handle: word(answer, "uploader_id"),
             channel_id: word(answer, "channel_id"),
             commons: false,
+            chosen: false,
             crop: None,
             slow: false,
             still: None,
@@ -1147,6 +1153,22 @@ impl Transcript {
             .take(WORDS)
             .collect();
         words.join(" ")
+    }
+
+    /// All that is said, `step` seconds or so to a line, each with when it
+    /// begins.
+    pub fn told(&self, step: f64) -> Vec<(f64, String)> {
+        let mut found: Vec<(f64, String)> = Vec::new();
+        for (at, words) in &self.lines {
+            match found.last_mut().filter(|(from, _)| at - *from < step) {
+                Some((_, said)) => {
+                    said.push(' ');
+                    said.push_str(&words.join(" "));
+                }
+                None => found.push((*at, words.join(" "))),
+            }
+        }
+        found
     }
 
     /// Which of `names`, a comma between two, is spoken within `near`
@@ -2128,6 +2150,9 @@ fn fetch_args(
         .to_vec();
     args.extend(["-progress", "pipe:1", "-copyts"].map(str::to_owned));
     for stream in streams {
+        // Some of YouTube's have pictures with half a time of their own, and
+        // a file kept as it is takes none without.
+        args.extend(["-fflags", "+genpts"].map(str::to_owned));
         args.extend(reached(stream));
         args.extend(["-ss".into(), format!("{from:.3}")]);
         args.extend(["-to".into(), format!("{until:.3}")]);

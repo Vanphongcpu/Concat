@@ -50,6 +50,11 @@ pub enum ScriptMsg {
     Stills(i32),
     /// Another picture for a passage, of those held for it.
     Swap(i32),
+    /// Of YouTube's the favourite channels' alone.
+    OnlyChannels(bool),
+    /// All of it from the beginning: the scenes off the timeline and the
+    /// passages forgotten, the text and the narration kept.
+    Anew,
     /// Back to the text, to change it.
     Rewrite,
     YouTube(bool),
@@ -131,6 +136,8 @@ struct Passage {
     /// Whose names tell that it is the right one, and of what countries.
     who: String,
     nation: String,
+    /// What else would stand for it, in English, a comma between two.
+    signs: String,
     seconds: f64,
     /// None until it has been looked for.
     finds: Option<Vec<Find>>,
@@ -378,7 +385,7 @@ pub enum After {
 
 /// Which way of cutting a narration the passages kept with a project are
 /// of: 2 cuts them as long as a picture stays up, 3 by the story they tell.
-const CUT_BY: u32 = 3;
+const CUT_BY: u32 = 4;
 
 /// Where a project's narration is kept: with the footage it brought in.
 fn kept_at(project: &str) -> PathBuf {
@@ -532,6 +539,7 @@ impl FootagePane {
                             common: passage.common,
                             who: passage.who.clone(),
                             nation: passage.nation.clone(),
+                            signs: passage.signs.clone(),
                             seconds: passage.seconds,
                         },
                         scenes: (first.into_iter())
@@ -593,6 +601,7 @@ impl FootagePane {
                 common: written.common,
                 who: written.who,
                 nation: written.nation,
+                signs: written.signs,
                 seconds: written.seconds,
                 finds: None,
                 busy: false,
@@ -753,13 +762,22 @@ impl FootagePane {
                 studio.prefs.save(&studio.host.dirs);
             }
             ScriptMsg::ChannelAdded(text) => {
-                let Some(channel) = footage::channel_in(&text) else {
+                // One, or a list of them as it is copied from somewhere.
+                let mut odd = false;
+                for text in text.split([',', ';', '\n', '\r', '\t', ' ']) {
+                    if text.trim().is_empty() {
+                        continue;
+                    }
+                    match footage::channel_in(text) {
+                        Some(channel) => add_channel(channel, CHANNELS, studio, |prefs| {
+                            &mut prefs.footage_channels
+                        }),
+                        None => odd = true,
+                    }
+                }
+                if odd {
                     studio.notify(&t("footage.notAChannel"), true);
-                    return;
-                };
-                add_channel(channel, CHANNELS, studio, |prefs| {
-                    &mut prefs.footage_channels
-                });
+                }
             }
             ScriptMsg::ChannelRemoved(nth) => {
                 remove_channel(nth, studio, |prefs| &mut prefs.footage_channels);
@@ -793,6 +811,20 @@ impl FootagePane {
             ScriptMsg::Commons(on) => {
                 studio.prefs.footage_commons = on;
                 studio.prefs.save(&studio.host.dirs);
+            }
+            ScriptMsg::OnlyChannels(on) => {
+                studio.prefs.footage_only_channels = on;
+                studio.prefs.save(&studio.host.dirs);
+            }
+            ScriptMsg::Anew => {
+                self.stop_looking();
+                self.stop_laying();
+                self.stop_cutting();
+                studio.clear_footage();
+                self.script.note.clear();
+                self.take_passages(Vec::new());
+                self.save_script();
+                studio.notify(&t("footage.anewDone"), false);
             }
             ScriptMsg::Rewrite => {
                 self.stop_looking();
@@ -971,9 +1003,11 @@ impl FootagePane {
         if !self.script.look_first {
             self.lay_waiting(studio);
         }
-        let (avoided, commons) = (
+        let (avoided, channels, commons, only) = (
             studio.prefs.footage_avoided.clone(),
+            studio.prefs.footage_channels.clone(),
             studio.prefs.footage_commons,
+            studio.prefs.keeps_to_channels(),
         );
         let mut used: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
         let mut tasks = Vec::new();
@@ -993,7 +1027,10 @@ impl FootagePane {
                     Find::Tube(video) => Some(video.clone()),
                     Find::Stock(_) => None,
                 })
-                .filter(|video| !video.is_by(&avoided) && (video.commons || !commons))
+                .filter(|video| {
+                    let own = video.chosen || video.is_by(&channels);
+                    !video.is_by(&avoided) && (own || !only && (video.commons || !commons))
+                })
                 .collect();
             tasks.push(auto::Task {
                 id: passage.id,
@@ -1002,6 +1039,7 @@ impl FootagePane {
                 common: passage.common,
                 who: passage.who.clone(),
                 nation: passage.nation.clone(),
+                signs: passage.signs.clone(),
                 shots: shots(passage.seconds),
                 sought,
                 videos,
@@ -1049,6 +1087,7 @@ impl FootagePane {
         self.script.doing.clear();
         // What was cut on the way is on the kept shelf too.
         self.read_kept();
+        self.tidy(studio);
         self.script.auto = None;
         self.setup = None;
         for passage in &mut self.script.passages {
@@ -1334,6 +1373,8 @@ impl FootagePane {
             gemini: studio.prefs.keys(Service::Gemini),
             avoided: studio.prefs.footage_avoided.clone(),
             commons: studio.prefs.footage_commons,
+            only: studio.prefs.keeps_to_channels(),
+            press_shut: Arc::default(),
             reframe: !studio.prefs.footage_whole,
             slowly: !studio.prefs.footage_unslowed,
             tube: !self.script.without_tube,
@@ -1418,7 +1459,8 @@ impl FootagePane {
                     words.push(other);
                 }
             }
-            let commons = studio.prefs.footage_commons && !video.commons;
+            let own = video.chosen || video.is_by(&studio.prefs.footage_channels);
+            let commons = studio.prefs.footage_commons && !video.commons && !own;
             self.read_video(open, video.id, words, sought.seconds, commons);
         }
         // On to the next that has none.
@@ -1783,6 +1825,7 @@ impl FootagePane {
             .collect();
         page.set_avoided(slint::ModelRc::new(slint::VecModel::from(avoided)));
         page.set_commons_only(studio.prefs.footage_commons);
+        page.set_only_channels(studio.prefs.keeps_to_channels());
         page.set_reframes(!studio.prefs.footage_whole);
         page.set_slows(!studio.prefs.footage_unslowed);
         page.set_stills(stills_of(studio) as i32);
@@ -1834,8 +1877,12 @@ pub(super) struct Asker {
     pub(super) gemini: Vec<String>,
     /// The channels nothing is taken from.
     avoided: Vec<String>,
-    /// Only what its maker lets others use.
+    /// Only what its maker lets others use, but for the favourite channels.
     commons: bool,
+    /// Of YouTube's the favourite channels' alone.
+    only: bool,
+    /// The papers turned a search away: left alone by everyone for the rest.
+    press_shut: Arc<AtomicBool>,
     /// Marks and running lines at a picture's edge are left out of it.
     pub(super) reframe: bool,
     /// What only is there to be looked at goes a little slower.
@@ -1861,7 +1908,13 @@ pub(super) struct Asker {
 impl Asker {
     /// Whether a video read may be used, by what its own page says.
     pub(super) fn takes(&self, details: &Details) -> bool {
-        !details.video.is_by(&self.avoided) && (details.commons() || !self.commons)
+        !details.video.is_by(&self.avoided)
+            && (self.theirs(&details.video) || !self.only && (details.commons() || !self.commons))
+    }
+
+    /// Whether it is a favourite channel's: those are taken from freely.
+    fn theirs(&self, video: &Video) -> bool {
+        video.chosen || video.is_by(&self.channels)
     }
 
     /// The words for the first search of a passage, for the second, and for
@@ -1925,21 +1978,26 @@ impl Asker {
     /// free libraries' of the people, ships and places.
     pub(super) fn photographs(&mut self, words: &str) -> Vec<Item> {
         let mut press = Vec::new();
-        let name = Source::Press.name();
-        if !self.commons && !self.shut.contains(name) {
+        if !self.commons && !self.press_shut.load(Ordering::Relaxed) {
             match stock::press(words, &self.stop) {
                 Ok(items) => press = items,
                 Err(trouble) => {
                     log::warn!("footage: no papers' photographs: {trouble:?}");
                     // Busy it is for a while, and the wait for it is long.
-                    self.shut.insert(name);
+                    self.press_shut.store(true, Ordering::Relaxed);
                 }
             }
         }
         let mut free = Vec::new();
-        for source in [Source::Commons, Source::Openverse] {
+        let mut shelves: Vec<(Source, Vec<String>)> = (self.keys.iter())
+            .filter(|(_, keys)| !keys.is_empty())
+            .cloned()
+            .collect();
+        shelves.push((Source::Commons, Vec::new()));
+        shelves.push((Source::Openverse, Vec::new()));
+        for (source, keys) in shelves {
             let mut why = None;
-            let found = self.shelf(source, Kind::Photo, &[], words, 10, 0.0, &mut why);
+            let found = self.shelf(source, Kind::Photo, &keys, words, 8, 0.0, &mut why);
             free.extend(found.into_iter().filter_map(|find| match find {
                 Find::Stock(item) => Some(item),
                 Find::Tube(_) => None,
@@ -1953,6 +2011,13 @@ impl Asker {
         };
         press.retain(|item| !avoided(item));
         free.retain(|item| !avoided(item) && item.width >= 1600);
+        for item in &mut free {
+            // As large as it is told to be is not what it gives.
+            if item.source == Source::Pixabay && item.width > 1280 {
+                item.height = item.height * 1280 / item.width;
+                item.width = 1280;
+            }
+        }
         // One of each in turn: whichever is short leaves room for the other.
         let (mut press, mut free) = (press.into_iter(), free.into_iter());
         let mut found = Vec::new();
@@ -1970,9 +2035,29 @@ impl Asker {
         if words.is_empty() {
             return Vec::new();
         }
-        let photos = std::mem::take(&mut self.photos);
-        let found = self.free(words, seconds, &mut None);
-        self.photos = photos;
+        let mut shelves: Vec<(Source, Vec<String>)> = (self.keys.iter())
+            .filter(|(_, keys)| !keys.is_empty())
+            .cloned()
+            .collect();
+        // Commons has few films and names them badly: for want of others.
+        if shelves.is_empty() {
+            shelves.push((Source::Commons, Vec::new()));
+        }
+        let mut found = Vec::new();
+        for (source, keys) in shelves {
+            let shelf = self.shelf(source, Kind::Video, &keys, words, 10, seconds, &mut None);
+            found.push(shelf.into_iter());
+        }
+        // One of each in turn.
+        let longest = found.iter().map(ExactSizeIterator::len).max().unwrap_or(0);
+        let found: Vec<Find> = (0..longest)
+            .flat_map(|_| {
+                found
+                    .iter_mut()
+                    .filter_map(Iterator::next)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
         (found.into_iter())
             .filter_map(|find| match find {
                 Find::Stock(item) => Some(item),
@@ -2108,6 +2193,81 @@ impl Asker {
         }
     }
 
+    /// Videos that may tell a story called by each of `names`: the favourite
+    /// channels', in no more than `most` searches, and all of YouTube's where
+    /// there are none or they have too few.
+    pub(super) fn telling(&mut self, names: &[String], most: usize) -> Result<Vec<Video>, Failed> {
+        const FEW: usize = 12;
+        if self.kit.is_none() {
+            self.kit = Some(the_kit(&self.dirs, false, &self.stop)?);
+        }
+        let Some(kit) = &self.kit else {
+            return Ok(Vec::new());
+        };
+        let stop = &*self.stop;
+        // Every channel by the first name before any by the second.
+        let mut asked: Vec<(&str, &String)> = (names.iter())
+            .flat_map(|name| {
+                self.channels
+                    .iter()
+                    .map(move |channel| (channel.as_str(), name))
+            })
+            .take(most)
+            .collect();
+        let mut found: Vec<Video> = Vec::new();
+        let mut lost: Vec<String> = Vec::new();
+        let mut whole = false;
+        loop {
+            if asked.is_empty() {
+                if whole || self.only || found.len() >= FEW {
+                    break;
+                }
+                whole = true;
+                asked = names.iter().take(3).map(|name| ("", name)).collect();
+            }
+            for few in asked.chunks(5) {
+                let answers: Vec<_> = std::thread::scope(|scope| {
+                    let hands: Vec<_> = (few.iter())
+                        .map(|(channel, name)| {
+                            let search = Search {
+                                words: (*name).clone(),
+                                channel: (*channel).to_owned(),
+                                form: Form::Long,
+                                age: Age::Any,
+                                order: Order::Relevance,
+                                commons: self.commons,
+                                hd: true,
+                                count: if channel.is_empty() { 14 } else { 6 },
+                            };
+                            scope.spawn(move || footage::search(kit, &search, stop))
+                        })
+                        .collect();
+                    hands.into_iter().map(|hand| hand.join()).collect()
+                });
+                for ((channel, _), answer) in few.iter().zip(answers) {
+                    match answer {
+                        Ok(Ok(videos)) => found.extend(videos),
+                        Ok(Err(
+                            trouble @ (footage::Trouble::Cancelled
+                            | footage::Trouble::Verify
+                            | footage::Trouble::Busy
+                            | footage::Trouble::Offline(_)),
+                        )) => return Err(video_words(&trouble)),
+                        Ok(Err(_)) | Err(_) if !channel.is_empty() => {
+                            lost.push((*channel).to_owned());
+                        }
+                        Ok(Err(_)) | Err(_) => {}
+                    }
+                }
+            }
+            asked.clear();
+        }
+        let mut held = HashSet::new();
+        found.retain(|video| held.insert(video.id.clone()) && !video.is_by(&self.avoided));
+        self.lose(lost);
+        Ok(found)
+    }
+
     /// YouTube's for `words`: the favourite channels' first, and the whole
     /// of YouTube's where those are too few.
     fn videos(&mut self, tongue: Tongue, words: &str, seconds: f64) -> Result<Vec<Video>, Failed> {
@@ -2168,6 +2328,10 @@ impl Asker {
         let (mut found, astray): (Vec<Video>, Vec<Video>) =
             (own.into_iter()).partition(|video| footage::names(&video.title, words, tongue));
         found.truncate(OFFERED);
+        if self.only && !self.channels.is_empty() {
+            found.extend(astray.into_iter().take(2));
+            return Ok(found);
+        }
         if found.len() < OFFERED {
             let mut all = search("", &two, 14).map_err(|trouble| video_words(&trouble));
             if matches!(&all, Ok(videos) if videos.is_empty()) && two != first {
@@ -2277,6 +2441,35 @@ impl Studio {
     /// everything, so titles and captions stay on top, or over it all where
     /// the timeline already has pictures they are to cover.
     ///
+    /// The project's media that came through this page, by where they are.
+    pub(super) fn footage_media(&self) -> Vec<(MediaId, PathBuf)> {
+        let Some(folder) = project_of(self).map(|project| PathBuf::from(project).join("footage"))
+        else {
+            return Vec::new();
+        };
+        doc_view::bin(self.committed())
+            .map(|(id, media)| (id, PathBuf::from(&media.path)))
+            .filter(|(_, path)| path.starts_with(&folder))
+            .collect()
+    }
+
+    /// Takes `media` out of the project, and every clip cut from them with
+    /// them. One step to undo.
+    pub(super) fn drop_media(&mut self, media: impl Iterator<Item = MediaId>) {
+        let commands: Vec<Command> = media.map(|media| Command::RemoveMedia { media }).collect();
+        if !commands.is_empty() {
+            self.flush_commit();
+            self.apply(Command::Batch { commands });
+        }
+    }
+
+    /// Takes everything that came through this page out of the project.
+    fn clear_footage(&mut self) {
+        let media = self.footage_media();
+        self.drop_media(media.into_iter().map(|(id, _)| id));
+        self.selection.clear();
+    }
+
     /// All that `step` has laid is one step to undo, each added to those
     /// before it, unless something else was edited meanwhile; what comes
     /// after that is a step more.
@@ -2344,7 +2537,24 @@ impl Studio {
                 start: from,
                 len,
             };
-            make(&mut document, laid);
+            let clip = make(&mut document, laid).and_then(|id| id.typed());
+            // Shorter than what is said over it: slower, and as long.
+            let had = scene.media.length.map(doc_view::len_secs);
+            // A hair faster than that: one a hair longer moves the next along.
+            let room = doc_view::len_secs(len).max(0.1);
+            let pace = had.map_or(1.0, |had| had / room * 1.0002);
+            if pace < 0.995
+                && let Some(clip) = clip
+                && let Some(speed) =
+                    concat_doc::commands::speed_from_decimal(pace.max(auto::SLOWEST * 0.95))
+            {
+                let slowed = Command::SetClipSpeed {
+                    item: clip,
+                    speed,
+                    ripple: false,
+                };
+                make(&mut document, slowed);
+            }
         }
         // What the user has in hand meanwhile stays so.
         let selected = self.selection.clone();

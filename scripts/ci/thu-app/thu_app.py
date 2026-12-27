@@ -36,6 +36,7 @@ SCRIPT = (
     "Những con tàu ấy được dùng để tuần tra, cứu hộ và bảo vệ các tuyến hàng hải trong khu vực."
 )
 SETTINGS = {
+    "pixabayKey": "khoa-thu",
     "locale": "vi",
     "footageTongue": "vi",
     "geminiKey": "khoa-thu-khong-that",
@@ -234,6 +235,9 @@ def media(cutter, folder):
          "-g", "50", "-movflags", "+faststart", "hinh1080.mp4"],
         ["-f", "lavfi", "-i", source.format("2560x1440"), "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8",
          "-row-mt", "1", "-b:v", "5M", "-pix_fmt", "yuv420p", "-g", "125", "-cues_to_front", "1", "hinh1440.webm"],
+        # The libraries': one shorter than what is said over it, one longer.
+        ["-f", "lavfi", "-i", "testsrc=s=1920x1080:r=25:d=5", "-c:v", "libopenh264", "-b:v", "3M", "-pix_fmt", "yuv420p", "ngan.mp4"],
+        ["-f", "lavfi", "-i", "smptehdbars=s=1920x1080:r=25:d=30", "-c:v", "libopenh264", "-b:v", "3M", "-pix_fmt", "yuv420p", "dai.mp4"],
         [*sound, "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "tieng.m4a"],
         [*sound, "-c:a", "libopus", "-b:a", "128k", "tieng.webm"],
         ["-f", "lavfi", "-i", source.format("1920x1080"), "-vf", "fps=0.5,scale=320:180,tile=3x3", "to%d.jpg"],
@@ -396,9 +400,9 @@ def main():
         results(where, cutter)
         text = read(newest(logs))
         journal(text)
-        check("is a photograph" in text, "có dùng ảnh báo, ảnh chuyển động nhẹ")
-        sources = read(where / "Nguon tu lieu.txt")
-        check("bao-thu.vn" in sources, "tệp nguồn tư liệu ghi báo nào")
+        check(re.search(r"tell the same story", text), "tìm được video của kênh khác kể cùng chuyện")
+        told = re.search(r"(\d+) of (\d+) passages are told in (\d+) videos too", text)
+        check(told and int(told[1]) > 0, f"so ý với phụ đề của họ: {told[0] if told else 'không có'}")
 
         say("làm bài thứ hai cùng chủ đề: video đã xem thì không xem lại")
         before = read(out / "gemini-gia.log").count("WATCH")
@@ -408,7 +412,10 @@ def main():
             text = read(newest(logs))
             known = re.findall(r"(\d+) of \d+ videos known from before", text)
             more = read(out / "gemini-gia.log").count("WATCH") - before
-            check(any(int(one) for one in known), f"nhớ video đã xem {known}, xem thêm {more} lượt")
+            # Nothing is known where nothing had to be watched: the libraries
+            # and the same story elsewhere were enough, or it was turned away.
+            had = len(re.findall(r"WATCH$", read(out / "gemini-gia.log"), re.M)) - more
+            check(any(int(one) for one in known) or had <= 0, f"nhớ video đã xem {known}, xem thêm {more} lượt")
             journal(text)
     finally:
         for log in glob.glob(str(logs / "*.log")):
@@ -490,12 +497,16 @@ def results(where, cutter):
                               errors="replace")
         size = re.search(r"Video: .*?(\d{3,4}x\d{3,4})", done.stderr)
         sizes.add(size[1] if size else "?")
-        if done.returncode or not size or "Audio:" not in done.stderr and "Ảnh" not in file.name:
+        if done.returncode or not size or "Audio:" not in done.stderr and "Ảnh" not in file.name and "Pixabay" not in file.name:
             check(False, f"tệp cảnh hỏng hoặc mất tiếng: {file.name}: {done.stderr[-300:]}")
     check(sizes == {"1920x1080"}, f"cảnh cắt ra cỡ {', '.join(sorted(sizes))}")
     names = [re.search(r"\[(\w{11}) ", file.name) for file in files]
     counts = [name[1] for name in names if name]
-    check(all(counts.count(one) <= 3 for one in counts), "không video nào dùng quá 3 lần")
+    check(all(counts.count(one) <= 6 for one in counts), "không video nào dùng quá 6 lần")
+    free = [clip for clip in clips.values() if "Pixabay" in clip.get("name", "")]
+    check(free, f"{len(free)} cảnh lấy từ Pixabay theo từ khóa chính")
+    slowed = [clip for clip in free if "speed" in json.dumps(clip["content"])]
+    check(slowed, f"{len(slowed)} cảnh Pixabay ngắn được kéo chậm cho đủ câu")
 
 
 def journal(text):

@@ -74,6 +74,17 @@ pub enum Then {
     },
 }
 
+/// How much room the library of footage may take, in gigabytes, as the page
+/// lists it, and which it is until someone picks; nought for any.
+const ROOMS: [u64; 4] = [5, 10, 20, 0];
+const ROOM_AT_FIRST: usize = 1;
+
+fn room_of(studio: &Studio) -> usize {
+    let held = studio.prefs.footage_room.map(usize::from);
+    held.filter(|nth| *nth < ROOMS.len())
+        .unwrap_or(ROOM_AT_FIRST)
+}
+
 /// Why something came to nothing, in the page's words.
 type Failed = Option<String>;
 
@@ -130,6 +141,17 @@ pub enum FootageMsg {
     Bin(String),
     Page(String),
     Remove(String),
+    /// How much room the library may take: a place in [`ROOMS`].
+    Room(i32),
+    /// Another place for the library: asked for, picked, and all of it there.
+    MoveKept,
+    MoveTo(PathBuf),
+    Moved(PathBuf, Result<(), String>),
+    /// All of the library gone, and what the open project has and does not
+    /// use.
+    ClearKept,
+    /// How much room the library takes, and how much was cleared of it.
+    Weighed(u64, u64),
     Cancel(String),
     Progress(String, f32),
     Fetched(String, Result<PathBuf, Failed>),
@@ -224,6 +246,8 @@ pub struct FootagePane {
     hover: Option<f64>,
     jobs: HashMap<String, Job>,
     kept: Vec<Kept>,
+    /// How many bytes the library takes, as it was last weighed.
+    weight: u64,
     script: script::Script,
     /// The small pictures here, and those asked for. Behind a cell, since
     /// a picture is asked for by the row that shows it.
@@ -289,6 +313,7 @@ impl FootagePane {
                         apart(move || stock::tidy(&dirs), |_, ()| {});
                     }
                     self.read_kept();
+                    self.tidy(studio);
                 }
             }
             FootageMsg::Shelf(shelf) => {
@@ -301,6 +326,7 @@ impl FootagePane {
                 }
                 if self.shelf == KEPT {
                     self.read_kept();
+                    self.tidy(studio);
                 } else if self.shelf != SCRIPT && !self.words.trim().is_empty() && !self.keyless {
                     self.search(studio, false);
                 }
@@ -586,6 +612,68 @@ impl FootagePane {
                 }
             }
             FootageMsg::Kept(kept) => self.kept = kept,
+            FootageMsg::Room(nth) => {
+                studio.prefs.footage_room = Some(nth.clamp(0, ROOMS.len() as i32 - 1) as u8);
+                studio.prefs.save(&studio.host.dirs);
+                self.tidy(studio);
+            }
+            FootageMsg::ClearKept => self.clear_kept(studio),
+            FootageMsg::MoveKept => {
+                let title = t("footage.moveKept");
+                let now = (self.dirs.as_ref())
+                    .map(|dirs| stock::folder(dirs).to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                apart(
+                    move || crate::platform::pick_folder(&title, &now),
+                    |studio, picked| {
+                        if let Some(to) = picked {
+                            studio.handle(Msg::Footage(FootageMsg::MoveTo(to)));
+                        }
+                    },
+                );
+            }
+            FootageMsg::MoveTo(to) => {
+                const NAME: &str = "Concat footage";
+                let Some(dirs) = self.dirs.clone() else {
+                    return;
+                };
+                let to = if to.ends_with(NAME) {
+                    to
+                } else {
+                    to.join(NAME)
+                };
+                studio.close_source();
+                studio.notify(&t("footage.moving"), false);
+                apart(
+                    move || {
+                        let moved = stock::move_to(&dirs, &to);
+                        (to, moved)
+                    },
+                    |studio, (to, moved)| {
+                        studio.handle(Msg::Footage(FootageMsg::Moved(to, moved)));
+                    },
+                );
+            }
+            FootageMsg::Moved(to, moved) => {
+                match moved {
+                    Ok(()) => {
+                        let to = to.to_string_lossy().into_owned();
+                        studio.notify(&tf("footage.moved", &[&to]), false);
+                        studio.prefs.footage_folder = Some(to);
+                        studio.prefs.save(&studio.host.dirs);
+                    }
+                    Err(why) => studio.notify(&tf("footage.movedNot", &[&why]), true),
+                }
+                self.read_kept();
+                self.tidy(studio);
+            }
+            FootageMsg::Weighed(weight, gone) => {
+                self.weight = weight;
+                if gone > 0 {
+                    let gone = format!("{:.1}", gone as f64 / 1e9);
+                    studio.notify(&tf("footage.cleared", &[&gone]), false);
+                }
+            }
             FootageMsg::Picture(key, picture) => {
                 // One that would not come is not asked for again.
                 let picture = picture.as_ref().map(crate::host::image_of);
@@ -981,6 +1069,77 @@ impl FootagePane {
         }
     }
 
+    /// Lets the oldest of the library go where it takes more room than it may,
+    /// and says how much it takes.
+    fn tidy(&self, studio: &Studio) {
+        let Some(dirs) = self.dirs.clone() else {
+            return;
+        };
+        let most = ROOMS[room_of(studio)] * 1_000_000_000;
+        apart(
+            move || {
+                // What came in the last hours may still be on its way.
+                let fresh = std::time::Duration::from_secs(6 * 3600);
+                let gone = if most > 0 {
+                    stock::clear_to(&dirs, most, fresh)
+                } else {
+                    0
+                };
+                (stock::weight(&dirs), gone)
+            },
+            |studio, (weight, gone)| {
+                studio.handle(Msg::Footage(FootageMsg::Weighed(weight, gone)));
+            },
+        );
+    }
+
+    /// All of the library gone, and of the open project's own what nothing in
+    /// it is made of any more.
+    fn clear_kept(&mut self, studio: &mut Studio) {
+        let Some(dirs) = self.dirs.clone() else {
+            return;
+        };
+        studio.close_source();
+        self.kept.clear();
+        if let Some(session) = studio.session.as_ref() {
+            // What nothing in the project names but the list of its media.
+            let written = concat_doc::file::write(&session.document());
+            let idle: Vec<MediaId> = (studio.footage_media().into_iter())
+                .map(|(id, _)| id)
+                .filter(|id| written.matches(&format!("\"{id}\"")).count() == 1)
+                .collect();
+            studio.drop_media(idle.into_iter());
+        }
+        let used: HashSet<PathBuf> = if studio.session.is_some() {
+            (crate::doc_view::bin(studio.committed()))
+                .map(|(_, media)| PathBuf::from(&media.path))
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        let own =
+            (studio.session.as_ref()).map(|session| PathBuf::from(session.path()).join("footage"));
+        apart(
+            move || {
+                let mut gone = stock::clear_to(&dirs, 0, std::time::Duration::ZERO);
+                let files = own.and_then(|own| std::fs::read_dir(own).ok());
+                for entry in files.into_iter().flatten().flatten() {
+                    let path = entry.path();
+                    let film = (path.extension().and_then(|end| end.to_str()))
+                        .is_some_and(|end| ["mp4", "webm", "jpg", "jpeg", "png"].contains(&end));
+                    let size = entry.metadata().map_or(0, |about| about.len());
+                    if film && !used.contains(&path) && std::fs::remove_file(&path).is_ok() {
+                        gone += size;
+                    }
+                }
+                (stock::weight(&dirs), gone)
+            },
+            |studio, (weight, gone)| {
+                studio.handle(Msg::Footage(FootageMsg::Weighed(weight, gone)));
+            },
+        );
+    }
+
     fn read_kept(&self) {
         let Some(dirs) = self.dirs.clone() else {
             return;
@@ -1169,6 +1328,14 @@ impl FootagePane {
         page.set_gemini_keys(key_rows(studio, Service::Gemini));
         page.set_pexels_keys(key_rows(studio, Service::Pexels));
         page.set_pixabay_keys(key_rows(studio, Service::Pixabay));
+        page.set_room_taken(format!("{:.1}", self.weight as f64 / 1e9).into());
+        page.set_room_place(
+            (self.dirs.as_ref())
+                .map(|dirs| stock::folder(dirs).to_string_lossy().into_owned())
+                .unwrap_or_default()
+                .into(),
+        );
+        page.set_room_most(room_of(studio) as i32);
         page.set_has_video(source.is_none_or(Source::has_video));
         page.set_source(source.map_or("", Source::name).into());
         page.set_opened(self.opening.is_some());
