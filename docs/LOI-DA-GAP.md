@@ -62,3 +62,4 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 - Bài thử đặt `CONCAT_PRESS_TEST_SERVER` thì mọi nguồn mới (báo, AI trên máy) phải nghe theo, không gọi ra mạng.
 - Bài thử ở máy cần FFmpeg có `libopenh264` đứng đầu PATH và có `xclip`, nếu không sẽ báo hỏng nhầm.
 - `cargo fmt` hay đụng tệp không liên quan: trả lại trước khi ghi.
+- Máy dựng 15 GB: dựng crate `concat` với `-j2`, một lệnh một lúc; nhiều hơn thì hết bộ nhớ và rustc bị ngắt (SIGKILL).
