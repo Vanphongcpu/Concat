@@ -833,7 +833,10 @@ fn opened(file: &Path) -> Result<Pixels, String> {
     })
 }
 
-/// Where two pictures of a page differ: a box for each line of words.
+/// What the words are marked in: `#ffe14a`, as [`sober`] has it.
+const YELLOW: [u8; 3] = [0xff, 0xe1, 0x4a];
+
+/// Where the second picture of a page is marked: a box for each line of words.
 fn marks(plain: &Pixels, marked: &Pixels) -> Vec<(usize, usize, usize, usize)> {
     if (plain.width, plain.height) != (marked.width, marked.height) {
         return Vec::new();
@@ -845,8 +848,13 @@ fn marks(plain: &Pixels, marked: &Pixels) -> Vec<(usize, usize, usize, usize)> {
         if a == b {
             continue;
         }
-        let differs = |x: &usize| a[x * 3..x * 3 + 3] != b[x * 3..x * 3 + 3];
-        let first = (0..plain.width).find(differs).unwrap_or(0);
+        // Only what is yellow now and was not: a picture further down may have
+        // come for the one and not for the other.
+        let differs =
+            |x: &usize| b[x * 3..x * 3 + 3] == YELLOW && a[x * 3..x * 3 + 3] != b[x * 3..x * 3 + 3];
+        let Some(first) = (0..plain.width).find(differs) else {
+            continue;
+        };
         let last = (0..plain.width).rev().find(differs).unwrap_or(0);
         match found.last_mut() {
             Some(line) if line.3 == y => {
@@ -1005,7 +1013,10 @@ pub fn can_be_shown(dirs: &AppDirs, link: &str, quote: &str, stop: &AtomicBool) 
     let told = shots(dirs, link, quote, stop)
         .and_then(|(plain, marked)| Ok(marks(&opened(&plain)?, &opened(&marked)?)));
     match told {
-        Ok(lines) if !lines.is_empty() => true,
+        // Not more than there is room for: see [`paged`].
+        Ok(lines) if (lines.first().zip(lines.last())).is_some_and(|(a, b)| b.3 - a.1 < 900) => {
+            true
+        }
         Ok(_) => {
             log::info!("footage: the words are not on the page {link}");
             false

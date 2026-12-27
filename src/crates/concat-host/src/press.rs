@@ -188,6 +188,10 @@ fn read(page: &str, story: &Story) -> Option<Piece> {
                 .find(|meta| meta.contains("article:published_time"))?;
             field(meta.split('>').next()?, "content")
         })
+        .or_else(|| {
+            let told = page.split("\"datePublished\"").nth(1)?;
+            Some(told.split('"').nth(1)?.to_owned())
+        })
         .unwrap_or_default();
     let mut told: Vec<String> = Vec::new();
     // The headline above them, however long the list of what else there is.

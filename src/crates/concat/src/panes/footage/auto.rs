@@ -723,7 +723,9 @@ fn by_sight(
             break;
         }
         if near == Near::Kind {
-            // A few true words sooner than a film of something like it.
+            // A photograph of it past what they are allowed, then a few true
+            // words, sooner than a film of something like it.
+            open = sieve.pictured(asker, open, Sort::Event)?;
             open = sieve.carded(open, false);
             if open.is_empty() {
                 break;
@@ -739,12 +741,8 @@ fn by_sight(
             open = sieve.borrow(asker, open, SURELY)?;
         }
     }
-    // Sooner than leave a hole: a photograph past what they are allowed,
-    // another picture of the same event, a library's film of the thing. Each
-    // is to be right all the same.
-    if !open.is_empty() {
-        open = sieve.pictured(asker, open, Sort::Event)?;
-    }
+    // Sooner than leave a hole: another picture of the same event, a
+    // library's film of the thing. Each is to be right all the same.
     if !open.is_empty() {
         open = sieve.borrow(asker, open, FITS + 10)?;
     }
