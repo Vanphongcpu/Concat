@@ -28,10 +28,15 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
   đúng, lọt 15% hình sai ở ngưỡng 0,05; chỉ hiểu tốt tiếng Anh; không phân biệt được ai với ai.
 - Dán được bảng `lời | từ khóa Việt | từ khóa Anh | loại hình`.
 - Giữ máy thức khi đang tìm.
+- Khâu soát có ba cửa loại thẳng: nước, tầm sự việc, ý chính của câu.
+- Phim kho cùng một thứ không lặp lại; Gemini bận một bước không làm dừng cả bài; nhật ký ghi lý do nhận hay bỏ cảnh.
 
 ## Còn phải làm
 
 - Chạy bản 18 với bài thật, đếm: số đoạn, số trống, nguồn hình, số cảnh lệch; ghi vào bảng trên.
+- Để dành cho bản 19 (đổi lớn, chờ số đo của bản 18): chọn cảnh YouTube trên bản 360p, chốt rồi mới tải 1080p một lần,
+  gom theo video; chia cả video thành từng cú máy và lập mục lục; dò vùng chữ ngay trên máy; so hình trùng bằng AI trên máy.
+- Chấm tay một bài thật làm bộ chuẩn, để mỗi lần sửa đo lại được.
 - Thử 5 kịch bản khác lĩnh vực.
 - Lỗi `unknown timestamp`.
 - Ảnh Pixabay chỉ rộng 1280, hơi mờ ở 1080p.

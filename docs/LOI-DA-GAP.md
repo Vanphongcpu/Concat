@@ -20,6 +20,9 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 | Siêu thị, đường phố của nước khác | Từ khóa tiếng Anh không có tên nước | Từ khóa phải kèm tên nước khi hình phải là của nước đó |
 | Câu nói về tờ tiền mà ra cảnh họp | Dò video sự kiện chạy trước cả câu VẬT | Thứ tự: VẬT ra Pixabay, NƠI ra ảnh, rồi mới gom video sự kiện |
 | Đúng người nhưng gặp nước khác (báo) | Tìm theo tên một người thì ra mọi cuộc gặp của họ | Tìm kèm tên nước; bỏ bài có tít nói nước khác |
+| Tờ đô la cho câu nói tiền yên, dân văn phòng cho cuộc họp cấp bộ trưởng | Khâu soát chỉ cho một điểm chung | Có ba cửa, sai một là loại: đúng nước (`place`), đúng tầm (`level`), đúng ý chính (`sense`) |
+| Cảnh gõ bàn phím lặp lại ba lần | Chỉ nhớ mã phim, không nhớ phim quay gì | Phim kho trùng quá nửa nhãn với phim đã đặt thì bị trừ điểm (`alike`) |
+| Không biết vì sao chọn hay bỏ một cảnh | Nhật ký không ghi | Nhật ký ghi từng đoạn: loại câu, từ khóa, thấy gì, đạt hay bị loại vì đâu |
 | Cảnh công nhân cho câu nói về cuộc họp | Lấy cảnh đoạn bên cạnh rồi đổi luôn hình cần thấy | Giữ nguyên hình cần thấy của đoạn, so lại theo ý |
 | Cảnh sai vẫn 90 điểm | Câu duyệt "tạm hợp cũng được" | Bắt tả cái nhìn thấy trước, chấm điểm sau |
 
@@ -39,6 +42,8 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
   lấy qua RSS họ mở; Google News và Bing News không dùng.
 - Ô tìm của báo trả cả bài mới không liên quan khi không có kết quả: lọc tít theo từng cặp chữ.
 - Gộp hai tên người vào một lượt tìm trên báo thì trả sai: tách từng tên ra (`press::names`).
+- Gemini bận ở một bước thì chỉ bỏ qua bước đó (`Sieve::passes`); bận 6 lần liền mới dừng. Bản 17 bận một lần lúc lọc
+  tên video là dừng cả bài, bước lấp chỗ trống không được chạy.
 - YouTube chặn máy chủ. Không tìm cách lách; phần cắt video thật phải chạy ở máy người dùng.
 
 ## Cắt và xếp

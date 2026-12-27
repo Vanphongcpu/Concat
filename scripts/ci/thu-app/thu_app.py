@@ -432,7 +432,9 @@ def main():
         table = work / "bai-ba"
         project(table)
         before = read(out / "gemini-gia.log").count("SCENES")
+        may_chu_gia.BUSY["left"] = 12
         if run(screen, exe, table, out, logs, said.minutes, "-bai-ba", TABLE, "SEEN"):
+            check(may_chu_gia.BUSY["left"] < 12, "có lúc Gemini báo bận mà bài vẫn làm đến hết")
             check(read(out / "gemini-gia.log").count("SCENES") == before, "bảng tách sẵn thì không nhờ Gemini chia lại")
             asked = read(work / "bao.log")
             check("cảng Cát Lái" in asked and "bai-dan-tri" in asked, "hỏi báo Việt Nam và mở bài lấy ảnh")
@@ -501,7 +503,7 @@ def follow(screen, child, out, logs, begun, minutes):
         settled = len(set(re.findall(r"passage (\d+): \S+ at ", text)))
         if nth == 12:
             screen.picture(out / "3-dang-tim.png")
-        if settled and time.time() - quiet > 30:
+        if settled and time.time() - quiet > 35:
             say(f"xong sau {time.time() - begun:.0f} giây, {settled} đoạn có cảnh")
             return
         if time.time() - quiet > 150:

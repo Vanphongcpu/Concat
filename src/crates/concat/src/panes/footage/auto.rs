@@ -112,6 +112,10 @@ const LINES: u32 = 720;
 const SPARES: usize = 5;
 /// So many searches failing one after another is YouTube, not the words.
 const FAILING: usize = 3;
+/// And how many questions in a row Google may be too busy for.
+const BUSY: usize = 6;
+/// What a film is worth less where one like it is up already.
+const AGAIN: i32 = 25;
 
 /// A passage to choose for.
 pub(super) struct Task {
@@ -486,6 +490,11 @@ impl Offered {
         matches!(&self.shot, Shot::Tube(chosen) if chosen.still())
     }
 
+    /// Whether it is a library's film of what the one called `title` is of.
+    fn like_film(&self, title: &str) -> bool {
+        matches!(&self.shot, Shot::Film(item, _) if alike(&item.title, title))
+    }
+
     /// How long it may go on for.
     fn reach(&self) -> f64 {
         match &self.shot {
@@ -509,6 +518,20 @@ impl Offered {
             Shot::Film(item, _) => (&item.id, 0.0),
         }
     }
+}
+
+/// Whether two films of a library are of one thing, by what they are
+/// labelled: the same keyboard typed on twice is seen to be.
+fn alike(one: &str, other: &str) -> bool {
+    let labels = |title: &str| -> HashSet<String> {
+        (title.to_lowercase().split(|c: char| !c.is_alphanumeric()))
+            .filter(|word| word.chars().count() > 2)
+            .map(str::to_owned)
+            .collect()
+    };
+    let (one, other) = (labels(one), labels(other));
+    let least = one.len().min(other.len());
+    least >= 2 && one.intersection(&other).count() * 2 > least
 }
 
 type Held = HashMap<String, Vec<(f64, f64)>>;
@@ -639,6 +662,8 @@ fn by_sight(
         films: Mutex::new(SIGNS * whole),
         blind: AtomicBool::new(false),
         turned: AtomicUsize::new(0),
+        busy: AtomicUsize::new(0),
+        laid: Mutex::default(),
         spare: Mutex::default(),
         most: AtomicUsize::new(OFTEN),
     };
@@ -653,6 +678,18 @@ fn by_sight(
             titles: Vec::new(),
         })
         .collect();
+    for Open { task, .. } in &open {
+        log::info!(
+            "footage: passage {}: {:?}, {:?}, by {:?} / {:?} / {:?}, for {:?}",
+            task.id,
+            task.sort,
+            task.see,
+            task.sought.vi,
+            task.sought.en,
+            task.signs,
+            task.text.chars().take(60).collect::<String>()
+        );
+    }
     // A thing is in the libraries under its own name. What happened is shown
     // by those who were there: videos of the very event first, all of them
     // looked through. A place that has a name is in photographs of it.
@@ -689,6 +726,7 @@ fn by_sight(
     }
     halted(asker)?;
     for one in open {
+        log::info!("footage: passage {}: nothing will do", one.task.id);
         sieve.settle(one.task.id, Settled::Nothing);
     }
     Ok(())
@@ -724,6 +762,10 @@ struct Sieve<'a> {
     blind: AtomicBool,
     /// How many times in a row it would not.
     turned: AtomicUsize,
+    /// And was too busy to say anything.
+    busy: AtomicUsize,
+    /// What the libraries' films laid by now are of.
+    laid: Mutex<Vec<String>>,
     /// What was good and not needed where it was found.
     spare: Mutex<Vec<Spare>>,
     /// How many scenes one video may give by now.
@@ -738,6 +780,15 @@ struct Spare {
 }
 
 impl Sieve<'_> {
+    /// Whether the rest may go on without this answer. Too busy for one
+    /// question is not too busy for the next; time after time it is.
+    fn passes(&self, why: &gemini::Trouble) -> bool {
+        if *why == gemini::Trouble::Busy {
+            return self.busy.fetch_add(1, Ordering::Relaxed) + 1 < BUSY;
+        }
+        passing(why)
+    }
+
     fn doing(&self, what: String) {
         (self.tell)(ScriptMsg::Doing(self.run, what));
     }
@@ -762,7 +813,7 @@ impl Sieve<'_> {
                 Ok(words) => words,
                 Err(why) => {
                     log::warn!("footage: no other words: {why:?}");
-                    if passing(&why) {
+                    if self.passes(&why) {
                         continue;
                     }
                     return Err(silent(asker, &why));
@@ -925,10 +976,13 @@ impl Sieve<'_> {
             let found = gemini::seen(&asker.gemini, self.about, &needed, &shown, &asker.stop);
             halted(asker)?;
             let found = match found {
-                Ok(found) => found,
+                Ok(found) => {
+                    self.busy.store(0, Ordering::Relaxed);
+                    found
+                }
                 Err(why) => {
                     log::warn!("footage: the pictures were not looked at: {why:?}");
-                    if passing(&why) {
+                    if self.passes(&why) {
                         break;
                     }
                     return Err(silent(asker, &why));
@@ -1048,6 +1102,7 @@ impl Sieve<'_> {
                 match answer {
                     Ok(found) => {
                         self.turned.store(0, Ordering::Relaxed);
+                        self.busy.store(0, Ordering::Relaxed);
                         for (nth, one) in lot.iter().enumerate() {
                             let all = found.iter().flatten().filter(|one| one.film == nth);
                             remember(self.reader.dirs, &one.details.video.id, all);
@@ -1077,7 +1132,7 @@ impl Sieve<'_> {
                         log::warn!("footage: videos were not watched: {why:?}");
                         // Turned away for one of them, or for today.
                         let turned = self.turned.fetch_add(1, Ordering::Relaxed) + 1;
-                        if !passing(&why) || turned >= 4 {
+                        if !self.passes(&why) || turned >= 4 {
                             self.blind.store(true, Ordering::Relaxed);
                         }
                         unwatched.extend(lot.iter().cloned());
@@ -1203,7 +1258,7 @@ impl Sieve<'_> {
         halted(asker)?;
         let found = match found {
             Ok(found) => found,
-            Err(why) if passing(&why) => return Ok(open),
+            Err(why) if self.passes(&why) => return Ok(open),
             Err(why) => return Err(silent(asker, &why)),
         };
         let mut lacking = Vec::new();
@@ -1266,7 +1321,7 @@ impl Sieve<'_> {
             Err(why) => {
                 halted(asker)?;
                 log::warn!("footage: nothing to look for the same story by: {why:?}");
-                return if passing(&why) {
+                return if self.passes(&why) {
                     Ok(open)
                 } else {
                     Err(silent(asker, &why))
@@ -1294,7 +1349,7 @@ impl Sieve<'_> {
             Err(why) => {
                 halted(asker)?;
                 log::warn!("footage: who tells the same story is not told: {why:?}");
-                return if passing(&why) {
+                return if self.passes(&why) {
                     Ok(open)
                 } else {
                     Err(silent(asker, &why))
@@ -1388,7 +1443,7 @@ impl Sieve<'_> {
                 }
                 Err(why) => {
                     log::warn!("footage: what they say was not held against ours: {why:?}");
-                    if !passing(&why) {
+                    if !self.passes(&why) {
                         return Err(silent(asker, &why));
                     }
                 }
@@ -1518,7 +1573,7 @@ impl Sieve<'_> {
         halted(asker)?;
         let found = match found {
             Ok(found) => found,
-            Err(why) if passing(&why) => {
+            Err(why) if self.passes(&why) => {
                 log::warn!("footage: the pictures of the same story were not looked at: {why:?}");
                 return Ok(vec![Vec::new(); scenes.len()]);
             }
@@ -1639,12 +1694,20 @@ impl Sieve<'_> {
         halted(asker)?;
         match found {
             Ok(found) => {
+                self.busy.store(0, Ordering::Relaxed);
                 for ((one, fits), offered) in few.iter().zip(found).zip(&mut offered) {
                     offered.extend(
                         (fits.iter())
                             .filter(|fit| fit.fit >= least)
                             .filter_map(|fit| weigh(one, fit, sources.get(fit.sheet)?, None)),
                     );
+                    let laid = self.laid.lock().unwrap_or_else(PoisonError::into_inner);
+                    for film in offered.iter_mut() {
+                        if laid.iter().any(|other| film.like_film(other)) {
+                            film.worth -= AGAIN;
+                        }
+                    }
+                    drop(laid);
                     log::info!(
                         "footage: passage {}: {} of the libraries' and papers' named, {} let through",
                         one.task.id,
@@ -1653,7 +1716,7 @@ impl Sieve<'_> {
                     );
                 }
             }
-            Err(why) if passing(&why) => {
+            Err(why) if self.passes(&why) => {
                 log::warn!("footage: the libraries' were not looked at: {why:?}");
             }
             Err(why) => return Err(silent(asker, &why)),
@@ -1690,6 +1753,7 @@ impl Sieve<'_> {
             halted(asker)?;
             match answer {
                 Ok(found) => {
+                    self.busy.store(0, Ordering::Relaxed);
                     let all = found.iter().all(Option::is_some);
                     for (nth, found) in open.iter().zip(found) {
                         said[*nth] = found;
@@ -1701,7 +1765,7 @@ impl Sieve<'_> {
                 Err(why) => {
                     log::warn!("footage: the cuts were not looked at: {why:?}");
                     // For today, or for good: no use in waiting for it.
-                    if !passing(&why) && !matches!(why, gemini::Trouble::Busy) {
+                    if !self.passes(&why) && !matches!(why, gemini::Trouble::Busy) {
                         return Err(silent(asker, &why));
                     }
                 }
@@ -1717,6 +1781,7 @@ impl Sieve<'_> {
                     gemini::Verdict {
                         ok: like.is_some_and(|like| like >= eye::LIKE),
                         logo: None,
+                        seen: format!("{like:?} by this machine"),
                     }
                 })
             })
@@ -1851,6 +1916,13 @@ impl Sieve<'_> {
                     let said = self.judged(asker, &scenes, &plain)?;
                     for ((place, path, fresh), said) in places.iter().zip(said) {
                         let one = &mut few[place.0];
+                        log::info!(
+                            "footage: passage {}: {} {}: {}",
+                            one.open.task.id,
+                            one.offered[place.1].place().0,
+                            if said.ok { "will do" } else { "will not do" },
+                            said.seen
+                        );
                         // Where there is a turn left to look at it.
                         if let Some(edge) = said.logo
                             && said.ok
@@ -1959,7 +2031,18 @@ impl Sieve<'_> {
                     }
                     let settled = if tubes.is_empty() {
                         match film {
-                            Some((item, sure)) => Settled::Free(item, sure),
+                            Some((item, sure)) => {
+                                log::info!(
+                                    "footage: passage {}: a library's film, {}",
+                                    one.open.task.id,
+                                    item.title
+                                );
+                                let mut laid =
+                                    self.laid.lock().unwrap_or_else(PoisonError::into_inner);
+                                laid.push(item.title.clone());
+                                drop(laid);
+                                Settled::Free(item, sure)
+                            }
                             None => Settled::Nothing,
                         }
                     } else {
@@ -2038,7 +2121,7 @@ impl Sieve<'_> {
             Err(why) => {
                 halted(asker)?;
                 log::warn!("footage: the names were not sifted: {why:?}");
-                if !passing(&why) {
+                if !self.passes(&why) {
                     return Err(silent(asker, &why));
                 }
                 for topic in lot.iter_mut() {
@@ -2828,6 +2911,15 @@ fn dealt(
                         if beside(id) {
                             worth -= 4;
                         }
+                        let again = (given.iter().zip(offered)).any(|(held, offered)| {
+                            held.iter().any(|at| match &offered[*at].shot {
+                                Shot::Film(item, _) => one.like_film(&item.title),
+                                Shot::Tube(_) => false,
+                            })
+                        });
+                        if again {
+                            worth -= AGAIN;
+                        }
                         let stills = given[nth].iter().filter(|at| offered[nth][**at].still());
                         if one.still() {
                             worth -= 9 * stills.count() as i32;
@@ -3226,6 +3318,13 @@ mod tests {
         assert!(sizes[0] <= CUT + 2, "{sizes:?}");
         assert!(sizes.iter().all(|size| *size <= SCENES), "{sizes:?}");
         assert!(sizes.len() <= 7, "{sizes:?}");
+    }
+
+    #[test]
+    fn films_of_one_thing_are_told_by_their_labels() {
+        assert!(alike("typing, keyboard, laptop", "keyboard, typing, hands, office"));
+        assert!(!alike("cargo ship, sea", "sea, sunset, beach"));
+        assert!(!alike("ship", "ship"), "one label says too little");
     }
 
     #[test]

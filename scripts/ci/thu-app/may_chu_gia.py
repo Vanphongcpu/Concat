@@ -251,6 +251,11 @@ def gemini(port, log):
                 with open(log, "a", encoding="utf-8") as file:
                     file.write(f"{time.strftime('%H:%M:%S')} {kind}{' refused' if refused else ''}\n")
             time.sleep(0.5)
+            # Too busy, for as long as the app has patience for one question.
+            if kind == "FIT" and BUSY["left"] > 0:
+                BUSY["left"] -= 1
+                self.reply(503, {"error": {"message": "The model is overloaded", "status": "UNAVAILABLE"}})
+                return
             if refused:
                 self.reply(403, {"error": {"message": "The caller does not have permission"}})
                 return
@@ -269,6 +274,10 @@ def gemini(port, log):
 
     start(Gemini, port)
     return asked
+
+
+# How many more times it says it is busy when asked of the names of videos.
+BUSY = {"left": 0}
 
 
 class Server(http.server.ThreadingHTTPServer):
