@@ -185,6 +185,10 @@ def gemini(port, log):
                 for n in (needed[:-1] if len(needed) > 1 else [])
                 for k in range(2)
             ]
+            # What was seen is told of all the same: it is what is known of
+            # the video another time.
+            pieces.append({"n": needed[-1], "film": 1, "from": "00:08", "to": "00:20", "fit": 20, "right": False,
+                           "nation": "Nhật Bản", "calm": False, "what": "phòng họp trống"})
             return "WATCH", pieces
         if needed:
             stills = [n for n, part in enumerate(p for p in parts if "TẤM " in p.get("text", "")[:4]) if "kho ảnh" in part["text"]]
@@ -206,7 +210,7 @@ def gemini(port, log):
                     {
                         "n": n,
                         "best": [
-                            {"sheet": 1 + stills[0], "frame": k, "fit": 92 - k, "right": True, "clean": True, "nation": "Nhật Bản", "as_seen": "hai đoàn"}
+                            {"sheet": 1 + stills[0], "frame": k, "fit": 92 - k, "right": True, "clean": True, "nation": "Nhật Bản, Việt Nam", "as_seen": "hai đoàn"}
                             for k in (1, 2)
                         ],
                     }

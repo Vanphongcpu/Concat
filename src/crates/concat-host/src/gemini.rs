@@ -1600,8 +1600,15 @@ fn read(answer: &str, part: &[Unit], topics: &[Topic]) -> Option<Vec<(usize, Pas
     }
     let mut before = told.iter().flatten().next()?.0;
     let passages = part.iter().zip(told).map(|(unit, told)| {
-        let (topic, mut see, who, sort, signs) =
-            told.unwrap_or_else(|| (before, String::new(), String::new(), Sort::Event, String::new()));
+        let (topic, mut see, who, sort, signs) = told.unwrap_or_else(|| {
+            (
+                before,
+                String::new(),
+                String::new(),
+                Sort::Event,
+                String::new(),
+            )
+        });
         before = topic;
         let of = topic;
         let topic = &topics[of];

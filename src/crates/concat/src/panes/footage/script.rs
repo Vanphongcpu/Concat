@@ -1982,14 +1982,14 @@ impl Asker {
         }
     }
 
-    /// Photographs for `words`, in English, and `vi`, in Vietnamese: the
-    /// papers' of the event, and the free libraries' of the people, ships and
+    /// Photographs for `words`, in English, and `vi`, in Vietnamese,
+    /// of `nation`: the papers' of the event, and the free libraries' of the people, ships and
     /// places.
-    pub(super) fn photographs(&mut self, words: &str, vi: &str) -> Vec<Item> {
+    pub(super) fn photographs(&mut self, words: &str, vi: &str, nation: &str) -> Vec<Item> {
         let mut press: Vec<Item> = Vec::new();
         if !self.commons {
             // Vietnam's own first; one that is silent shuts nobody else out.
-            match concat_host::press::photographs(vi, &self.stop) {
+            match concat_host::press::photographs(vi, nation, &self.stop) {
                 Ok(items) => press = items,
                 Err(trouble) => log::warn!("footage: Vietnam's papers gave nothing: {trouble:?}"),
             }

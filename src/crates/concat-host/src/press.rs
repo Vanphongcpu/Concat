@@ -47,11 +47,14 @@ struct Story {
     link: String,
 }
 
-/// Photographs the papers have for `words`, in Vietnamese. None is no
-/// trouble; that nobody answered is.
-pub fn photographs(words: &str, stop: &AtomicBool) -> Result<Vec<Item>, Trouble> {
+/// Photographs the papers have for `words`, in Vietnamese, of the countries in
+/// `nation` where that names any. None is no trouble; that nobody answered is.
+pub fn photographs(words: &str, nation: &str, stop: &AtomicBool) -> Result<Vec<Item>, Trouble> {
     let mut found: Vec<(f64, Story)> = Vec::new();
     let mut why = None;
+    // At home everything is of Vietnam: it tells nothing apart.
+    let mut abroad = crate::script::nations(&format!("{nation}, {words}"));
+    abroad.retain(|nation| *nation != "việt nam");
     for phrase in words.split(',').map(str::trim).take(2) {
         if phrase.is_empty() || stop.load(Ordering::Relaxed) {
             continue;
@@ -65,12 +68,46 @@ pub fn photographs(words: &str, stop: &AtomicBool) -> Result<Vec<Item>, Trouble>
             }
         };
         add(fed(stop), NEAR);
+        let mut hits = 0;
         match searched(phrase) {
             // It gives its newest where it has nothing.
-            Ok(stories) => add(stories, 0.2),
+            Ok(stories) => {
+                hits = (stories.iter())
+                    .filter(|story| nearness(phrase, &story.title) >= NEAR)
+                    .count();
+                add(stories, NEAR * 0.7);
+            }
             Err(trouble) => why = Some(trouble),
         }
+        // Nothing is called by all of a long phrase: whoever is named in it,
+        // one after another.
+        if hits < 3 {
+            for name in names(phrase).into_iter().take(3) {
+                if name == phrase || stop.load(Ordering::Relaxed) {
+                    continue;
+                }
+                // With the other country first: they meet many.
+                let asked = (abroad.first().map(|nation| format!("{name} {nation}")))
+                    .into_iter()
+                    .chain([name.clone()]);
+                for words in asked {
+                    match searched(&words) {
+                        Ok(stories) => found_by(&mut found, phrase, &name, stories),
+                        Err(trouble) => why = Some(trouble),
+                    }
+                }
+            }
+        }
     }
+    found.retain_mut(|(near, story)| {
+        let of = crate::script::nations(&story.title);
+        let ours = of.iter().any(|nation| abroad.contains(nation));
+        if ours {
+            *near += 0.5;
+        }
+        // The right people with somebody else are another event.
+        ours || abroad.is_empty() || of.iter().all(|nation| *nation == "việt nam")
+    });
     found.sort_by(|a, b| b.0.total_cmp(&a.0));
     found.truncate(OPENED);
     if found.is_empty() {
@@ -87,8 +124,58 @@ pub fn photographs(words: &str, stop: &AtomicBool) -> Result<Vec<Item>, Trouble>
     // One of each piece in turn.
     let most = pages.iter().map(Vec::len).max().unwrap_or(0);
     Ok((0..most)
-        .flat_map(|nth| pages.iter().filter_map(move |items| items.get(nth).cloned()))
+        .flat_map(|nth| {
+            pages
+                .iter()
+                .filter_map(move |items| items.get(nth).cloned())
+        })
         .collect())
+}
+
+/// Adds pieces that have the whole of `name` in their titles: first those that
+/// have more of `phrase` as well.
+fn found_by(found: &mut Vec<(f64, Story)>, phrase: &str, name: &str, stories: Vec<Story>) {
+    for story in stories {
+        if nearness(name, &story.title) > 0.99
+            && found.iter().all(|(_, held)| held.link != story.link)
+        {
+            found.push((0.3 + 0.6 * nearness(phrase, &story.title), story));
+        }
+    }
+}
+
+/// The names in a phrase: words with capitals beside one another, and one
+/// tongue's apart from another's, less the countries.
+fn names(phrase: &str) -> Vec<String> {
+    let mut found: Vec<Vec<&str>> = Vec::new();
+    let mut before = None;
+    for word in phrase.split_whitespace() {
+        let capital = word.chars().next().is_some_and(char::is_uppercase);
+        let kind = capital.then(|| foreign(word));
+        match (kind, found.last_mut()) {
+            (Some(_), Some(name)) if kind == before => name.push(word),
+            (Some(_), _) => found.push(vec![word]),
+            (None, _) => {}
+        }
+        before = kind;
+    }
+    (found.into_iter())
+        .filter(|name| name.len() > 1)
+        .map(|name| name.join(" "))
+        .filter(|name| crate::script::nations(name).is_empty())
+        .collect()
+}
+
+/// Whether a word is none of Vietnamese's, which have one syllable each.
+fn foreign(word: &str) -> bool {
+    let vowel = |c: char| "aeiouy".contains(c.to_ascii_lowercase());
+    let mut groups = 0;
+    let mut inside = false;
+    for c in word.chars() {
+        groups += usize::from(vowel(c) && !inside);
+        inside = vowel(c);
+    }
+    word.is_ascii() && groups > 1
 }
 
 /// How much of `words` is in `title`, pairs of syllables counted: a
@@ -223,10 +310,7 @@ fn pictures(page: &str, story: &Story) -> Vec<Item> {
             format!("{under} — {}", story.title)
         };
         found.push(Item {
-            id: format!(
-                "press-p-{:x}",
-                crate::media::fnv1a(url.as_bytes())
-            ),
+            id: format!("press-p-{:x}", crate::media::fnv1a(url.as_bytes())),
             source: Source::Press,
             kind: Kind::Photo,
             title: title.chars().take(260).collect(),
@@ -257,7 +341,12 @@ fn pictures(page: &str, story: &Story) -> Vec<Item> {
         }
     }
     let shown = (page.split("<meta"))
-        .find(|meta| meta.split('>').next().unwrap_or("").contains("\"og:image\""))
+        .find(|meta| {
+            meta.split('>')
+                .next()
+                .unwrap_or("")
+                .contains("\"og:image\"")
+        })
         .and_then(|meta| field(meta.split('>').next().unwrap_or(""), "content"));
     if let Some(url) = shown {
         add(url, "");
@@ -266,7 +355,10 @@ fn pictures(page: &str, story: &Story) -> Vec<Item> {
 }
 
 fn between<'a>(text: &'a str, from: &str, to: &str) -> Option<&'a str> {
-    text.split_once(from)?.1.split_once(to).map(|(inside, _)| inside)
+    text.split_once(from)?
+        .1
+        .split_once(to)
+        .map(|(inside, _)| inside)
 }
 
 /// What a tag's `name="…"` says; the first of them.
@@ -395,6 +487,20 @@ mod tests {
     }
 
     #[test]
+    fn who_is_named_is_told_apart() {
+        assert_eq!(
+            names("Phan Văn Giang Koizumi Shinjiro"),
+            ["Phan Văn Giang", "Koizumi Shinjiro"]
+        );
+        assert_eq!(names("Tô Lâm thăm Nhật Bản"), ["Tô Lâm"]);
+        assert_eq!(
+            names("Tô Lâm Takaichi Sanae hội đàm"),
+            ["Tô Lâm", "Takaichi Sanae"]
+        );
+        assert!(names("công nhân nhà máy may").is_empty());
+    }
+
+    #[test]
     fn a_piece_gives_its_pictures_with_what_is_under_them() {
         let story = Story {
             title: "Hai nước hội đàm".into(),
@@ -428,8 +534,12 @@ mod tests {
     #[ignore = "asks the papers over the network"]
     fn the_papers_answer() {
         let stop = AtomicBool::new(false);
-        for words in ["Phan Văn Giang Koizumi Shinjiro", "cảng Cát Lái", "AEON Mall"] {
-            let found = photographs(words, &stop).expect("an answer");
+        for (words, nation) in [
+            ("Phan Văn Giang Koizumi Shinjiro", "nhật bản"),
+            ("cảng Cát Lái", "việt nam"),
+            ("Tô Lâm Takaichi Sanae hội đàm", "nhật bản, việt nam"),
+        ] {
+            let found = photographs(words, nation, &stop).expect("an answer");
             println!("== {words}: {}", found.len());
             for item in &found {
                 println!("{} | {} | {}", item.author, item.title, item.thumb);

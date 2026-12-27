@@ -190,9 +190,7 @@ fn pooled(model: &Shared, name: &str, input: ort::value::DynValue) -> Option<Vec
     let mut model = model.lock().unwrap_or_else(PoisonError::into_inner);
     let ran = model.run(|session| {
         let fail = |error: ort::Error| error.to_string();
-        let outputs = session
-            .run(ort::inputs![name => &input])
-            .map_err(fail)?;
+        let outputs = session.run(ort::inputs![name => &input]).map_err(fail)?;
         let pooled = outputs
             .get("pooler_output")
             .ok_or_else(|| "no pooler_output".to_owned())?;
@@ -285,7 +283,8 @@ mod tests {
     fn a_picture_of_one_colour_stays_it() {
         for (wide, high) in [(480, 270), (100, 60)] {
             let pixels: Vec<u8> = (0..wide * high).flat_map(|_| [255, 0, 0, 255]).collect();
-            let small = small(&Frame::from_rgba(wide, high, pixels).expect("a frame")).expect("a picture");
+            let small =
+                small(&Frame::from_rgba(wide, high, pixels).expect("a frame")).expect("a picture");
             let (red, rest) = small.split_at(SIDE * SIDE);
             assert!(red.iter().all(|one| (one - 1.0).abs() < 1e-3));
             assert!(rest.iter().all(|one| (one + 1.0).abs() < 1e-3));

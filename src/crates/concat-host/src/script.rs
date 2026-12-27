@@ -1342,7 +1342,8 @@ mod tests {
     #[test]
     fn a_long_line_is_shown_by_its_words_in_turn() {
         let said = "một hai ba bốn năm sáu bảy tám chín mười, ".repeat(6);
-        let line = format!("{said} | nhà máy Honda Việt Nam, tiền yên | Honda factory Vietnam | NƠI");
+        let line =
+            format!("{said} | nhà máy Honda Việt Nam, tiền yên | Honda factory Vietnam | NƠI");
         let found = passages(&line);
         assert!(found.len() > 1, "{}", found.len());
         assert!(found[0].vi.starts_with("nhà máy Honda"));

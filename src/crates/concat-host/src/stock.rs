@@ -1052,8 +1052,7 @@ pub(crate) fn kept(dirs: &AppDirs, url: &str) -> Result<PathBuf, String> {
         let bytes = get(url, None, 48 << 20).map_err(|trouble| said(&trouble))?;
         std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
         let partial = path.with_extension(format!("{:?}.part", std::thread::current().id()));
-        let moved =
-            std::fs::write(&partial, bytes).and_then(|()| std::fs::rename(&partial, &path));
+        let moved = std::fs::write(&partial, bytes).and_then(|()| std::fs::rename(&partial, &path));
         if let Err(error) = moved {
             let _ = std::fs::remove_file(&partial);
             // Windows lets nobody replace what someone is reading: another

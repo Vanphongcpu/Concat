@@ -18,6 +18,8 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 | Cảnh trái ý ở các câu cuối | Bước vớt ép `right: fit.right \|\| last` | Không bao giờ sửa lời Gemini "không đúng" thành đúng, kể cả ở bước cuối |
 | Bàn cờ ra quân cờ, Biển Đông dậy sóng ra sóng biển | Lấy nghĩa đen | Lời nhờ chia câu phải nói rõ: nói bóng gió thì lấy nghĩa thật |
 | Siêu thị, đường phố của nước khác | Từ khóa tiếng Anh không có tên nước | Từ khóa phải kèm tên nước khi hình phải là của nước đó |
+| Câu nói về tờ tiền mà ra cảnh họp | Dò video sự kiện chạy trước cả câu VẬT | Thứ tự: VẬT ra Pixabay, NƠI ra ảnh, rồi mới gom video sự kiện |
+| Đúng người nhưng gặp nước khác (báo) | Tìm theo tên một người thì ra mọi cuộc gặp của họ | Tìm kèm tên nước; bỏ bài có tít nói nước khác |
 | Cảnh công nhân cho câu nói về cuộc họp | Lấy cảnh đoạn bên cạnh rồi đổi luôn hình cần thấy | Giữ nguyên hình cần thấy của đoạn, so lại theo ý |
 | Cảnh sai vẫn 90 điểm | Câu duyệt "tạm hợp cũng được" | Bắt tả cái nhìn thấy trước, chấm điểm sau |
 
@@ -36,6 +38,7 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 - Báo nào cấm máy tìm kiếm (robots.txt hoặc điều khoản) thì không dùng: Tuổi Trẻ, Thanh Niên, VietNamNet chỉ
   lấy qua RSS họ mở; Google News và Bing News không dùng.
 - Ô tìm của báo trả cả bài mới không liên quan khi không có kết quả: lọc tít theo từng cặp chữ.
+- Gộp hai tên người vào một lượt tìm trên báo thì trả sai: tách từng tên ra (`press::names`).
 - YouTube chặn máy chủ. Không tìm cách lách; phần cắt video thật phải chạy ở máy người dùng.
 
 ## Cắt và xếp
@@ -52,4 +55,5 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
   phần nào chưa thử với dữ liệu thật.
 - Không chạy `thu_app.py` trên máy người dùng: nó ghi đè cài đặt và khóa của họ.
 - Bài thử đặt `CONCAT_PRESS_TEST_SERVER` thì mọi nguồn mới (báo, AI trên máy) phải nghe theo, không gọi ra mạng.
+- Bài thử ở máy cần FFmpeg có `libopenh264` đứng đầu PATH và có `xclip`, nếu không sẽ báo hỏng nhầm.
 - `cargo fmt` hay đụng tệp không liên quan: trả lại trước khi ghi.

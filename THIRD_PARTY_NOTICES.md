@@ -221,6 +221,14 @@ carried espeak-ng (GPL-3.0-or-later), with the Kokoro (Apache-2.0) and Pocket
 TTS (CC-BY-4.0) voices; those releases' own notices describe them. No current
 build contains sherpa-onnx, espeak-ng or Pocket TTS.
 
+### Telling pictures apart: SigLIP 2
+
+The Footage page's own judge of pictures is SigLIP 2, base, 224, by Google
+(https://huggingface.co/google/siglip2-base-patch16-224, Apache-2.0),
+downloaded on first use from the ONNX export at
+https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX
+(Apache-2.0).
+
 ### Many voices: Kokoro-82M
 
 The many-voices model on the desktop is Kokoro-82M v1.0 by hexgrad

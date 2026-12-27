@@ -432,14 +432,14 @@ def main():
         table = work / "bai-ba"
         project(table)
         before = read(out / "gemini-gia.log").count("SCENES")
-        if run(screen, exe, table, out, logs, said.minutes, "-bai-ba", TABLE, "TALE WORDS"):
+        if run(screen, exe, table, out, logs, said.minutes, "-bai-ba", TABLE, "SEEN"):
             check(read(out / "gemini-gia.log").count("SCENES") == before, "bảng tách sẵn thì không nhờ Gemini chia lại")
             asked = read(work / "bao.log")
             check("cảng Cát Lái" in asked and "bai-dan-tri" in asked, "hỏi báo Việt Nam và mở bài lấy ảnh")
             check("phim japanese yen banknotes" in read(work / "pixabay.log").lower(), "vật thì tìm ở Pixabay")
             check("phim cat lai" not in read(work / "pixabay.log").lower(), "nơi có tên thì không lấy phim Pixabay")
             files = [file.name for file in (table / "footage").glob("*.mp4")]
-            check(any("Ảnh" in name for name in files), f"có cảnh từ ảnh: {files}")
+            check(any("Ảnh" in name for name in files) and any("Pixabay" in name for name in files), f"có cảnh từ ảnh và từ Pixabay: {files}")
             journal(read(newest(logs)))
     finally:
         for log in glob.glob(str(logs / "*.log")):

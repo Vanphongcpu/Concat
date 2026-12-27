@@ -34,10 +34,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use concat_host::eye::{self, Eye};
 use concat_host::footage::{self, Crop, Details, Tongue, Transcript, Trouble, Video};
 use concat_host::gemini::{self, Near};
 use concat_host::look::{self, Sheet};
-use concat_host::eye::{self, Eye};
 use concat_host::script::{self, Sort};
 use concat_host::stock::Item;
 
@@ -653,14 +653,14 @@ fn by_sight(
             titles: Vec::new(),
         })
         .collect();
-    // What happened is shown by those who were there: videos of the very
-    // event first, all of them looked through. A place that has a name is in
-    // photographs of it, and a thing in the libraries under its own.
+    // A thing is in the libraries under its own name. What happened is shown
+    // by those who were there: videos of the very event first, all of them
+    // looked through. A place that has a name is in photographs of it.
+    open = sieve.symbols(asker, open, false)?;
+    open = sieve.pictured(asker, open, Sort::Place)?;
     sieve.most.store(RETOLD, Ordering::Relaxed);
     open = sieve.retold(asker, open)?;
     sieve.most.store(OFTEN, Ordering::Relaxed);
-    open = sieve.pictured(asker, open, Sort::Place)?;
-    open = sieve.symbols(asker, open, false)?;
     for near in [Near::Same, Near::Akin, Near::Kind] {
         if open.is_empty() {
             break;
@@ -1257,7 +1257,7 @@ impl Sieve<'_> {
     /// they show is, for passages of the event: many say nothing that is
     /// written down. What none of them shows is given back.
     fn retold(&self, asker: &mut Asker, open: Vec<Open>) -> Result<Vec<Open>, Failed> {
-        if open.len() < 3 {
+        if !open.iter().any(|one| one.task.sort == Sort::Event) {
             return Ok(open);
         }
         self.doing(t("footage.doRetold"));
@@ -1859,8 +1859,7 @@ impl Sieve<'_> {
                             && turn + 1 < TRIES
                             && one.framed.insert(place.1)
                             && let Shot::Tube(chosen) = &mut one.offered[place.1].shot
-                            && let Some(crop) =
-                                Crop::without(chosen.details.video.crop, edge)
+                            && let Some(crop) = Crop::without(chosen.details.video.crop, edge)
                         {
                             Arc::make_mut(&mut chosen.details).video.crop = Some(crop);
                             super::forget_cut(path);
@@ -2167,12 +2166,12 @@ impl Sieve<'_> {
         &self,
         asker: &mut Asker,
         words: &str,
-        vi: &str,
+        (vi, nation): (&str, &str),
         held: &mut HashSet<String>,
     ) -> Option<(gemini::Shown, Source)> {
         let named = if vi.is_empty() { words } else { vi };
         self.doing(tf("footage.doPhotos", &[&named]));
-        let mut found = asker.photographs(words, vi);
+        let mut found = asker.photographs(words, vi, nation);
         let eye = eye::open(self.reader.dirs);
         found.retain(|item| held.insert(item.id.clone()));
         // Some papers are slow to answer, or do not.
@@ -2239,9 +2238,10 @@ impl Sieve<'_> {
         // The first thing for each before the second for any.
         let mut things: Vec<(String, f64)> = Vec::new();
         for nth in 0..4 {
-            for one in poor.iter().filter(|one| {
-                films && one.task.common && one.task.sort != Sort::Event
-            }) {
+            for one in poor
+                .iter()
+                .filter(|one| films && one.task.common && one.task.sort != Sort::Event)
+            {
                 let sign = one
                     .task
                     .signs
@@ -2317,22 +2317,27 @@ impl Sieve<'_> {
         }
         // An event by what it is looked for by; anything else by the first
         // thing that would stand for it.
-        let mut words: Vec<(String, String)> = Vec::new();
+        let mut words: Vec<(String, String, String)> = Vec::new();
         for one in poor {
             let task = &one.task;
             // The papers are Vietnam's: what a thing is called there is no
             // news to them.
-            let vi = if task.common { "" } else { task.sought.vi.trim() };
-            let word = (worded(task), vi.to_owned());
+            let vi = if task.common {
+                ""
+            } else {
+                task.sought.vi.trim()
+            };
+            let word = (worded(task), vi.to_owned(), task.nation.clone());
             if !(word.0.is_empty() && word.1.is_empty()) && !words.contains(&word) {
                 words.push(word);
             }
         }
-        for (word, vi) in words.into_iter().take(PICTURED) {
+        for (word, vi, nation) in words.into_iter().take(PICTURED) {
             if *self.left() < 3.0 || sources.len() >= SHEETS {
                 break;
             }
-            if let Some((sheet, source)) = self.photographs(asker, &word, &vi, &mut held) {
+            if let Some((sheet, source)) = self.photographs(asker, &word, (&vi, &nation), &mut held)
+            {
                 shown.push(sheet);
                 sources.push(source);
             }
@@ -2650,7 +2655,10 @@ fn weigh(open: &Open, fit: &gemini::Fit, source: &Source, spot: Option<Spot>) ->
             let item = items.get(fit.frame)?;
             // Nobody in a library's film has a name, and nothing in it is what
             // happened.
-            if task.sort == Sort::Event || !task.who.trim().is_empty() && !task.common || !nations(&item.title) {
+            if task.sort == Sort::Event
+                || !task.who.trim().is_empty() && !task.common
+                || !nations(&item.title)
+            {
                 return None;
             }
             // Free for anyone to use: first where only the kind matters.
@@ -3159,7 +3167,7 @@ mod tests {
                 text: String::new(),
                 see: String::new(),
                 common: false,
-            sort: Sort::Event,
+                sort: Sort::Event,
                 who: who.into(),
                 nation: String::new(),
                 signs: String::new(),
