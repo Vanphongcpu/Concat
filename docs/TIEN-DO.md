@@ -14,6 +14,7 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 16 | Không phát hành, hỏng bài chạy thử | |
 | 17 | Mỗi câu một từ khóa, Pixabay trước cho vật và nước | 75 đoạn, trống 19; Pixabay 43/57 cảnh; hơn nửa lệch. **Không đạt** |
 | 18 | Chọn hình theo loại câu (xem dưới) | 81 đoạn, 42 phút: đúng 32, tạm 31, lệch 10, trống 8. YouTube 50 cảnh, ảnh 21, phim Pixabay 6. **Khá hơn, chưa đạt**: 10 đoạn mở đầu chỉ đúng 4 |
+| 19 | Trang báo bôi vàng, tấm chữ, bản tin đúng sự kiện trước (xem dưới) | Bài thử trên Windows đạt hết. Chưa có số đo bài thật |
 
 ## Bản 18
 
@@ -60,6 +61,8 @@ Chưa làm: kho hình dùng chung cho các đoạn cùng chuyện; bản đồ 2
 - Ô "AI dự phòng" nhận mọi AI theo chuẩn OpenAI, chỉ dùng khi Gemini bận hay hết lượt.
 - Để dành cho bản 19 (đổi lớn, chờ số đo của bản 18): chọn cảnh YouTube trên bản 360p, chốt rồi mới tải 1080p một lần,
   gom theo video; chia cả video thành từng cú máy và lập mục lục; dò vùng chữ ngay trên máy; so hình trùng bằng AI trên máy.
+- **Bản 20, chờ đo bản 19:** nhìn hình chọn cảnh bằng 3.8 Flash thay bản Lite; hết lượt model lớn thì đánh dấu nên xem
+  lại, không lặng lẽ tin bản Lite; đếm token và tiền theo model; so hai model trên cùng bộ ảnh của 10 câu lệch.
 - Chấm tay một bài thật làm bộ chuẩn, để mỗi lần sửa đo lại được.
 - Thử 5 kịch bản khác lĩnh vực.
 - Lỗi `unknown timestamp`.
