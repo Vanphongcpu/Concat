@@ -252,7 +252,7 @@ def gemini(port, log):
                     file.write(f"{time.strftime('%H:%M:%S')} {kind}{' refused' if refused else ''}\n")
             time.sleep(0.5)
             # Too busy, for as long as the app has patience for one question.
-            if kind == "FIT" and BUSY["left"] > 0:
+            if kind == "TALES" and BUSY["left"] > 0:
                 BUSY["left"] -= 1
                 self.reply(503, {"error": {"message": "The model is overloaded", "status": "UNAVAILABLE"}})
                 return
@@ -276,7 +276,7 @@ def gemini(port, log):
     return asked
 
 
-# How many more times it says it is busy when asked of the names of videos.
+# How many more times it says it is busy when asked who tells the same story.
 BUSY = {"left": 0}
 
 

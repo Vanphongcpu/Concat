@@ -2184,7 +2184,13 @@ mod tests {
             json!([{"n": 1, "ok": true, "fit": 80}, {"n": 2, "ok": true, "fit": 40, "logo": "top-right"}, {"n": 3, "ok": true, "fit": 90, "place": false, "as_seen": "đô la"}, {"n": 9, "ok": false}]),
         )]);
         let stop = AtomicBool::new(false);
-        let found = checked_at(&at, &["k".into()], "bài", &[scene(), scene(), scene()], &stop);
+        let found = checked_at(
+            &at,
+            &["k".into()],
+            "bài",
+            &[scene(), scene(), scene()],
+            &stop,
+        );
         let said = |ok, logo, seen: &str| {
             let seen = seen.to_owned();
             Some(Verdict { ok, logo, seen })

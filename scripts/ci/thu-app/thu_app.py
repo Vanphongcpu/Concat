@@ -434,7 +434,7 @@ def main():
         before = read(out / "gemini-gia.log").count("SCENES")
         may_chu_gia.BUSY["left"] = 12
         if run(screen, exe, table, out, logs, said.minutes, "-bai-ba", TABLE, "SEEN"):
-            check(may_chu_gia.BUSY["left"] < 12, "có lúc Gemini báo bận mà bài vẫn làm đến hết")
+            check(may_chu_gia.BUSY["left"] == 0 and "who tells the same story is not told: Busy" in read(newest(logs)), "có lúc Gemini báo bận mà bài vẫn làm đến hết")
             check(read(out / "gemini-gia.log").count("SCENES") == before, "bảng tách sẵn thì không nhờ Gemini chia lại")
             asked = read(work / "bao.log")
             check("cảng Cát Lái" in asked and "bai-dan-tri" in asked, "hỏi báo Việt Nam và mở bài lấy ảnh")

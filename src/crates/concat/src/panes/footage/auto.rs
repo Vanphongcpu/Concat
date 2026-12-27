@@ -3322,7 +3322,10 @@ mod tests {
 
     #[test]
     fn films_of_one_thing_are_told_by_their_labels() {
-        assert!(alike("typing, keyboard, laptop", "keyboard, typing, hands, office"));
+        assert!(alike(
+            "typing, keyboard, laptop",
+            "keyboard, typing, hands, office"
+        ));
         assert!(!alike("cargo ship, sea", "sea, sunset, beach"));
         assert!(!alike("ship", "ship"), "one label says too little");
     }
