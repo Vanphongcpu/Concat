@@ -52,7 +52,7 @@ const READ: usize = 4;
 pub(super) const OFTEN: usize = 3;
 /// The same of one that tells this very story: others' pictures of it are the
 /// same ones over again.
-const RETOLD: usize = 6;
+const RETOLD: usize = 4;
 /// How many videos that tell the same story are read, how many are held
 /// against the narration in one question, and how long one may be.
 const TALES: usize = 8;
@@ -1328,11 +1328,11 @@ impl Sieve<'_> {
                 };
             }
         };
-        let found = asker.telling(&words, ASKED)?;
+        let (found, new) = asker.telling(&words, ASKED)?;
         halted(asker)?;
         let found: Vec<Video> = (found.into_iter())
-            .filter(|video| (40.0..=TALE).contains(&video.duration))
-            .take(120)
+            .filter(|video| (20.0..=TALE).contains(&video.duration))
+            .take(160)
             .collect();
         if found.is_empty() {
             return Ok(open);
@@ -1340,7 +1340,12 @@ impl Sieve<'_> {
         let titles: Vec<String> = (found.iter())
             .map(|video| {
                 let minutes = (video.duration / 60.0).ceil();
-                format!("{} ({}, {minutes} phút)", video.title, video.channel)
+                let new = if new.contains(&video.id) {
+                    ", mới đăng trong tháng này"
+                } else {
+                    ""
+                };
+                format!("{} ({}, {minutes} phút{new})", video.title, video.channel)
             })
             .collect();
         let (keys, stop) = (asker.gemini.clone(), Arc::clone(&asker.stop));
@@ -1361,46 +1366,73 @@ impl Sieve<'_> {
             liked.len(),
             found.len()
         );
+        for one in &liked {
+            let kind = if one.news { "reports" } else { "talks of" };
+            log::info!(
+                "footage: {} {kind} it: {}",
+                found[one.at].id,
+                titles[one.at]
+            );
+        }
         if liked.is_empty() {
             return Ok(open);
         }
         self.doing(tf("footage.doRead", &[&liked.len()]));
         let hoped: Vec<Hoped> = (liked.iter())
-            .map(|nth| Hoped {
-                video: found[*nth].clone(),
+            .map(|one| Hoped {
+                video: found[one.at].clone(),
                 words: Vec::new(),
                 texts: Vec::new(),
                 who: String::new(),
             })
             .collect();
-        let pool: Vec<Arc<Seen>> = (self.videos(asker, &hoped)?.into_iter())
+        let reports: HashSet<&str> = (liked.iter())
+            .filter(|one| one.news)
+            .map(|one| found[one.at].id.as_str())
+            .collect();
+        let (news, talks): (Vec<Arc<Seen>>, Vec<Arc<Seen>>) = (self.videos(asker, &hoped)?)
+            .into_iter()
             .filter(|one| one.details.board.is_some())
-            .collect();
-        let told: Vec<Arc<Seen>> = (pool.iter())
-            .filter(|one| !one.said.is_empty())
-            .cloned()
-            .collect();
-        let mut open = open;
-        if !told.is_empty() {
-            self.doing(tf("footage.doMatch", &[&told.len(), &open.len()]));
-            let places = self.places(asker, &open, &told)?;
-            open = self.shown_there(asker, open, &told, &places)?;
-        }
-        // Whatever else is seen in them, said or not: it is the event.
+            .partition(|one| reports.contains(one.details.video.id.as_str()));
+        // Those who were there first: where they speak of it, and then
+        // whatever else is seen in them, for it is the event.
+        let open = self.where_told(asker, open, &news)?;
         let (mut events, mut lacking): (Vec<Open>, Vec<Open>) =
             (open.into_iter()).partition(|one| one.task.sort == Sort::Event);
         log::info!(
             "footage: {} videos of the event looked through for {} passages",
-            pool.len(),
+            news.len(),
             events.len()
         );
-        while !events.is_empty() && !pool.is_empty() {
+        while !events.is_empty() && !news.is_empty() {
             let few: Vec<Open> = events.drain(..events.len().min(SCENES)).collect();
-            lacking.extend(self.choose(asker, few, pool.clone(), Vec::new(), false)?);
+            lacking.extend(self.choose(asker, few, news.clone(), Vec::new(), false)?);
         }
         lacking.extend(events);
         lacking.sort_by_key(|one| one.task.id);
-        Ok(lacking)
+        // Of those who only talk of it, nothing but what is shown as they
+        // say the same: the rest of their pictures are from anywhere.
+        self.where_told(asker, lacking, &talks)
+    }
+
+    /// Shows what of `open` is told in `seen` by what they show there. Those
+    /// left with nothing are given back.
+    fn where_told(
+        &self,
+        asker: &mut Asker,
+        open: Vec<Open>,
+        seen: &[Arc<Seen>],
+    ) -> Result<Vec<Open>, Failed> {
+        let told: Vec<Arc<Seen>> = (seen.iter())
+            .filter(|one| !one.said.is_empty())
+            .cloned()
+            .collect();
+        if told.is_empty() || open.is_empty() {
+            return Ok(open);
+        }
+        self.doing(tf("footage.doMatch", &[&told.len(), &open.len()]));
+        let places = self.places(asker, &open, &told)?;
+        self.shown_there(asker, open, &told, &places)
     }
 
     /// Where each passage is told in each of `seen`: by the place of the
@@ -1736,6 +1768,7 @@ impl Sieve<'_> {
         asker: &Asker,
         scenes: &[(gemini::Needed, Sheet)],
         plain: &[(String, Vec<concat_core::Frame>)],
+        hard: bool,
     ) -> Result<Vec<gemini::Verdict>, Failed> {
         let mut said: Vec<Option<gemini::Verdict>> = vec![None; scenes.len()];
         for wait in [0, 20, 60] {
@@ -1749,7 +1782,7 @@ impl Sieve<'_> {
                 std::thread::sleep(Duration::from_millis(200));
             }
             let few: Vec<_> = open.iter().map(|nth| scenes[*nth].clone()).collect();
-            let answer = gemini::checked(&asker.gemini, self.about, &few, &asker.stop);
+            let answer = gemini::checked(&asker.gemini, self.about, &few, hard, &asker.stop);
             halted(asker)?;
             match answer {
                 Ok(found) => {
@@ -1889,7 +1922,7 @@ impl Sieve<'_> {
                                 let scene = (needed(task), sheet);
                                 looked.push(((*nth, *at), path, fresh, scene, plain));
                             } else {
-                                log::info!("footage: a scene has no picture to look at");
+                                log::info!("footage: passage {}: no picture to look at", task.id);
                                 turned.insert((*nth, *at));
                             }
                         }
@@ -1897,7 +1930,11 @@ impl Sieve<'_> {
                             if why == t("footage.verify") {
                                 return Err(Some(why));
                             }
-                            log::info!("footage: a scene would not be cut: {why}");
+                            log::info!(
+                                "footage: passage {}: {} would not be cut: {why}",
+                                few[*nth].open.task.id,
+                                few[*nth].offered[*at].place().0
+                            );
                             turned.insert((*nth, *at));
                         }
                         Err(None) => {
@@ -1913,7 +1950,11 @@ impl Sieve<'_> {
                         scenes.push(scene);
                         places.push((place, path, fresh));
                     }
-                    let said = self.judged(asker, &scenes, &plain)?;
+                    // What happened is hard to tell from what is like it; the best
+                    // have few answers a day, and none for the rest.
+                    let hard = (places.iter())
+                        .any(|(place, ..)| few[place.0].open.task.sort == Sort::Event);
+                    let said = self.judged(asker, &scenes, &plain, hard)?;
                     for ((place, path, fresh), said) in places.iter().zip(said) {
                         let one = &mut few[place.0];
                         log::info!(

@@ -355,6 +355,8 @@ pub struct Script {
     /// When they are, and of which recording and passages that is so.
     voice: Option<(String, Vec<f64>)>,
     /// How many times scenes were laid: which time one coming is of.
+    /// The lane the scenes were laid on last.
+    laid_on: Option<LaneId>,
     lays: u64,
     /// Scenes on their way to the timeline.
     laying: Option<Laying>,
@@ -1242,6 +1244,7 @@ impl FootagePane {
                 self.stop_laying();
                 return;
             }
+            self.script.laid_on = laying.lane;
         } else {
             laying.missed += 1;
         }
@@ -1591,6 +1594,16 @@ impl FootagePane {
         let none_new =
             (self.script.passages.iter()).all(|passage| passage.picked.is_none() || passage.laid);
         if none_new {
+            // They are there: laid again they would be there twice.
+            let there = self.script.laid_on.zip(studio.session.as_ref());
+            if there.is_some_and(|(lane, session)| {
+                doc_view::items(&session.document())
+                    .iter()
+                    .any(|(_, item)| item.lane == lane)
+            }) {
+                studio.notify(&t("footage.laidAlready"), false);
+                return;
+            }
             self.script.laid_from = None;
             for passage in &mut self.script.passages {
                 passage.laid = false;
@@ -2224,79 +2237,84 @@ impl Asker {
         }
     }
 
-    /// Videos that may tell a story called by each of `names`: the favourite
-    /// channels', in no more than `most` searches, and all of YouTube's where
-    /// there are none or they have too few.
-    pub(super) fn telling(&mut self, names: &[String], most: usize) -> Result<Vec<Video>, Failed> {
-        const FEW: usize = 12;
+    /// Videos that may tell a story called by each of `names`: all of
+    /// YouTube's first, unless only the favourite channels are to be taken
+    /// from, and then theirs, in no more than `most` searches. And which of
+    /// them are of this month.
+    pub(super) fn telling(
+        &mut self,
+        names: &[String],
+        most: usize,
+    ) -> Result<(Vec<Video>, HashSet<String>), Failed> {
         if self.kit.is_none() {
             self.kit = Some(the_kit(&self.dirs, false, &self.stop)?);
         }
         let Some(kit) = &self.kit else {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), HashSet::new()));
         };
         let stop = &*self.stop;
+        // Who reports a thing is seldom among those who talk of it. The new
+        // ones by themselves: the most watched are of other years.
+        let mut asked: Vec<(&str, &String, Age)> = Vec::new();
+        if !self.only || self.channels.is_empty() {
+            asked.extend(names.iter().map(|name| ("", name, Age::Month)));
+            asked.extend(names.iter().take(3).map(|name| ("", name, Age::Any)));
+        }
         // Every channel by the first name before any by the second.
-        let mut asked: Vec<(&str, &String)> = (names.iter())
-            .flat_map(|name| {
-                self.channels
-                    .iter()
-                    .map(move |channel| (channel.as_str(), name))
-            })
-            .take(most)
-            .collect();
+        asked.extend(
+            (names.iter())
+                .flat_map(|name| {
+                    (self.channels.iter()).map(move |channel| (channel.as_str(), name, Age::Any))
+                })
+                .take(most),
+        );
         let mut found: Vec<Video> = Vec::new();
+        let mut new: HashSet<String> = HashSet::new();
         let mut lost: Vec<String> = Vec::new();
-        let mut whole = false;
-        loop {
-            if asked.is_empty() {
-                if whole || self.only || found.len() >= FEW {
-                    break;
-                }
-                whole = true;
-                asked = names.iter().take(3).map(|name| ("", name)).collect();
-            }
-            for few in asked.chunks(5) {
-                let answers: Vec<_> = std::thread::scope(|scope| {
-                    let hands: Vec<_> = (few.iter())
-                        .map(|(channel, name)| {
-                            let search = Search {
-                                words: (*name).clone(),
-                                channel: (*channel).to_owned(),
-                                form: Form::Long,
-                                age: Age::Any,
-                                order: Order::Relevance,
-                                commons: self.commons,
-                                hd: true,
-                                count: if channel.is_empty() { 14 } else { 6 },
-                            };
-                            scope.spawn(move || footage::search(kit, &search, stop))
-                        })
-                        .collect();
-                    hands.into_iter().map(|hand| hand.join()).collect()
-                });
-                for ((channel, _), answer) in few.iter().zip(answers) {
-                    match answer {
-                        Ok(Ok(videos)) => found.extend(videos),
-                        Ok(Err(
-                            trouble @ (footage::Trouble::Cancelled
-                            | footage::Trouble::Verify
-                            | footage::Trouble::Busy
-                            | footage::Trouble::Offline(_)),
-                        )) => return Err(video_words(&trouble)),
-                        Ok(Err(_)) | Err(_) if !channel.is_empty() => {
-                            lost.push((*channel).to_owned());
+        for few in asked.chunks(5) {
+            let answers: Vec<_> = std::thread::scope(|scope| {
+                let hands: Vec<_> = (few.iter())
+                    .map(|(channel, name, age)| {
+                        let search = Search {
+                            words: (*name).clone(),
+                            channel: (*channel).to_owned(),
+                            form: Form::Long,
+                            age: *age,
+                            order: Order::Relevance,
+                            commons: self.commons,
+                            hd: true,
+                            count: if channel.is_empty() { 14 } else { 6 },
+                        };
+                        scope.spawn(move || footage::search(kit, &search, stop))
+                    })
+                    .collect();
+                hands.into_iter().map(|hand| hand.join()).collect()
+            });
+            for ((channel, _, age), answer) in few.iter().zip(answers) {
+                match answer {
+                    Ok(Ok(videos)) => {
+                        if *age == Age::Month {
+                            new.extend(videos.iter().map(|video| video.id.clone()));
                         }
-                        Ok(Err(_)) | Err(_) => {}
+                        found.extend(videos);
                     }
+                    Ok(Err(
+                        trouble @ (footage::Trouble::Cancelled
+                        | footage::Trouble::Verify
+                        | footage::Trouble::Busy
+                        | footage::Trouble::Offline(_)),
+                    )) => return Err(video_words(&trouble)),
+                    Ok(Err(_)) | Err(_) if !channel.is_empty() => {
+                        lost.push((*channel).to_owned());
+                    }
+                    Ok(Err(_)) | Err(_) => {}
                 }
             }
-            asked.clear();
         }
         let mut held = HashSet::new();
         found.retain(|video| held.insert(video.id.clone()) && !video.is_by(&self.avoided));
         self.lose(lost);
-        Ok(found)
+        Ok((found, new))
     }
 
     /// YouTube's for `words`: the favourite channels' first, and the whole

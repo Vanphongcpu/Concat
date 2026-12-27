@@ -480,6 +480,7 @@
   "footage.keyWanted": "{0} miễn phí nhưng yêu cầu mỗi người có khóa riêng. Đăng ký trên trang của họ, chép khóa rồi dán vào đây, chỉ làm một lần.",
   "footage.keys": "Khóa {0} đã lưu ({1})",
   "footage.keysHint": "Dán khóa rồi nhấn Enter; dán nhiều khóa một lúc cũng được. Khóa nào hỏng thì app tự dùng khóa sau. Khi hết lượt miễn phí, app chờ hoặc dùng nguồn khác, không xoay khóa vì dễ bị khóa tài khoản.",
+  "footage.laidAlready": "Các cảnh này đã nằm trên dòng thời gian rồi. Muốn xếp lại thì xóa track cũ trước.",
   "footage.laidAll": "Đã xếp {0} cảnh, {1} cảnh không tải được. Hoàn tác một lần là bỏ cả lượt.",
   "footage.later": "Bắt đầu muộn hơn 1 giây",
   "footage.lay": "Xếp {0} cảnh xuống",

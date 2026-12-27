@@ -480,6 +480,7 @@
   "footage.keyWanted": "{0} is free but asks each person for a key of their own. Sign up on its page, copy the key and paste it here; you do this once.",
   "footage.keys": "{0} keys saved ({1})",
   "footage.keysHint": "Paste a key and press Enter; several at once will do. When one stops working the next is used. When the free allowance runs out Concat waits or looks elsewhere: going round it with other keys can close your account.",
+  "footage.laidAlready": "These scenes are on the timeline already. Delete their track first to lay them again.",
   "footage.laidAll": "{0} scenes are on the timeline, {1} would not come. Undo takes them all back at once.",
   "footage.later": "Start a second later",
   "footage.lay": "Lay {0} on the timeline",

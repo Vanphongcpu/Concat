@@ -1991,7 +1991,8 @@ fn shown_moving(
 const ROOM: f64 = 4.0;
 
 /// [`cut`] for a scene chosen by one picture of it, `start`: the scene is
-/// moved to lie within the shot that picture is of, and the video's crop is
+/// moved to lie within the shot that picture is of, it is without its sound,
+/// which nobody asked for, and the video's crop is
 /// left out of it. What is fetched is fetched as it is, a little more than
 /// is wanted, and worked on here.
 pub fn cut_within(
@@ -2042,9 +2043,8 @@ pub fn cut_within(
     {
         tried.push(plain);
     }
-    for (nth, (picture, sound)) in tried.iter().enumerate() {
-        let streams: Vec<&Stream> = std::iter::once(*picture).chain(*sound).collect();
-        let args = fetch_args(&streams, (from, until), &piece.0);
+    for (nth, (picture, _)) in tried.iter().enumerate() {
+        let args = fetch_args(picture, (from, until), &piece.0);
         match run_cutter(&cutter, &args, span, cancel, &mut |done| {
             progress(done * 0.8)
         }) {
@@ -2110,12 +2110,11 @@ pub fn cut_within(
         }
         // Then read as it comes, where it was said to be.
         None => {
-            let (picture, sound) = tried[tried.len() - 1];
-            let streams: Vec<&Stream> = std::iter::once(picture).chain(sound).collect();
+            let (picture, _) = tried[tried.len() - 1];
             let filter = filter(picture);
             let args = |encoder: &str, partial: &Path| {
                 let span = (start, start + length);
-                cut_args(&streams, span, encoder, (&filter, pace), partial)
+                cut_args(&[picture], span, encoder, (&filter, pace), partial)
             };
             encoded_to(&cutter, &to, &args, shown, cancel, progress)?;
             (picture, start)
@@ -2139,31 +2138,21 @@ fn all_of(said: &str) -> String {
     words.join(" ").chars().take(600).collect()
 }
 
-/// The arguments that fetch a piece of a video as it is, its own times kept.
-fn fetch_args(
-    streams: &[&Stream],
-    (from, until): (f64, f64),
-    to: &Path,
-) -> Vec<std::ffi::OsString> {
+/// The arguments that fetch the picture of a piece of a video as it is, its
+/// own times kept.
+fn fetch_args(stream: &Stream, (from, until): (f64, f64), to: &Path) -> Vec<std::ffi::OsString> {
     let mut args: Vec<String> = ["-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
         .map(str::to_owned)
         .to_vec();
     args.extend(["-progress", "pipe:1", "-copyts"].map(str::to_owned));
-    for stream in streams {
-        // Some of YouTube's have pictures with half a time of their own, and
-        // a file kept as it is takes none without.
-        args.extend(["-fflags", "+genpts"].map(str::to_owned));
-        args.extend(reached(stream));
-        args.extend(["-ss".into(), format!("{from:.3}")]);
-        args.extend(["-to".into(), format!("{until:.3}")]);
-        args.extend(["-i".into(), stream.url.clone()]);
-    }
-    let sound = if streams.len() > 1 {
-        "1:a:0?"
-    } else {
-        "0:a:0?"
-    };
-    args.extend(["-map", "0:v:0", "-map", sound, "-c", "copy"].map(str::to_owned));
+    // Some of YouTube's have pictures with half a time of their own, and
+    // a file kept as it is takes none without.
+    args.extend(["-fflags", "+genpts"].map(str::to_owned));
+    args.extend(reached(stream));
+    args.extend(["-ss".into(), format!("{from:.3}")]);
+    args.extend(["-to".into(), format!("{until:.3}")]);
+    args.extend(["-i".into(), stream.url.clone()]);
+    args.extend(["-map", "0:v:0", "-an", "-c", "copy"].map(str::to_owned));
     args.extend(["-f", "matroska"].map(str::to_owned));
     let mut args: Vec<std::ffi::OsString> = args.into_iter().map(Into::into).collect();
     args.push(to.into());
