@@ -991,9 +991,7 @@ fn answered_by<T>(
         }
         // One of these that was busy a moment ago is left alone as long as
         // the other is there, or somebody else after them.
-        let other = || {
-            (models.iter()).any(|model| *model != name && !rests(&key.secret, model))
-        };
+        let other = || (models.iter()).any(|model| *model != name && !rests(&key.secret, model));
         if !spare && rests(&key.secret, name) && (other() || waits.len() < 4) {
             if matches!(why, Trouble::Gone) {
                 why = Trouble::Busy;
@@ -2118,11 +2116,7 @@ pub struct Directed {
 /// Reads the whole of a narration as its director would: what it is of, how
 /// it opens, and what is up where the words have no picture of their own.
 /// Asked once, of whoever thinks longest.
-pub fn directed(
-    keys: &[Key],
-    scenes: &[Needed],
-    stop: &AtomicBool,
-) -> Result<Directed, Trouble> {
+pub fn directed(keys: &[Key], scenes: &[Needed], stop: &AtomicBool) -> Result<Directed, Trouble> {
     directed_at(&server(), keys, scenes, stop)
 }
 
@@ -3024,8 +3018,8 @@ pub fn checked(
     // What the quick one let through and was not sure of, where one is easily
     // wrong: whoever thinks longer says, of those few alone. Where it does not
     // answer what was said stands.
-    let deep = (keys.iter())
-        .any(|key| key.is_relayed() && key.named.iter().any(|name| is_deep(name)));
+    let deep =
+        (keys.iter()).any(|key| key.is_relayed() && key.named.iter().any(|name| is_deep(name)));
     if deep {
         let weak: Vec<usize> = (hard.iter().copied())
             .filter(|nth| (found[*nth].as_ref()).is_some_and(|one| one.ok && one.weak))
@@ -4053,11 +4047,15 @@ mod tests {
         let stop = AtomicBool::new(false);
         let ask = || {
             let mind = &mut Mind::of(Weight::Light);
-            answered(&at, &keys, &told("x"), &json!({}), mind, &stop, |text| Some(text.len()))
+            answered(&at, &keys, &told("x"), &json!({}), mind, &stop, |text| {
+                Some(text.len())
+            })
         };
         assert!(ask().is_ok() && ask().is_ok());
         let asked = asked.lock().expect("held");
-        let of = |nth: usize, model: &str| asked[nth].starts_with(&format!("POST /v1beta/models/{model}:"));
+        let of = |nth: usize, model: &str| {
+            asked[nth].starts_with(&format!("POST /v1beta/models/{model}:"))
+        };
         // The other at once, and the other alone the next time.
         assert!(of(0, MODELS[0]) && of(1, MODELS[1]) && of(2, MODELS[1]));
     }
@@ -4679,7 +4677,8 @@ mod tests {
             };
             3
         ];
-        let idea = |see: &str| json!({"see": see, "vi": "cá voi xanh, nổi lên", "en": "blue whale"});
+        let idea =
+            |see: &str| json!({"see": see, "vi": "cá voi xanh, nổi lên", "en": "blue whale"});
         let with = |extra: Value| {
             let mut one = json!({"ideas": [], "who": "", "nation": "", "common": false, "paper": "",
                 "also": [], "looks": ""});
@@ -4689,8 +4688,12 @@ mod tests {
             one
         };
         let (at, asked) = server(vec![says(json!([
-            with(json!({"n": 0, "who": "Cá voi xanh", "also": ["Blue whale"], "looks": "thú biển rất lớn"})),
-            with(json!({"n": 2, "ideas": [idea("cá voi nổi lên"), idea("cá voi lặn")], "common": true})),
+            with(
+                json!({"n": 0, "who": "Cá voi xanh", "also": ["Blue whale"], "looks": "thú biển rất lớn"})
+            ),
+            with(
+                json!({"n": 2, "ideas": [idea("cá voi nổi lên"), idea("cá voi lặn")], "common": true})
+            ),
             with(json!({"n": 3})),
             with(json!({"n": 9, "ideas": [idea("ngoài bài")]})),
         ]))]);
