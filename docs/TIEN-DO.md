@@ -19,6 +19,13 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 21 | Khóa Gemini trả tiền và khóa trung gian, chia việc dễ khó, soát bằng câu hỏi cụ thể, tìm báo qua tít, làm mờ dải chữ (xem dưới) | Chờ đo trên bài thật |
 | 22 | Khóa trung gian gọi đúng từng chữ theo địa chỉ shop đưa, có ô tên model, lỗi nói rõ phải làm gì | Chờ thử với khóa thật của shop |
 
+## Chờ sửa ở bản sau (chủ app báo, chưa làm)
+
+- Xóa hết cảnh rồi mà "Kho cảnh → Đã tải" vẫn còn đầy (hiện 300, là mức tối đa danh sách cho hiện). Xóa ở "Phương tiện"
+  chỉ bỏ khỏi dự án, tệp vẫn nằm trong kho dùng chung. Còn phải hỏi rõ đã xóa bằng nút nào. "Đã tải" cần chọn được nhiều mục để xóa.
+- Ô dán khóa nằm sâu trong "Theo kịch bản" nên khó tìm. Đề xuất: gom mọi khóa (Gemini, trung gian, Pixabay, Pexels) về
+  một chỗ riêng tên "Khóa API". Đang trao đổi.
+
 ## Bản 18
 
 Đã làm:
