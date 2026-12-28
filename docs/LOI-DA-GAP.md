@@ -69,6 +69,7 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
     trên ảnh, `guarded` trả lại chữ "gần", "trên", `written` không cho trùng.
   - Dải chữ người khác chèn lên hình: khâu soát ghi chỗ và độ dày (`band`); ở mép thì cắt khung, ở giữa hay cắt mất mặt
     người thì lấy cảnh khác. Chữ có thật tại chỗ quay thì giữ.
+- Thêm phông thì để cuối `BASE_FONTS`: phông đầu tiên phải là Inter. Nhớ ghi vào `THIRD_PARTY_NOTICES.md`.
 - `concat_text` tự xuống dòng ở mép khung, chữ canh trái chỉ có nửa khung: vẽ một dòng dài thì canh giữa trên khung rộng.
 - Mỗi cảnh nằm hai lần trên hai track (bản 18): khi mọi đoạn đã xếp, `lay` xếp lại tất cả lên track mới. Bản 19: còn track cũ thì báo, không xếp nữa.
 - "Nothing was written into output file" làm hỏng 4 cảnh ở bản 18, không ghi là của đoạn nào. **Chưa sửa**
