@@ -38,8 +38,16 @@ const STRONG: [&str; 2] = ["gemini-3.8-flash", "gemini-3.6-flash"];
 /// The same to choose pictures by: the other's allowance is left for saying
 /// whether what was chosen is right.
 const CHOOSERS: [&str; 2] = [STRONG[1], STRONG[0]];
-/// What those who pass questions on have.
-const RELAYED: [&str; 2] = ["gemini-3.8-flash", "gemini-3.1-pro"];
+/// What those who pass questions on have, whatever else they sell.
+const RELAYED: [&str; 1] = ["gemini-3.8-flash"];
+/// Others a shop may have that see pictures, to be held against each other.
+const OTHERS: [&str; 5] = [
+    "glm-5.3-flash",
+    "gpt-6-luna",
+    "kimi-k3.2-flash",
+    "hy4.1-flash",
+    "gpt-6-sol",
+];
 const SERVER: &str = "https://generativelanguage.googleapis.com";
 /// The most scenes asked about at once: an answer has a length too, and a
 /// long one goes wrong more often.
@@ -88,6 +96,9 @@ pub struct Key {
     order: Order,
     /// What a shop calls its models, those the user wrote down first.
     named: &'static [&'static str],
+    /// The same for the few questions that are hard; none where the user
+    /// wrote down none, and then the others are asked those too.
+    hard: Option<&'static [&'static str]>,
 }
 
 impl Key {
@@ -110,6 +121,7 @@ impl Key {
             way,
             order: Order::Auto,
             named: &RELAYED,
+            hard: None,
         }
     }
 
@@ -121,6 +133,32 @@ impl Key {
             named: names_of(names),
             ..self
         }
+    }
+
+    /// Asked for `names` where a question is hard: what the whole is to show,
+    /// and a second look at what the others were not sure of.
+    #[must_use]
+    pub fn hard(self, names: &str) -> Key {
+        let hard = (!names.trim().is_empty()).then(|| names_of(names));
+        Key { hard, ..self }
+    }
+
+    /// Asked for `model` and for no other.
+    fn only(&self, model: &str) -> Key {
+        let named = &names_of(model)[..1];
+        Key {
+            named,
+            hard: None,
+            ..self.clone()
+        }
+    }
+
+    /// The models the user wrote down for it, or what is known.
+    pub fn models(&self) -> Vec<&'static str> {
+        let mut models = vec![self.named[0]];
+        models.extend(self.hard.map(|hard| hard[0]));
+        models.dedup();
+        models
     }
 
     #[must_use]
@@ -246,8 +284,8 @@ enum Weight {
     Heavy,
     /// The same, to choose pictures by.
     Chosen,
-    /// The one question or two on which all the others rest: whoever thinks
-    /// longest first, where a shop has one.
+    /// The one question or two on which all the others rest: whoever the user
+    /// has for what is hard first.
     Deep,
     /// What a quick one was in doubt of, a scene or a few: the same ones, and
     /// not for long.
@@ -269,35 +307,11 @@ impl Weight {
     /// And how many seconds a shop is waited for.
     fn patience(self) -> u64 {
         match self {
-            Weight::Light | Weight::Rather | Weight::Judge => 80,
-            Weight::Heavy | Weight::Chosen => 110,
+            Weight::Light | Weight::Rather | Weight::Judge => 100,
+            Weight::Heavy | Weight::Chosen => 120,
             Weight::Deep => 150,
         }
     }
-}
-
-/// `names` with those that think longest first, or last.
-fn sorted_by_depth(names: &'static [&'static str], deep: bool) -> &'static [&'static str] {
-    type Known = Vec<(&'static [&'static str], bool, &'static [&'static str])>;
-    static HELD: std::sync::Mutex<Known> = std::sync::Mutex::new(Vec::new());
-    let mut held = HELD
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((.., sorted)) = (held.iter()).find(|(of, by, _)| *of == names && *by == deep) {
-        return sorted;
-    }
-    let mut sorted = names.to_vec();
-    sorted.sort_by_key(|name| is_deep(name) != deep);
-    let sorted: &'static [&'static str] = Box::leak(sorted.into_boxed_slice());
-    held.push((names, deep, sorted));
-    sorted
-}
-
-/// Whether a model is one of those that think long.
-fn is_deep(name: &str) -> bool {
-    name.to_lowercase()
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|word| word == "pro")
 }
 
 /// Some keys, and the models each of them is asked with.
@@ -316,12 +330,10 @@ fn asked_in_turn(weight: Weight, keys: &[Key], films: bool) -> Vec<Group<'_>> {
         of(|way| matches!(way, Way::Relay(_)))
     };
     let order = keys.first().map(|key| key.order).unwrap_or_default();
-    let shops = relay.first().map_or(&RELAYED[..], |key| key.named);
-    let shops = match weight {
-        Weight::Deep | Weight::Judge => sorted_by_depth(shops, true),
-        Weight::Light | Weight::Rather => sorted_by_depth(shops, false),
-        Weight::Heavy | Weight::Chosen => shops,
-    };
+    let shops = relay.first().map_or(&RELAYED[..], |key| match weight {
+        Weight::Deep | Weight::Judge => key.hard.unwrap_or(key.named),
+        _ => key.named,
+    });
     let strong: &'static [&'static str] = if weight == Weight::Chosen {
         &CHOOSERS
     } else {
@@ -333,8 +345,8 @@ fn asked_in_turn(weight: Weight, keys: &[Key], films: bool) -> Vec<Group<'_>> {
         _ if cfg!(test) && order == Order::Auto && free.len() == keys.len() => {
             vec![(free, &MODELS)]
         }
-        // Whoever thinks longest is with the shop: asked first, whatever the
-        // order, for it is a handful of questions.
+        // Whoever the user has for what is hard is with the shop: asked first,
+        // whatever the order, for it is a handful of questions.
         (Weight::Deep | Weight::Judge, Order::Auto | Order::Best) => vec![
             (relay, shops),
             (paid.clone(), strong),
@@ -1056,6 +1068,11 @@ fn answered_by<T>(
                     Trouble::Spent | Trouble::Drained | Trouble::Gone => {
                         rest(&key.secret, name, 3600);
                     }
+                    // One slow answer of a shop says nothing of the next: the
+                    // same is asked once more, and then left alone no longer
+                    // than it takes another to answer.
+                    Trouble::Busy if slow && relayed && wait == Some(3) => {}
+                    Trouble::Busy if slow && relayed => rest(&key.secret, name, 45),
                     // Waited for in vain once is enough for a good while.
                     Trouble::Busy if slow => rest(&key.secret, name, 600),
                     // So many a second is all it is held to there.
@@ -1065,6 +1082,9 @@ fn answered_by<T>(
                 }
             }
             let worth = match trouble {
+                Trouble::Busy if slow && spare && relayed => {
+                    wait.filter(|wait| *wait == 3).map(|_| 0)
+                }
                 Trouble::Busy if slow => None,
                 Trouble::Busy if !spare && other() => None,
                 Trouble::Busy if spare && !relayed && wait != Some(3) => None,
@@ -1165,7 +1185,9 @@ fn sees(server: &str, key: &Key) -> bool {
     if cfg!(test) {
         return true;
     }
-    let of = crate::media::fnv1a(format!("{:?} {}", key.way, key.secret).as_bytes());
+    // One model of a shop may see what another of it does not.
+    let of = format!("{:?} {} {}", key.way, key.secret, key.named[0]);
+    let of = crate::media::fnv1a(of.as_bytes());
     let mut known = KNOWN
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1203,6 +1225,166 @@ pub fn tried(key: &Key) -> Result<Tried, Trouble> {
     tried_at(&server(), key)
 }
 
+/// The same of one of its models.
+pub fn tried_with(key: &Key, model: &str) -> Result<Tried, Trouble> {
+    tried_at(&server(), &key.only(model))
+}
+
+/// The models a shop says `key` opens, by its own names; none where it does
+/// not say.
+pub fn on_offer(key: &Key) -> Vec<String> {
+    let Way::Relay(base) = &key.way else {
+        return Vec::new();
+    };
+    let root = less(base, &["/", "/v1"]);
+    let mut asked = vec![format!("{base}/models")];
+    if root == *base {
+        asked.push(format!("{root}/v1/models"));
+    }
+    for url in asked {
+        let answer = crate::net::get(
+            &url,
+            Duration::from_secs(10),
+            Duration::from_secs(20),
+            crate::net::Trust::System,
+            &|request| request.set("Authorization", &format!("Bearer {}", key.secret.trim())),
+        );
+        let whole = (answer.ok())
+            .and_then(|response| response.into_string().ok())
+            .and_then(|whole| serde_json::from_str::<Value>(&whole).ok());
+        let names = whole.map(|whole| names_in(&whole)).unwrap_or_default();
+        if !names.is_empty() {
+            log::info!("gemini: {} models on offer", names.len());
+            return names;
+        }
+    }
+    Vec::new()
+}
+
+/// The names in a list of models.
+fn names_in(whole: &Value) -> Vec<String> {
+    let list = (whole["data"].as_array()).or(whole["models"].as_array());
+    let mut names: Vec<String> = (list.into_iter().flatten())
+        .filter_map(|one| one["id"].as_str().or(one["name"].as_str()).or(one.as_str()))
+        .map(|name| name.trim_start_matches("models/").to_owned())
+        .filter(|name| !name.is_empty() && name.len() <= 80)
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// How one model did where it is known what is right.
+#[derive(Clone, Debug)]
+pub struct Compared {
+    pub model: String,
+    /// Of the scenes that are right how many it let through, and of those
+    /// that are wrong how many it turned down; or why it said nothing.
+    pub said: Result<(usize, usize), Trouble>,
+    pub seconds: f64,
+    /// Read and written together.
+    pub tokens: u64,
+}
+
+impl Compared {
+    /// How well it did: a wrong scene let through is worse than a right one
+    /// turned down, for which there is another.
+    fn worth(&self) -> Option<usize> {
+        (self.said.as_ref().ok()).map(|(kept, turned)| kept + 2 * turned)
+    }
+}
+
+/// The models to use after `found`, for what is ordinary and for what is
+/// hard, where `right` scenes fitted and `wrong` did not: the least dear of
+/// those as good as the best but for a point or two, and the best. None
+/// where none of them is to be relied on.
+pub fn picked(found: &[Compared], right: usize, wrong: usize) -> Option<(String, String)> {
+    /// From the least dear to the dearest, as shops count their tokens.
+    const PRICED: [&str; 6] = [
+        "hy4.1-flash",
+        "kimi-k3.2-flash",
+        "glm-5.3-flash",
+        "gpt-6-luna",
+        "gpt-6-sol",
+        "gemini-3.8-flash",
+    ];
+    /// Longer than this for a question and a whole narration takes too long.
+    const SLOW: f64 = 60.0;
+    let price = |one: &Compared| {
+        (PRICED.iter().position(|name| *name == one.model)).unwrap_or(PRICED.len())
+    };
+    let best = found.iter().filter_map(Compared::worth).max()?;
+    if best * 4 < (right + 2 * wrong) * 3 {
+        return None;
+    }
+    // Of several as good the one known to think the furthest.
+    let hard = (found.iter())
+        .filter(|one| one.worth() == Some(best))
+        .min_by_key(|one| (one.model != "gpt-6-sol", one.seconds as u64))?;
+    let ordinary = (found.iter())
+        .filter(|one| one.worth().is_some_and(|worth| worth + 2 >= best))
+        .min_by_key(|one| (one.seconds > SLOW, price(one), one.seconds as u64))?;
+    Some((ordinary.model.clone(), hard.model.clone()))
+}
+
+/// `scenes` shown to several models of the shop `key` is for, all at once:
+/// each is right or not, as told beside it.
+pub fn compared(
+    key: &Key,
+    about: &str,
+    scenes: &[(Needed, Sheet, bool)],
+    stop: &AtomicBool,
+) -> Vec<Compared> {
+    let mut models = key.models();
+    models.extend(RELAYED.iter().chain(&OTHERS).copied());
+    let mut seen = std::collections::HashSet::new();
+    models.retain(|model| seen.insert(*model));
+    // Those it does not sell are not asked, where it says what it does.
+    let offered = on_offer(key);
+    if !offered.is_empty() {
+        models.retain(|model| offered.iter().any(|one| one == model));
+    }
+    let shown: Vec<(Needed, Sheet)> = (scenes.iter())
+        .map(|(needed, sheet, _)| (needed.clone(), sheet.clone()))
+        .collect();
+    let server = server();
+    std::thread::scope(|scope| {
+        let asked: Vec<_> = (models.iter())
+            .map(|model| {
+                let (server, shown) = (&server, &shown);
+                scope.spawn(move || {
+                    let key = [key.only(model)];
+                    let begun = std::time::Instant::now();
+                    LAST_TOOK.set((0, 0));
+                    let said = checked_at(server, &key, about, shown, Weight::Light, stop);
+                    let (read, written) = LAST_TOOK.get();
+                    let said = said.map(|said| {
+                        let as_told = |right: bool| {
+                            (said.iter().zip(scenes))
+                                .filter(|(said, (.., is))| {
+                                    *is == right
+                                        && said.as_ref().is_some_and(|said| said.ok == right)
+                                })
+                                .count()
+                        };
+                        (as_told(true), as_told(false))
+                    });
+                    Compared {
+                        model: (*model).to_owned(),
+                        said,
+                        seconds: begun.elapsed().as_secs_f64(),
+                        tokens: read + written,
+                    }
+                })
+            })
+            .collect();
+        (asked.into_iter())
+            .filter_map(|one| one.join().ok())
+            .inspect(|one| log::info!("gemini: held against each other: {one:?}"))
+            .collect()
+    })
+}
+
 fn tried_at(server: &str, key: &Key) -> Result<Tried, Trouble> {
     let question = json!([
         {"text": "Tấm ảnh này màu gì? Trả về JSON: {\"passages\":[{\"colour\":\"red, green, blue, or none where there is no picture\"}]}"},
@@ -1213,7 +1395,12 @@ fn tried_at(server: &str, key: &Key) -> Result<Tried, Trouble> {
         "properties": {"colour": {"type": "string"}},
         "required": ["colour"],
     });
-    let models: &[&str] = if key.is_relayed() { key.named } else { &STRONG };
+    // Another answering in its place would say nothing of the one asked for.
+    let models: &[&str] = if key.is_relayed() {
+        &key.named[..1]
+    } else {
+        &STRONG
+    };
     let mut why = Trouble::Gone;
     for model in models {
         match ask(server, key, model, &question, &piece, Weight::Light) {
@@ -3018,9 +3205,9 @@ pub fn checked(
     // What the quick one let through and was not sure of, where one is easily
     // wrong: whoever thinks longer says, of those few alone. Where it does not
     // answer what was said stands.
-    let deep =
-        (keys.iter()).any(|key| key.is_relayed() && key.named.iter().any(|name| is_deep(name)));
-    if deep {
+    let judge = (keys.iter())
+        .any(|key| key.is_relayed() && key.hard.is_some_and(|hard| hard[0] != key.named[0]));
+    if judge {
         let weak: Vec<usize> = (hard.iter().copied())
             .filter(|nth| (found[*nth].as_ref()).is_some_and(|one| one.ok && one.weak))
             .filter(|_| JUDGED.fetch_add(1, Ordering::Relaxed) < JUDGES)
@@ -3637,7 +3824,7 @@ fn ask_relay(
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .iter()
-                .any(|of| of == base);
+                .any(|of| *of == format!("{base} {model}"));
             if heard {
                 vec![thought, plain]
             } else {
@@ -3646,6 +3833,7 @@ fn ask_relay(
         };
         let ways = bodies.len();
         for (nth, body) in bodies.into_iter().enumerate() {
+            let begun = std::time::Instant::now();
             let trouble = match send_relay(&url, key, model, road, &body, weight.patience()) {
                 Ok(text) => {
                     if known.is_none() {
@@ -3659,7 +3847,7 @@ fn ask_relay(
                         log::info!("gemini: how long to think is not passed on");
                         DEAF.lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
-                            .push(base.to_owned());
+                            .push(format!("{base} {model}"));
                     }
                     return Ok(text);
                 }
@@ -3669,6 +3857,11 @@ fn ask_relay(
             // Nobody there on one way is nobody on the others; and one that
             // has nothing left says so on the right one.
             if matches!(trouble, Trouble::Offline(_) | Trouble::Drained) {
+                return Err(trouble);
+            }
+            // Somebody took the question and is long about it: this is the
+            // way, and the others would only be waited for too.
+            if trouble == Trouble::Busy && begun.elapsed() > Duration::from_secs(45) {
                 return Err(trouble);
             }
             // That there is nothing on a way says the least.
@@ -4710,11 +4903,47 @@ mod tests {
     }
 
     #[test]
-    fn whoever_thinks_longest_is_asked_the_few_that_need_it() {
-        assert!(is_deep("gemini-3.1-pro") && !is_deep("gemini-3.8-flash"));
-        assert!(!is_deep("a-prompt-model"));
-        assert_eq!(sorted_by_depth(&RELAYED, true)[0], "gemini-3.1-pro");
-        assert_eq!(sorted_by_depth(&RELAYED, false)[0], "gemini-3.8-flash");
+    fn what_a_shop_sells_is_read_as_it_lists_it() {
+        let list = json!({"data": [{"id": "b"}, {"id": "a"}, {"id": "b"}, {"id": ""}]});
+        assert_eq!(names_in(&list), ["a", "b"]);
+        let google = json!({"models": [{"name": "models/gemini-x"}]});
+        assert_eq!(names_in(&google), ["gemini-x"]);
+        assert!(names_in(&json!({"error": "no"})).is_empty());
+    }
+
+    #[test]
+    fn the_least_dear_of_the_good_ones_is_picked() {
+        let one = |model: &str, said, seconds| Compared {
+            model: model.to_owned(),
+            said,
+            seconds,
+            tokens: 0,
+        };
+        let found = [
+            one("gemini-3.8-flash", Ok((6, 6)), 20.0),
+            one("glm-5.3-flash", Ok((5, 6)), 15.0),
+            one("hy4.1-flash", Ok((6, 2)), 5.0),
+            one("kimi-k3.2-flash", Ok((6, 6)), 90.0),
+            one("gpt-6-luna", Err(Trouble::Gone), 1.0),
+            one("gpt-6-sol", Ok((6, 6)), 40.0),
+        ];
+        let both = picked(&found, 6, 6).expect("some");
+        assert_eq!(both, ("glm-5.3-flash".to_owned(), "gpt-6-sol".to_owned()));
+        assert_eq!(picked(&found[2..3], 6, 6), None, "lets anything through");
+    }
+
+    #[test]
+    fn what_is_hard_goes_to_whom_the_user_has_for_it() {
+        let key = || Key::relay("k", "https://a.vn/v1").expect("a key");
+        let first = |key: Key, weight| asked_in_turn(weight, &[key], false)[0].1;
+        assert_eq!(first(key(), Weight::Deep), RELAYED);
+        let both = || key().named("cheap-one").hard("wise-one");
+        assert_eq!(first(both(), Weight::Deep)[0], "wise-one");
+        assert_eq!(first(both(), Weight::Judge)[0], "wise-one");
+        assert_eq!(first(both(), Weight::Heavy), ["cheap-one", RELAYED[0]]);
+        assert_eq!(both().models(), ["cheap-one", "wise-one"]);
+        assert_eq!(first(both().only("other"), Weight::Deep), ["other"]);
+        assert_eq!(key().hard(" ").models(), RELAYED);
     }
 
     #[test]

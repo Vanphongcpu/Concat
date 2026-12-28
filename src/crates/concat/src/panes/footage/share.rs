@@ -399,6 +399,9 @@ mod tests {
         assert_eq!(share.title, "One", "the same one again");
         share.description = "Of two".into();
         share.take("two.mp4".into());
-        assert_eq!((share.title.as_str(), share.description.as_str()), ("", "Of two"));
+        assert_eq!(
+            (share.title.as_str(), share.description.as_str()),
+            ("", "Of two")
+        );
     }
 }

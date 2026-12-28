@@ -57,6 +57,7 @@ SETTINGS = {
     # Khóa mua qua trung gian: cùng máy chủ giả, hỏi qua đường riêng.
     "geminiRelayKey": "khoa-trung-gian-gia",
     "geminiRelayBase": "http://127.0.0.1:8765/v1",
+    "geminiRelayHard": "model-viec-kho",
     "layout": {"width": 1400.0, "height": 900.0, "maximized": False},
 }
 wrong = []
@@ -445,6 +446,7 @@ def main():
         project(table)
         before = read(out / "gemini-gia.log").count("SCENES")
         may_chu_gia.BUSY["left"] = 12
+        may_chu_gia.SLOW["left"] = 1
         if run(screen, exe, table, out, logs, said.minutes, "-bai-ba", TABLE, "PLAN"):
             # How often it asks before it goes on without is its own affair;
             # that it was busy to the last, and was gone on without, is not.
@@ -461,8 +463,12 @@ def main():
             check(re.search(r"drawn here, Said.*over Some", text), "tấm chữ nằm trên một tấm ảnh")
             check(re.search(r"trung gian gemini-3\.8-flash: \d+ questions", text), "khóa trung gian được dùng, đếm riêng")
             check("is steered" in text and "it is of" in text, "đạo diễn đọc cả bài và đổi hình đoạn mở đầu")
-            check(re.search(r"gemini-3\.1-pro, passed on, answered in \d+ s, Deep, \d+ tokens read", text), "bản Pro nhận câu đạo diễn, có ghi giây và token")
-            check(not re.search(r"-pro, passed on, answered in \d+ s, (Light|Rather|Heavy|Chosen)", text), "bản Pro không làm việc thường")
+            check(re.search(r"model-viec-kho, passed on, answered in \d+ s, Deep, \d+ tokens read", text), "model việc khó nhận câu đạo diễn, có ghi giây và token")
+            check(not re.search(r"model-viec-kho, passed on, answered in \d+ s, (Light|Rather|Heavy|Chosen)", text), "model việc khó không làm việc thường")
+            slow = re.search(r"gemini-3\.8-flash, passed on, gave nothing in \d{3} s, (\w+): Busy", text)
+            after = text[slow.end():] if slow else ""
+            check(slow and re.search(r"gemini-3\.8-flash, passed on, answered in \d+ s, " + slow[1], after), "shop trả lời chậm một câu thì hỏi lại chính model đó, không bỏ nó")
+            check("gemini-3.1-pro" not in text, "không gọi bản Pro cũ nữa")
             check("questions are passed on as OpenAi has them" in text, "khóa trung gian được hỏi đúng kiểu shop hướng dẫn")
             check(re.search(r" gemini-3\.8-flash: \d+ questions, \d+ tokens read", text) and "in all $" in text, "có đếm token và tiền Gemini")
             check(re.search(r"passage \d+: a paper, ", text) and re.search(r"s of Page", text), "có trang báo bôi vàng")
@@ -526,7 +532,8 @@ def follow(screen, child, out, logs, begun, minutes):
             return
         text = read(newest(logs))
         now = (len(text), len(read(out / "gemini-gia.log")))
-        if now != before:
+        # Whoever is asked is slow on purpose: the app is waiting, not done.
+        if now != before or may_chu_gia.SLOW["now"]:
             quiet, before = time.time(), now
         settled = len(set(re.findall(r"passage (\d+): \S+ at ", text)))
         if nth == 12:

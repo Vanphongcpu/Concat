@@ -32,6 +32,15 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
   nhân vật chính của bài.
 - Một điểm chung cho cả cảnh che mất chỗ sai: hỏi riêng từng mục, và so tên bằng mã chứ không nhờ model tự chấm.
 
+## Chờ và chọn model
+
+- Một câu Flash quá 80 giây là app bỏ Flash 10 phút, dồn hết việc thường sang model chậm và đắt hơn, 31 phút mới xong 22 đoạn (bản 24).
+  Trang của shop báo 0 lỗi: lỗi là ở app. Một câu chậm không nói gì về câu sau: hỏi lại, rồi chỉ nghỉ ngắn. Trước khi đổ cho máy chủ,
+  xem nhật ký bên kia.
+- Cắt từng lô nối đuôi nhau, lô lại đầy đoạn không có gì để cắt, nên mỗi lượt chỉ được 1–4 cảnh. Lọc đoạn rỗng ra trước rồi chạy song song.
+- Câu đầu tiên gửi shop bị chậm thì app tưởng sai kiểu gọi và thử sang kiểu khác. Quá giờ nghĩa là có người nhận: hỏi lại đúng kiểu đó.
+- "Thử khóa" từng tự lùi về Flash khi model đã điền không chạy, nên tưởng model đó dùng được. Thử model nào thì chỉ hỏi đúng model đó.
+
 ## Chia câu
 
 - Cắt theo số chữ làm đoạn bắt đầu giữa câu. Chỉ cắt ở dấu câu.
