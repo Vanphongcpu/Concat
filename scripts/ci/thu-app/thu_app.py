@@ -532,7 +532,8 @@ def follow(screen, child, out, logs, begun, minutes):
             return
         text = read(newest(logs))
         now = (len(text), len(read(out / "gemini-gia.log")))
-        if now != before:
+        # Whoever is asked is slow on purpose: the app is waiting, not done.
+        if now != before or may_chu_gia.SLOW["now"]:
             quiet, before = time.time(), now
         settled = len(set(re.findall(r"passage (\d+): \S+ at ", text)))
         if nth == 12:

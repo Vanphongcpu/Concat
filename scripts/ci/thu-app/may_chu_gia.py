@@ -299,7 +299,9 @@ def gemini(port, log):
                 with lock:
                     slow, SLOW["left"] = SLOW["left"], 0
                 if slow:
+                    SLOW["now"] = True
                     time.sleep(125)
+                    SLOW["now"] = False
                     self.close_connection = True
                     return
             time.sleep(0.5)
@@ -335,7 +337,7 @@ def gemini(port, log):
 
 # How many more times it says it is busy when asked who tells the same story.
 BUSY = {"left": 0}
-SLOW = {"left": 0}
+SLOW = {"left": 0, "now": False}
 WORDED = {"left": 4}
 
 
