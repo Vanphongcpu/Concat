@@ -119,13 +119,19 @@ impl Card {
                 if read(&format!("{lead} {main} {tail}")) > seconds + 0.6 {
                     tail.clear();
                 }
-                (read(&format!("{lead} {main}")) <= seconds + 0.6)
-                    .then_some(Card::Said { lead, main, tail })
+                (read(&format!("{lead} {main}")) <= seconds + 0.6).then_some(Card::Said {
+                    lead,
+                    main,
+                    tail,
+                })
             }
             Card::Lines { head, lines } => {
                 let head = short(head, SMALL).unwrap_or_default();
-                let lines: Option<Vec<String>> =
-                    lines.iter().take(5).map(|line| short(line, LARGE)).collect();
+                let lines: Option<Vec<String>> = lines
+                    .iter()
+                    .take(5)
+                    .map(|line| short(line, LARGE))
+                    .collect();
                 let mut lines = lines?;
                 match lines.len() {
                     0 => None,
@@ -145,9 +151,8 @@ impl Card {
                 }
             }
             Card::Dates { points } => {
-                let each = |(day, what): &(String, String)| {
-                    Some((short(day, 16)?, short(what, LARGE)?))
-                };
+                let each =
+                    |(day, what): &(String, String)| Some((short(day, 16)?, short(what, LARGE)?));
                 let mut points: Vec<_> = points.iter().filter_map(each).collect();
                 // The last is what they lead to: those before it go first.
                 while points.len() > 1 {
@@ -177,7 +182,8 @@ impl Card {
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
         let mut lines: Vec<String> = Vec::new();
         for clause in text.split_inclusive(|c: char| ",.;:!?…–".contains(c)) {
-            let clause = clause.trim_matches(|c: char| c.is_whitespace() || ",.;:…–\"“”".contains(c));
+            let clause =
+                clause.trim_matches(|c: char| c.is_whitespace() || ",.;:…–\"“”".contains(c));
             let words: Vec<&str> = clause.split_whitespace().collect();
             if words.is_empty() {
                 continue;
@@ -209,7 +215,10 @@ impl Card {
     /// before: without them they are other numbers.
     pub fn guarded(self, text: &str) -> Card {
         let said: Vec<String> = (text.split_whitespace())
-            .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase())
+            .map(|word| {
+                word.trim_matches(|c: char| !c.is_alphanumeric())
+                    .to_lowercase()
+            })
             .filter(|word| !word.is_empty())
             .collect();
         let mark = |of: &str, before: &str| -> String {
@@ -230,7 +239,9 @@ impl Card {
                             .collect();
                         ABOUT.contains(&word.as_str())
                             && !number.is_empty()
-                            && number.iter().all(|one| numbers(&run.join(" ")).contains(one))
+                            && number
+                                .iter()
+                                .all(|one| numbers(&run.join(" ")).contains(one))
                     });
                     if let Some((_, about)) = about {
                         out.push(about.clone());
@@ -289,7 +300,8 @@ const ABOUT: [&str; 6] = ["gần", "trên", "hơn", "khoảng", "dưới", "ch�
 
 /// Whether a word is part of a number.
 fn counts(word: &str) -> bool {
-    word.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',')
+    word.chars()
+        .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
         || [
             "không", "một", "mốt", "hai", "ba", "bốn", "tư", "năm", "lăm", "sáu", "bảy", "tám",
             "chín", "mười", "mươi", "trăm", "nghìn", "ngàn", "triệu", "tỷ", "tỉ", "lẻ", "linh",
@@ -739,11 +751,14 @@ fn broken(text: &str, count: usize) -> Option<Vec<String>> {
         let number = word.starts_with(|c: char| c.is_ascii_digit());
         let scale = ["tỷ", "triệu", "nghìn", "%", "usd", "đồng"];
         let after = parts.last().is_some_and(|last| {
-            last.starts_with(|c: char| c.is_ascii_digit()) || last.contains(" tỷ") || last.contains(" triệu")
+            last.starts_with(|c: char| c.is_ascii_digit())
+                || last.contains(" tỷ")
+                || last.contains(" triệu")
         }) && scale.contains(&word.to_lowercase().as_str());
         match parts.last_mut() {
             // "This" and "that" stay with what they point at.
-            Some(last) if held || after || ["này", "kia", "ấy", "đó", "nay"].contains(&word) => {
+            Some(last) if held || after || ["này", "kia", "ấy", "đó", "nay"].contains(&word) =>
+            {
                 last.push(' ');
                 last.push_str(word);
             }
@@ -823,7 +838,11 @@ impl Canvas {
         let wide = words.size.0 as usize;
         for (at, one) in words.rgba.chunks_exact(4).enumerate() {
             let (dx, dy) = ((at % wide) as i32, (at / wide) as i32);
-            self.put(x + dx, middle + words.over + dy, [one[0], one[1], one[2], one[3]]);
+            self.put(
+                x + dx,
+                middle + words.over + dy,
+                [one[0], one[1], one[2], one[3]],
+            );
         }
     }
 
@@ -838,7 +857,13 @@ impl Canvas {
 
 /// What goes dark towards the foot of a photograph, for the words to be read.
 fn shade(file: &Path, (wide, high): (u32, u32)) -> Result<(), String> {
-    const STOPS: [(f64, f64); 5] = [(0.0, 0.95), (0.34, 0.82), (0.62, 0.25), (0.8, 0.0), (1.0, 0.0)];
+    const STOPS: [(f64, f64); 5] = [
+        (0.0, 0.95),
+        (0.34, 0.82),
+        (0.62, 0.25),
+        (0.8, 0.0),
+        (1.0, 0.0),
+    ];
     let mut pixels = Vec::with_capacity((wide * high * 4) as usize);
     for y in 0..high {
         let up = 1.0 - f64::from(y) / f64::from(high.max(2) - 1);
@@ -961,7 +986,11 @@ fn carded(
             if look.marked {
                 let (pad, inside) = (part(0.022), part(0.012));
                 let mark = (line.size.0 as i32 + pad * 2, row - inside);
-                large.fill((side - pad, y + inside / 2), mark, [YELLOW[0], YELLOW[1], YELLOW[2], 255]);
+                large.fill(
+                    (side - pad, y + inside / 2),
+                    mark,
+                    [YELLOW[0], YELLOW[1], YELLOW[2], 255],
+                );
             }
             large.write(line, side, y + row / 2);
             y += row;
@@ -1456,7 +1485,11 @@ mod tests {
             tail: String::new(),
         };
         assert_eq!(said("", "BỐN KHÔNG").fitted(9.0), None);
-        assert!(said("Việt Nam sẽ", "đăng cai APEC 2027").fitted(5.0).is_some());
+        assert!(
+            said("Việt Nam sẽ", "đăng cai APEC 2027")
+                .fitted(5.0)
+                .is_some()
+        );
         let page = Card::Page {
             link: "https://a.vn".into(),
             quote: "kim ngạch đạt 945 tỷ".into(),
@@ -1488,12 +1521,18 @@ mod tests {
         assert_eq!(two("Không theo nước này chống nước kia").len(), 2);
         assert_eq!(two("thu về trên 81 tỷ USD"), ["thu về", "trên 81 tỷ USD"]);
         assert_eq!(broken("81 tỷ USD", 2), None);
-        assert_eq!(two("Không theo nước này chống nước kia")[1], "chống nước kia");
+        assert_eq!(
+            two("Không theo nước này chống nước kia")[1],
+            "chống nước kia"
+        );
         let card = Card::spoken("Vậy thì, chuyện này nghĩa là gì với người Việt mình ở quê?");
         let Some(Card::Lines { lines, .. }) = card else {
             panic!("no card");
         };
-        assert!(lines.iter().all(|line| line.chars().count() <= LARGE), "{lines:?}");
+        assert!(
+            lines.iter().all(|line| line.chars().count() <= LARGE),
+            "{lines:?}"
+        );
     }
 
     #[test]

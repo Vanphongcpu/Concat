@@ -1903,7 +1903,13 @@ fn over(id: &str) -> (&'static str, &'static str) {
 ///
 /// The camera goes by whole points of what it goes over, so that is four
 /// times as large as what is seen: any less, and it is seen to stutter.
-pub(crate) fn moving(id: &str, size: (u32, u32), crop: Option<Crop>, lines: u32, frames: u64) -> String {
+pub(crate) fn moving(
+    id: &str,
+    size: (u32, u32),
+    crop: Option<Crop>,
+    lines: u32,
+    frames: u64,
+) -> String {
     let (width, height) = (lines * 16 / 9 / 2 * 2, lines);
     let (wide, high) = (width * 4, height * 4);
     let mut filters = String::new();
@@ -1953,7 +1959,15 @@ fn shown_moving(
 ) -> Result<(), Trouble> {
     let cutter = cutter().ok_or(Trouble::NoCutter)?;
     if let Some(card) = &still.card {
-        return drawn(dirs, (&cutter, card, &still.url), length, lines, to, cancel, progress);
+        return drawn(
+            dirs,
+            (&cutter, card, &still.url),
+            length,
+            lines,
+            to,
+            cancel,
+            progress,
+        );
     }
     let photo = crate::stock::kept(dirs, &still.url).map_err(Trouble::Other)?;
     let size = crate::stock::size_of(&photo).ok_or(Trouble::Unavailable)?;
@@ -2019,13 +2033,14 @@ fn drawn(
                 .ok()
         });
     // A frame more is drawn than is taken.
-    let film = crate::drawn::film(dirs, card, photo.as_deref(), length + 0.1, lines, cancel).map_err(|why| {
-        if cancel.load(Ordering::Relaxed) {
-            Trouble::Cancelled
-        } else {
-            Trouble::Other(why)
-        }
-    })?;
+    let film = crate::drawn::film(dirs, card, photo.as_deref(), length + 0.1, lines, cancel)
+        .map_err(|why| {
+            if cancel.load(Ordering::Relaxed) {
+                Trouble::Cancelled
+            } else {
+                Trouble::Other(why)
+            }
+        })?;
     let args = |encoder: &str, partial: &Path| {
         let mut args: Vec<std::ffi::OsString> =
             ["-hide_banner", "-nostdin", "-y", "-loglevel", "error"]

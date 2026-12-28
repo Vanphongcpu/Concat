@@ -1177,8 +1177,10 @@ fn turns(text: &str) -> Vec<u32> {
             // More of a number follows it: "thứ mười hai".
             let more = words.get(at + 2 + usize::from(ranked));
             let more = more.is_some_and(|word| {
-                ["mươi", "mốt", "một", "hai", "ba", "bốn", "lăm", "sáu", "bảy", "tám", "chín"]
-                    .contains(&word.as_str())
+                [
+                    "mươi", "mốt", "một", "hai", "ba", "bốn", "lăm", "sáu", "bảy", "tám", "chín",
+                ]
+                .contains(&word.as_str())
             });
             (!more).then_some(named)
         });
@@ -2905,7 +2907,10 @@ mod tests {
     fn a_quote_is_the_papers_own_whatever_its_marks() {
         let part = "Ông nói: “Đối tác đồng hành – hướng tới tương lai” là tên mới.";
         let found = printed(part, "\"Đối tác đồng hành - hướng tới tương lai\"");
-        assert_eq!(found.as_deref(), Some("Đối tác đồng hành – hướng tới tương lai"));
+        assert_eq!(
+            found.as_deref(),
+            Some("Đối tác đồng hành – hướng tới tương lai")
+        );
         assert_eq!(printed(part, "Đối tác đồng hành vì tương lai"), None);
     }
 

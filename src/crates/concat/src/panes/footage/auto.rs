@@ -782,7 +782,11 @@ impl Drop for Told {
             compared.join("\n\n")
         );
         match std::fs::write(&file, text) {
-            Ok(()) => log::info!("gemini: {} scenes compared, {}", compared.len(), file.display()),
+            Ok(()) => log::info!(
+                "gemini: {} scenes compared, {}",
+                compared.len(),
+                file.display()
+            ),
             Err(why) => log::warn!("gemini: the comparison was not written: {why}"),
         }
     }
@@ -3244,11 +3248,7 @@ fn weigh(open: &Open, fit: &gemini::Fit, source: &Source, spot: Option<Spot>) ->
         }
         Source::Stills(items) => {
             let (item, size) = items.get(fit.frame)?;
-            if !fit.right
-                || size.0 < WIDTHS.0
-                || !nations(&item.title)
-                || other(&item.title)
-            {
+            if !fit.right || size.0 < WIDTHS.0 || !nations(&item.title) || other(&item.title) {
                 return None;
             }
             let press = item.source == concat_host::stock::Source::Press;

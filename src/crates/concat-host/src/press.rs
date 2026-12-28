@@ -272,7 +272,8 @@ fn shorter(phrase: &str) -> Option<String> {
     match at {
         Some(at) => {
             words.drain(at..at + 2);
-            if at > 0 && ["tại", "ở", "của", "vào", "với", "đến"].contains(&words[at - 1]) {
+            if at > 0 && ["tại", "ở", "của", "vào", "với", "đến"].contains(&words[at - 1])
+            {
                 words.remove(at - 1);
             }
         }
@@ -463,7 +464,10 @@ pub(crate) fn page(url: &str, stop: &AtomicBool) -> Result<String, Trouble> {
             }
             Err(trouble @ (Trouble::Busy | Trouble::Offline(_))) => {
                 if last || on_test {
-                    log::info!("footage: {} is left alone a while: {trouble:?}", paper_of(url));
+                    log::info!(
+                        "footage: {} is left alone a while: {trouble:?}",
+                        paper_of(url)
+                    );
                     turn.1 = (!on_test).then(|| Instant::now() + REST);
                     return Err(trouble);
                 }
@@ -780,8 +784,14 @@ mod tests {
     #[test]
     fn less_of_a_phrase_is_asked_for() {
         let less = |phrase| shorter(phrase).unwrap_or_default();
-        assert_eq!(less("vốn đầu tư Nhật Bản tại Việt Nam"), "vốn đầu tư Nhật Bản");
-        assert_eq!(less("tàu tuần tra Nhật Bản Cảnh sát biển"), "tàu tuần tra Nhật Bản Cảnh");
+        assert_eq!(
+            less("vốn đầu tư Nhật Bản tại Việt Nam"),
+            "vốn đầu tư Nhật Bản"
+        );
+        assert_eq!(
+            less("tàu tuần tra Nhật Bản Cảnh sát biển"),
+            "tàu tuần tra Nhật Bản Cảnh"
+        );
         assert_eq!(less("gạo Việt Nam"), "");
     }
 
@@ -814,8 +824,12 @@ mod tests {
             "du khách Nhật Bản đến Việt Nam",
             "xếp hạng kinh tế Việt Nam",
         ];
+        // Or only some, a bar between two.
+        let own = std::env::var("CONCAT_WORDS").unwrap_or_default();
+        let own: Vec<&str> = own.split('|').filter(|words| !words.is_empty()).collect();
+        let all = if own.is_empty() { all.to_vec() } else { own };
         let mut had = 0;
-        for words in all {
+        for words in all.iter().copied() {
             let found = pieces(words, "", 3, &stop);
             println!(
                 "{:.0} s | {words}: {:?}",
