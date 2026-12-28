@@ -383,6 +383,10 @@ def main():
         cutter = exe.parent / "ffmpeg.exe"
     else:
         config = data = exe.parent / "portable"
+        # What an earlier trial here drew would be taken as it is, and nothing drawn.
+        for kind in ("Tấm chữ*", "127.0.0.1*"):
+            for old in (data / "footage" / "youtube").glob(kind):
+                old.unlink()
         cutter = shutil.which("ffmpeg")
     logs = data / "logs"
     work = out.parent / "thu-lam"
