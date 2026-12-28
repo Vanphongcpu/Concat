@@ -383,9 +383,7 @@ const BUNDLED: [&[u8]; 5] = [
 /// (regular) weight: fontdb sets no variation axes. Kosugi Maru carries
 /// Japanese, Secular One and Rubik Scribble Hebrew. The window registers the
 /// same bytes for its preset cards (concat's fonts.rs).
-pub const BASE_FONTS: [&[u8    include_bytes!("../fonts/BeVietnamPro-Medium.ttf"),
-    include_bytes!("../fonts/BeVietnamPro-ExtraBold.ttf"),
-]; 43] = [
+pub const BASE_FONTS: [&[u8]; 43] = [
     include_bytes!("../fonts/Inter-Regular.ttf"),
     include_bytes!("../fonts/Inter-SemiBold.ttf"),
     include_bytes!("../fonts/Inter-Bold.ttf"),
@@ -427,6 +425,8 @@ pub const BASE_FONTS: [&[u8    include_bytes!("../fonts/BeVietnamPro-Medium.ttf"
     include_bytes!("../fonts/EmilysCandy-Regular.ttf"),
     include_bytes!("../fonts/MysteryQuest-Regular.ttf"),
     include_bytes!("../fonts/ZenTokyoZoo-Regular.ttf"),
+    include_bytes!("../fonts/BeVietnamPro-Medium.ttf"),
+    include_bytes!("../fonts/BeVietnamPro-ExtraBold.ttf"),
 ];
 
 /// Noto Sans CJK SC, cut to GB 2312, Big5 level 1, JIS X 0208, KS X 1001's
