@@ -3833,6 +3833,7 @@ fn ask_relay(
         };
         let ways = bodies.len();
         for (nth, body) in bodies.into_iter().enumerate() {
+            let begun = std::time::Instant::now();
             let trouble = match send_relay(&url, key, model, road, &body, weight.patience()) {
                 Ok(text) => {
                     if known.is_none() {
@@ -3856,6 +3857,11 @@ fn ask_relay(
             // Nobody there on one way is nobody on the others; and one that
             // has nothing left says so on the right one.
             if matches!(trouble, Trouble::Offline(_) | Trouble::Drained) {
+                return Err(trouble);
+            }
+            // Somebody took the question and is long about it: this is the
+            // way, and the others would only be waited for too.
+            if trouble == Trouble::Busy && begun.elapsed() > Duration::from_secs(45) {
                 return Err(trouble);
             }
             // That there is nothing on a way says the least.

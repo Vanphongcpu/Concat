@@ -274,12 +274,17 @@ def gemini(port, log):
         return "???", []
 
     class Gemini(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            """What the shop sells."""
+            good = self.path == "/v1/models" and self.headers["Authorization"] == "Bearer khoa-trung-gian-gia"
+            self.reply(200 if good else 401, {"data": [{"id": name} for name in SOLD]} if good else {"error": "?"})
+
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             # Shop bán khóa được hỏi theo kiểu OpenAI, đúng địa chỉ nó cho.
             shop = self.path == "/v1/chat/completions"
             if shop:
-                assert self.headers["Authorization"] == "Bearer khoa-trung-gian-gia" and body["model"] in ("gemini-3.8-flash", "model-viec-kho")
+                assert self.headers["Authorization"] == "Bearer khoa-trung-gian-gia" and body["model"] in SOLD
                 parts = [
                     {"text": part["text"]} if part["type"] == "text" else {"inlineData": part["image_url"]["url"]}
                     for part in body["messages"][0]["content"]
@@ -337,6 +342,7 @@ def gemini(port, log):
 
 # How many more times it says it is busy when asked who tells the same story.
 BUSY = {"left": 0}
+SOLD = ("gemini-3.8-flash", "model-viec-kho", "glm-5.3-flash", "gpt-6-sol")
 SLOW = {"left": 0, "now": False}
 WORDED = {"left": 4}
 
