@@ -287,7 +287,7 @@ fn spent() -> String {
         lines.push(tf("footage.usedBought", &[&paid.questions, &cost]));
     }
     if relay.questions > 0 {
-        let tokens = format!("{:.1}", relay.tokens as f64 / 1e6);
+        let tokens = format!("{:.2}", relay.tokens as f64 / 1e6);
         lines.push(tf("footage.usedRelay", &[&relay.questions, &tokens]));
     }
     lines.join("\n")

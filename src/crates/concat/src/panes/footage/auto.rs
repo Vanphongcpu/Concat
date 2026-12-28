@@ -3870,6 +3870,9 @@ mod tests {
             who: String::new(),
             nation: String::new(),
             signs: String::new(),
+            never: String::new(),
+            level: Level::Middle,
+            early: false,
             shots: 1,
             sought: Sought {
                 vi: "tàu sân bay Mỹ, Biển Đỏ".into(),
@@ -3907,6 +3910,9 @@ mod tests {
                 who: who.into(),
                 nation: String::new(),
                 signs: String::new(),
+                never: String::new(),
+                level: Level::Middle,
+                early: false,
                 shots: 1,
                 sought: Sought {
                     vi: vi.into(),

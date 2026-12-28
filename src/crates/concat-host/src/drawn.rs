@@ -1603,4 +1603,20 @@ mod tests {
         assert!(!sober.contains("bad()") && !sober.contains("<iframe"));
         assert!(sober.contains("<base href=\"https://a.vn/b\">") && sober.contains("\"Đạt9tỷ\""));
     }
+
+    #[test]
+    fn a_line_does_not_end_within_what_belongs_together() {
+        for (said, whole) in [
+            ("Hai nước đã thống nhất lập một cơ chế đối thoại mới về quốc phòng và an ninh trên biển", "đối thoại"),
+            ("Tokyo cũng dành cho Hà Nội một gói hỗ trợ an ninh trị giá hơn 80 tỷ đồng trong năm nay", "80 tỷ"),
+            ("Bộ trưởng Phan Văn Giang đón đoàn của ông Koizumi Shinjiro tại trụ sở của Bộ Quốc phòng", "Phan Văn Giang"),
+        ] {
+            let words: Vec<&str> = said.split(' ').collect();
+            let lines = parted(&words, 34);
+            assert_eq!(lines.join(" "), said);
+            assert!(lines.iter().any(|line| line.contains(whole)), "{lines:?}");
+            assert!(lines.iter().all(|line| line.chars().count() <= 40), "{lines:?}");
+            println!("{lines:?}");
+        }
+    }
 }
