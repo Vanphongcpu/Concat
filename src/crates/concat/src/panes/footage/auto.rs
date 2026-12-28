@@ -110,7 +110,7 @@ const LONGEST: f64 = 20.0;
 const UNWATCHED: f64 = 8.0;
 /// How many scenes are cut and looked at together: no more, so that the
 /// first are on the timeline soon.
-const CUT: usize = 9;
+const CUT: usize = 6;
 /// How often a scene that does not show what it was taken for is given
 /// another.
 const TRIES: usize = 3;
@@ -795,9 +795,10 @@ fn by_sight(
         asker.lose(lost);
         done("the things and places");
         let ((mut open, tales), things) = (events?, things?);
-        // What is told there of them too.
-        let things = sieve.where_told(asker, things, &tales.news)?;
-        open.extend(sieve.where_told(asker, things, &tales.talks)?);
+        // What is told there of them too. Those who only talk of it are not
+        // asked: fifty passages held against them gave three scenes in ten
+        // minutes, and the papers and searches that follow do better.
+        open.extend(sieve.where_told(asker, things, &tales.news)?);
         sieve.most.store(OFTEN, Ordering::Relaxed);
         open.sort_by_key(|one| one.task.id);
         Ok(open)
@@ -2607,11 +2608,45 @@ impl Sieve<'_> {
             .collect())
     }
 
-    /// Cuts what was dealt out, a few scenes at a time, and looks at what
-    /// came: one that is not what it was taken for gives way to the next.
-    /// Each few are told of as soon as they are done. Those left with
-    /// nothing are given back.
+    /// Cuts what was dealt out, a few lots at once: one is cut while another
+    /// is looked at. Those left with nothing are given back.
     fn cut(
+        &self,
+        asker: &mut Asker,
+        scenes: Vec<Open>,
+        offered: Vec<Vec<Offered>>,
+        dealt: Vec<Vec<usize>>,
+    ) -> Result<Vec<Open>, Failed> {
+        let mut lacking = Vec::new();
+        let mut parts: Vec<(Vec<Open>, Vec<Vec<Offered>>, Vec<Vec<usize>>)> = Vec::new();
+        for ((open, offered), dealt) in scenes.into_iter().zip(offered).zip(dealt) {
+            // One with nothing to cut takes no place among those that have.
+            if dealt.is_empty() {
+                self.keep(&open, &offered, &HashSet::new());
+                lacking.push(open);
+                continue;
+            }
+            if parts.last().is_none_or(|(few, ..)| few.len() == CUT) {
+                parts.push(Default::default());
+            }
+            if let Some(last) = parts.last_mut() {
+                last.0.push(open);
+                last.1.push(offered);
+                last.2.push(dealt);
+            }
+        }
+        let back = abreast(asker, parts, |asker, (few, offered, dealt)| {
+            self.cut_lot(asker, few, offered, dealt)
+        })?;
+        lacking.extend(back.into_iter().flatten());
+        lacking.sort_by_key(|one| one.task.id);
+        Ok(lacking)
+    }
+
+    /// Cuts a few scenes and looks at what came: one that is not what it was
+    /// taken for gives way to the next. They are told of as soon as they are
+    /// done.
+    fn cut_lot(
         &self,
         asker: &mut Asker,
         scenes: Vec<Open>,
@@ -3638,6 +3673,97 @@ fn glimpsed(asker: &Asker, item: &Item) -> Result<PathBuf, Failed> {
         Err(concat_core::Halt::Cancelled) => Err(None),
         Err(concat_core::Halt::Failed(why)) => Err(Some(why)),
     }
+}
+
+/// How the shop's models do with scenes chosen before, a line for each. Each
+/// scene is shown with its own words, where it is right, and some with
+/// another's, where it is wrong. And which to use from here on.
+pub(super) fn held_together(
+    key: &gemini::Key,
+    about: &str,
+    laid: &[(gemini::Needed, PathBuf)],
+) -> (String, Option<(String, String)>) {
+    /// Pictures of nothing a narration is likely to be of as well.
+    const ELSEWHERE: [&str; 3] = [
+        "một con bạch tuộc đổi màu trên rạn san hô",
+        "thợ làm bánh nhào bột trong lò bánh mì",
+        "trẻ em trượt tuyết trên sườn núi",
+    ];
+    let seen: Vec<(&gemini::Needed, Sheet)> = (laid.iter())
+        .filter_map(|(needed, path)| {
+            let pictures = frames(path);
+            Some((needed, look::strip(&pictures)?))
+        })
+        .collect();
+    if seen.len() < 3 {
+        return (t("footage.compareNone"), None);
+    }
+    let mut scenes: Vec<(gemini::Needed, Sheet, bool)> = (seen.iter())
+        .map(|(needed, sheet)| ((*needed).clone(), sheet.clone(), true))
+        .collect();
+    let words = |needed: &gemini::Needed| -> HashSet<String> {
+        needed
+            .see
+            .to_lowercase()
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect()
+    };
+    for (nth, (needed, sheet)) in seen.iter().enumerate() {
+        let wrong = if nth < ELSEWHERE.len() {
+            gemini::Needed {
+                text: format!("Hãy nhìn {}.", ELSEWHERE[nth]),
+                see: ELSEWHERE[nth].to_owned(),
+                seconds: needed.seconds,
+                ..gemini::Needed::default()
+            }
+        } else {
+            // Whichever of the others has the least in common with it.
+            let own = words(needed);
+            let Some((other, common)) = (seen.iter().enumerate())
+                .filter(|(at, _)| *at != nth)
+                .map(|(_, (other, _))| (*other, words(other).intersection(&own).count()))
+                .min_by_key(|(_, common)| *common)
+            else {
+                continue;
+            };
+            if common > 2 {
+                continue;
+            }
+            other.clone()
+        };
+        scenes.push((wrong, sheet.clone(), false));
+    }
+    let right = seen.len();
+    let wrong = scenes.len() - right;
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let mut found = gemini::compared(key, about, &scenes, &stop);
+    let score = |one: &gemini::Compared| one.said.as_ref().map_or(-1, |(a, b)| (a + b) as i64);
+    found.sort_by_key(|one| (std::cmp::Reverse(score(one)), one.seconds as u64));
+    let lines: Vec<String> = (found.iter())
+        .map(|one| match &one.said {
+            Ok((kept, turned)) => tf(
+                "footage.compareLine",
+                &[
+                    &one.model,
+                    kept,
+                    &right,
+                    turned,
+                    &wrong,
+                    &(one.seconds.round() as u64),
+                    &format!("{:.1}", one.tokens as f64 / 1000.0),
+                ],
+            ),
+            Err(why) => format!("{}: {}", one.model, super::script::relay_words(why)),
+        })
+        .collect();
+    let picked = gemini::picked(&found, right, wrong);
+    let told = match &picked {
+        Some((ordinary, hard)) => tf("footage.comparePicked", &[ordinary, hard]),
+        None => t("footage.compareUnsure"),
+    };
+    let text = format!("{told}\n{}\n{}", lines.join("\n"), t("footage.compareHint"));
+    (text, picked)
 }
 
 /// What a passage is to show, in English.

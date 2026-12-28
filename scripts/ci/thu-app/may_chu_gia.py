@@ -279,7 +279,7 @@ def gemini(port, log):
             # Shop bán khóa được hỏi theo kiểu OpenAI, đúng địa chỉ nó cho.
             shop = self.path == "/v1/chat/completions"
             if shop:
-                assert self.headers["Authorization"] == "Bearer khoa-trung-gian-gia" and body["model"].startswith("gemini-")
+                assert self.headers["Authorization"] == "Bearer khoa-trung-gian-gia" and body["model"] in ("gemini-3.8-flash", "model-viec-kho")
                 parts = [
                     {"text": part["text"]} if part["type"] == "text" else {"inlineData": part["image_url"]["url"]}
                     for part in body["messages"][0]["content"]
@@ -294,6 +294,14 @@ def gemini(port, log):
                 refused = kind == "WATCH" and asked.count("WATCH") == 1
                 with open(log, "a", encoding="utf-8") as file:
                     file.write(f"{time.strftime('%H:%M:%S')} {kind}{' refused' if refused else ''}\n")
+            # Once the shop is slower than the app has patience for.
+            if shop and body["model"].startswith("gemini-") and kind not in ("COLOUR", "TALES"):
+                with lock:
+                    slow, SLOW["left"] = SLOW["left"], 0
+                if slow:
+                    time.sleep(125)
+                    self.close_connection = True
+                    return
             time.sleep(0.5)
             # Too busy, for as long as the app has patience for one question.
             if kind == "TALES" and BUSY["left"] > 0:
@@ -327,6 +335,7 @@ def gemini(port, log):
 
 # How many more times it says it is busy when asked who tells the same story.
 BUSY = {"left": 0}
+SLOW = {"left": 0}
 WORDED = {"left": 4}
 
 

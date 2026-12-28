@@ -120,6 +120,10 @@ pub enum FootageMsg {
     RelayBase(String),
     /// What they call their models.
     RelayModels(String),
+    /// And the one asked what is hard.
+    RelayHard(String),
+    /// The shop's models are held against each other.
+    Compare,
     /// Whether the keys to a place in `Service::ALL` open anything, and what
     /// came of asking.
     KeysTried(i32),
@@ -473,6 +477,41 @@ impl FootagePane {
                     .clone_into(&mut studio.prefs.gemini_relay_models);
                 studio.prefs.save(&studio.host.dirs);
             }
+            FootageMsg::RelayHard(text) => {
+                self.tried.1.clear();
+                text.trim().clone_into(&mut studio.prefs.gemini_relay_hard);
+                studio.prefs.save(&studio.host.dirs);
+            }
+            FootageMsg::Compare => {
+                if self.trying {
+                    return;
+                }
+                const RELAY: i32 = 4;
+                let mut held = studio.prefs.clone();
+                held.gemini_off = [false; 3];
+                let Some(key) = held.gemini().into_iter().find(|key| key.is_relayed()) else {
+                    self.tried = (RELAY, t("footage.relayMissing"));
+                    return;
+                };
+                let laid = self.chosen_here();
+                if laid.len() < 3 {
+                    self.tried = (RELAY, t("footage.compareNone"));
+                    return;
+                }
+                let about = self.told_of();
+                self.trying = true;
+                self.tried = (RELAY, String::new());
+                std::thread::spawn(move || {
+                    let (said, picked) = auto::held_together(&key, &about, &laid);
+                    crate::host::on_ui(move |studio, _, _| {
+                        if let Some((ordinary, hard)) = picked {
+                            studio.handle(Msg::Footage(FootageMsg::RelayModels(ordinary)));
+                            studio.handle(Msg::Footage(FootageMsg::RelayHard(hard)));
+                        }
+                        studio.handle(Msg::Footage(FootageMsg::KeysAnswered(RELAY, said)));
+                    });
+                });
+            }
             FootageMsg::KeysTried(service) => {
                 if self.trying {
                     return;
@@ -506,8 +545,20 @@ impl FootagePane {
                 self.trying = true;
                 self.tried = (service, String::new());
                 std::thread::spawn(move || {
-                    let said: Vec<String> = (keys.iter())
-                        .map(|key| match concat_host::gemini::tried(key) {
+                    // A shop's key with each of the models it is to be used for.
+                    let asked = (keys.iter()).flat_map(|key| {
+                        if key.is_relayed() {
+                            (key.models().into_iter())
+                                .map(|model| concat_host::gemini::tried_with(key, model))
+                                .collect()
+                        } else {
+                            vec![concat_host::gemini::tried(key)]
+                        }
+                    });
+                    let asked: Vec<_> = asked.collect();
+                    let many = asked.len() > 1;
+                    let mut said: Vec<String> = (asked.into_iter())
+                        .map(|tried| match tried {
                             Ok(tried) if tried.sees => tf("footage.keyWorks", &[&tried.model]),
                             Ok(tried) => tf("footage.keyWorksBlind", &[&tried.model]),
                             Err(why) if relay => script::relay_words(&why),
@@ -515,13 +566,17 @@ impl FootagePane {
                         })
                         .enumerate()
                         .map(|(nth, said)| {
-                            if keys.len() > 1 {
+                            if many {
                                 format!("{}. {said}", nth + 1)
                             } else {
                                 said
                             }
                         })
                         .collect();
+                    let sold = keys.first().map(concat_host::gemini::on_offer);
+                    if let Some(sold) = sold.filter(|sold| !sold.is_empty()) {
+                        said.push(tf("footage.onOffer", &[&sold.len(), &sold.join(", ")]));
+                    }
                     crate::host::on_ui(move |studio, _, _| {
                         let msg = FootageMsg::KeysAnswered(service, said.join("\n"));
                         studio.handle(Msg::Footage(msg));
@@ -1603,6 +1658,7 @@ impl FootagePane {
                 .into(),
         );
         page.set_relay_models(studio.prefs.gemini_relay_models.as_str().into());
+        page.set_relay_hard(studio.prefs.gemini_relay_hard.as_str().into());
         let [free, paid, relay] = studio.prefs.gemini_off.map(|off| !off);
         page.set_uses_free(free);
         page.set_uses_bought(paid);

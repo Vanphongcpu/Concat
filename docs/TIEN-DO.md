@@ -19,7 +19,24 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 21 | Khóa Gemini trả tiền và khóa trung gian, chia việc dễ khó, soát bằng câu hỏi cụ thể, tìm báo qua tít, làm mờ dải chữ (xem dưới) | Chờ đo trên bài thật |
 | 22 | Khóa trung gian gọi đúng từng chữ theo địa chỉ shop đưa, có ô tên model, lỗi nói rõ phải làm gì | Chờ thử với khóa thật của shop |
 | 23 | Mục API riêng, xóa nhiều trong kho, đăng lên Drive và YouTube, bớt chờ Gemini và YouTube (xem dưới) | 85 đoạn, khóa trung gian, 79 phút, 127 câu hỏi, 1,71 triệu token (shop tính gấp đôi: 3,42 triệu). Ước tính đúng 57, tạm 12, lệch 7, trống 9 (mạng đứt một lần là dừng); 10 đoạn đầu đúng 4 |
-| 24 | Đạo diễn đọc cả bài, mở đầu cho thấy nhân vật chính, soát riêng vật - việc - tên, nhiều việc chạy cùng lúc, tốn ít token hơn (xem dưới) | Chờ đo trên bài thật |
+| 24 | Đạo diễn đọc cả bài, mở đầu cho thấy nhân vật chính, soát riêng vật - việc - tên, nhiều việc chạy cùng lúc, tốn ít token hơn (xem dưới) | Mới đo một lượt dở: 31 phút xong 22/78 đoạn thì dừng, 625 nghìn token; chừng 28 phút nằm ở chặng video cùng chuyện. **Quá chậm** |
+| 25 | Flash trả lời chậm một câu không còn bị bỏ 10 phút, cắt và soát cùng lúc, hai ô model việc thường và việc khó, nút so thử model, Thử khóa hiện các model khóa mở được (xem dưới) | Chờ đo trên bài thật |
+
+## Bản 25
+
+- **Flash chậm** (`answered_by` trong `gemini.rs`): khóa trung gian mà một câu quá giờ thì hỏi lại chính câu đó một lần; vẫn không được thì
+  model ấy chỉ nghỉ 45 giây. Chờ lâu hơn cho mỗi câu (100–120 giây). Không còn gọi gemini-3.1-pro.
+- **Hai ô model**: "việc thường" (mặc định gemini-3.8-flash) và "việc khó" (để trống thì dùng chung). Việc khó là câu đạo diễn và xem lại
+  cảnh còn ngờ; việc thường không bao giờ sang model việc khó. gemini-3.8-flash luôn là dự phòng.
+- **So thử model** (`compared`, `held_together`): lấy tối đa 6 cảnh đã chọn của bài đang mở, mỗi cảnh hỏi một lần với lời đúng và một lần với
+  lời sai; ghi nhận đúng, loại đúng, số giây, token. Cảnh đem thử là do app chọn nên chỉ là dấu hiệu, không phải bằng chứng.
+  Xong thì app tự điền hai ô (`picked`): việc thường là model rẻ nhất trong nhóm gần bằng tốt nhất, việc khó là model tốt nhất; không model nào đủ
+  đúng thì giữ nguyên. Cho cảnh sai lọt qua bị tính nặng gấp đôi loại nhầm cảnh đúng.
+- **Thử khóa** hỏi từng model đã điền và hiện danh sách model khóa mở được, nếu shop có trả danh sách (`/models`).
+- **Cắt và soát cùng lúc** (`cut`, `cut_lot` trong `auto.rs`): chia lô 6 cảnh, vài lô chạy song song; đoạn không có gì để cắt không chiếm chỗ.
+- **Bỏ** việc so vật và nơi với video bình luận (50 đoạn, 10 phút, được 3 cảnh). Sự kiện vẫn so.
+- **Chưa thử thật**: số phút, token, tỉ lệ đúng; model ngoài Gemini mới chỉ qua "Thử khóa" (gpt-6-luna, glm-5.3-flash xem được ảnh), chưa
+  chạy cả bài; danh sách model của shop thật.
 
 ## Bản 24
 

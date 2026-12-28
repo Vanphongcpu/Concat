@@ -164,6 +164,11 @@ export global Footage {
     /// What they call their models; empty for what is known.
     in property <string> relay-models;
     callback relay-models-set(text: string);
+    /// The one asked the few questions that are hard; empty for the same.
+    in property <string> relay-hard;
+    callback relay-hard-set(text: string);
+    /// The shop's models are held against each other, by scenes chosen.
+    callback models-compared();
     /// Whether they open anything is being asked, and what came of it.
     in property <bool> trying;
     in property <string> tried;
@@ -1368,6 +1373,11 @@ component Bought inherits VerticalLayout {
         }
     }
     if root.keys.length > 0: Tries { service: root.service; }
+    if root.keys.length > 0 && root.service == 4: Button {
+        label: I18n.t("footage.compare");
+        enabled: !Footage.trying;
+        clicked => { Footage.models-compared(); }
+    }
     if root.service == 3: Button {
         label: I18n.t("footage.boughtPage");
         glyph: Glyph.link;
@@ -1620,6 +1630,13 @@ component GeminiPanel inherits VerticalLayout {
             placeholder: I18n.t("footage.relayModels");
             commits: true;
             committed(text) => { Footage.relay-models-set(text); }
+        }
+        Field {
+            technical: true;
+            value: Footage.relay-hard;
+            placeholder: I18n.t("footage.relayHard");
+            commits: true;
+            committed(text) => { Footage.relay-hard-set(text); }
         }
         Bought {
             service: 4;
