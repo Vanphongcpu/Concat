@@ -246,12 +246,16 @@ def gemini(port, log):
             ]
         if "duyệt lần cuối" in question:
             # One of them has a mark left on it: it is to be cut again.
-            # And all have somebody's words along their foot, the first time:
-            # a head goes with all but one of them.
-            worded = "CHECK" not in asked
+            # And those cut from videos have somebody's words along their foot,
+            # the first times: a head goes with them, but for the last time.
+            told = [part["text"] for part in parts if part.get("text", "").startswith("CẢNH DUYỆT")]
+            films = ["Lấy từ" in one for one in told] + [False] * sheets
+            left = WORDED["left"]
+            if any(films):
+                WORDED["left"] = max(0, left - 1)
             return "CHECK", [
                 {"n": n + 1, "as_seen": "hai đoàn", "reads": "", "fit": 80, "ok": True, "logo": "top-right" if n == 0 else "none",
-                 "band": "bottom" if worded else "none", "size": 14 if worded else 0, "cuts": n != 1}
+                 "band": "bottom" if left and films[n] else "none", "size": 14 if left and films[n] else 0, "cuts": left > 1}
                 for n in range(sheets)
             ]
         if "CẢNH TÌM LẠI 1" in question:
@@ -302,6 +306,7 @@ def gemini(port, log):
 
 # How many more times it says it is busy when asked who tells the same story.
 BUSY = {"left": 0}
+WORDED = {"left": 4}
 
 
 class Server(http.server.ThreadingHTTPServer):
