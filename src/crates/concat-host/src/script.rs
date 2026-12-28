@@ -246,8 +246,7 @@ fn cued(text: &str, vi: &str, en: &str, sort: Option<Sort>) -> Vec<Passage> {
             } else {
                 of.join(", ")
             };
-            passage.level =
-                Level::at_least(None, passage.sort, &passage.who, &passage.nation);
+            passage.level = Level::at_least(None, passage.sort, &passage.who, &passage.nation);
             passage
         })
         .collect()
@@ -571,7 +570,11 @@ fn joined(parts: Vec<Passage>) -> Passage {
     whole.see = sees.join("; ");
     whole.who = names.join(", ");
     whole.signs = signs.join(", ");
-    whole.level = parts.iter().map(|part| part.level).max().unwrap_or_default();
+    whole.level = parts
+        .iter()
+        .map(|part| part.level)
+        .max()
+        .unwrap_or_default();
     let mut nevers: Vec<&str> = Vec::new();
     let mut nations: Vec<&str> = Vec::new();
     for part in &parts {

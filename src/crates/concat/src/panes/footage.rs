@@ -438,7 +438,8 @@ impl FootagePane {
                 if self.trying {
                     return;
                 }
-                let relay = Service::ALL.get(service.max(0) as usize) == Some(&Service::GeminiRelay);
+                let relay =
+                    Service::ALL.get(service.max(0) as usize) == Some(&Service::GeminiRelay);
                 // Whether they are used or not.
                 let mut held = studio.prefs.clone();
                 held.gemini_off = [false; 3];

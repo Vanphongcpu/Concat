@@ -955,10 +955,18 @@ mod tests {
 
     #[test]
     fn a_headline_is_near_by_its_syllables() {
-        assert!(shared("vốn đầu tư Nhật Bản", "Vốn FDI từ Nhật: thêm 2 tỷ USD đầu tư") >= 0.6);
+        assert!(
+            shared(
+                "vốn đầu tư Nhật Bản",
+                "Vốn FDI từ Nhật: thêm 2 tỷ USD đầu tư"
+            ) >= 0.6
+        );
         assert!(shared("kiều hối", "Kiều hối về TP.HCM tăng") > 0.9);
         assert_eq!(shared("kiều hối", "Hối hả trước Tết"), 0.0);
-        assert_eq!(day_of("https://dantri.com.vn/a-20260705123456789.htm"), "2026-07-05");
+        assert_eq!(
+            day_of("https://dantri.com.vn/a-20260705123456789.htm"),
+            "2026-07-05"
+        );
         assert_eq!(day_of("https://a.vn/b-99990000123.htm"), "");
     }
 

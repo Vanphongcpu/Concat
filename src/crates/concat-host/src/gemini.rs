@@ -175,7 +175,9 @@ pub fn relay_at(address: &str) -> Option<String> {
     let named = host.split('/').next().unwrap_or_default();
     let fits = named.contains('.')
         && !named.contains('@')
-        && host.chars().all(|c| c.is_ascii_graphic() && !"?#\\\"<>".contains(c));
+        && host
+            .chars()
+            .all(|c| c.is_ascii_graphic() && !"?#\\\"<>".contains(c));
     fits.then(|| root.to_owned())
 }
 
@@ -201,7 +203,8 @@ type Group<'a> = (Vec<&'a Key>, &'static [&'static str]);
 /// Who is asked a question, one group after another. Whole films go to
 /// Google alone: nobody else says they are watched.
 fn asked_in_turn(weight: Weight, keys: &[Key], films: bool) -> Vec<Group<'_>> {
-    let of = |is: fn(&Way) -> bool| -> Vec<&Key> { keys.iter().filter(|key| is(&key.way)).collect() };
+    let of =
+        |is: fn(&Way) -> bool| -> Vec<&Key> { keys.iter().filter(|key| is(&key.way)).collect() };
     let free = of(|way| *way == Way::Free);
     let paid = of(|way| *way == Way::Paid);
     let relay = if films {
@@ -304,11 +307,13 @@ pub struct Used {
 
 /// What was used of the free keys, of those paid for and of those of a shop
 /// since a narration was last begun.
-static USED: std::sync::Mutex<[Used; 3]> = std::sync::Mutex::new([Used {
-    questions: 0,
-    tokens: 0,
-    cost: 0.0,
-}; 3]);
+static USED: std::sync::Mutex<[Used; 3]> = std::sync::Mutex::new(
+    [Used {
+        questions: 0,
+        tokens: 0,
+        cost: 0.0,
+    }; 3],
+);
 
 pub fn used() -> [Used; 3] {
     *USED
@@ -772,8 +777,8 @@ fn answered<T>(
     read: impl Fn(&str) -> Option<T>,
 ) -> Result<T, Trouble> {
     let films = watches(question);
-    let pictures = (question.as_array().into_iter().flatten())
-        .any(|part| part["inlineData"].is_object());
+    let pictures =
+        (question.as_array().into_iter().flatten()).any(|part| part["inlineData"].is_object());
     let mut why: Option<Trouble> = None;
     // Google out of reach is so for all of its own.
     let mut away = false;
@@ -2874,7 +2879,9 @@ fn against(entry: &Value, scene: &Needed) -> (Vec<&'static str>, bool) {
     let told = whole(entry["where"].as_str().unwrap_or_default()).to_lowercase();
     let place = script::nations(&told);
     let west = |one: &&str| WEST.contains(one);
-    let far = ["phương tây", "châu âu", "âu mỹ"].iter().any(|name| told.contains(name))
+    let far = ["phương tây", "châu âu", "âu mỹ"]
+        .iter()
+        .any(|name| told.contains(name))
         && !need.iter().any(west)
         || told.contains("châu á") && need.iter().all(west)
         || told.contains("châu phi");
@@ -3204,7 +3211,8 @@ fn ask_relay(
                     return Err(trouble);
                 }
                 Err(trouble) => {
-                    let shape = matches!(&trouble, Trouble::Other(said) if said.starts_with("HTTP 400"));
+                    let shape =
+                        matches!(&trouble, Trouble::Other(said) if said.starts_with("HTTP 400"));
                     why = trouble;
                     if !shape {
                         break;
@@ -3216,7 +3224,13 @@ fn ask_relay(
             return Err(why);
         }
     }
-    let answer = send_relay(root, key, model, Tongue::OpenAi, &as_openai(model, contents));
+    let answer = send_relay(
+        root,
+        key,
+        model,
+        Tongue::OpenAi,
+        &as_openai(model, contents),
+    );
     match answer {
         Ok(text) => {
             learnt(Tongue::OpenAi);
@@ -3298,10 +3312,13 @@ fn send_relay(
     let text = match tongue {
         Tongue::Google => {
             count(&name, &whole["usageMetadata"]);
-            (whole["candidates"][0]["content"]["parts"].as_array().into_iter().flatten())
-                .filter(|part| part["thought"] != true)
-                .filter_map(|part| part["text"].as_str())
-                .collect::<String>()
+            (whole["candidates"][0]["content"]["parts"]
+                .as_array()
+                .into_iter()
+                .flatten())
+            .filter(|part| part["thought"] != true)
+            .filter_map(|part| part["text"].as_str())
+            .collect::<String>()
         }
         Tongue::OpenAi => {
             let used = &whole["usage"];
@@ -4163,20 +4180,31 @@ mod tests {
     fn nobody_is_looked_for_whom_the_narration_does_not_name() {
         let script = crate::footage::heard("Bộ trưởng Phan Văn Giang đến Tokyo gặp ông Koizumi.");
         assert_eq!(
-            spoken_of("Nguyễn Văn Bút, Phan Văn Giang, Koizumi, bộ trưởng quốc phòng", &script),
+            spoken_of(
+                "Nguyễn Văn Bút, Phan Văn Giang, Koizumi, bộ trưởng quốc phòng",
+                &script
+            ),
             "Phan Văn Giang, Koizumi, bộ trưởng quốc phòng"
         );
     }
 
     #[test]
     fn a_quote_nearly_copied_is_the_sentence_it_is_of() {
-        let part = "Năm nay khá tốt. Tổng vốn đăng ký của Nhật Bản đạt 81,5 tỷ USD tính đến tháng 6. Hết.";
+        let part =
+            "Năm nay khá tốt. Tổng vốn đăng ký của Nhật Bản đạt 81,5 tỷ USD tính đến tháng 6. Hết.";
         assert_eq!(
-            sentence_of(part, "Tổng vốn đăng ký Nhật Bản đã đạt 81,5 tỷ USD tính đến tháng 6").as_deref(),
+            sentence_of(
+                part,
+                "Tổng vốn đăng ký Nhật Bản đã đạt 81,5 tỷ USD tính đến tháng 6"
+            )
+            .as_deref(),
             Some("Tổng vốn đăng ký của Nhật Bản đạt 81,5 tỷ USD tính đến tháng 6")
         );
         assert_eq!(
-            sentence_of(part, "Tổng vốn đăng ký của Nhật Bản đạt 99 tỷ USD tính đến tháng 6"),
+            sentence_of(
+                part,
+                "Tổng vốn đăng ký của Nhật Bản đạt 99 tỷ USD tính đến tháng 6"
+            ),
             None
         );
     }
@@ -4188,9 +4216,19 @@ mod tests {
             " https://api.shop.vn/v1/ ",
             "https://api.shop.vn/v1beta/openai/chat/completions",
         ] {
-            assert_eq!(relay_at(told).as_deref(), Some("https://api.shop.vn"), "{told}");
+            assert_eq!(
+                relay_at(told).as_deref(),
+                Some("https://api.shop.vn"),
+                "{told}"
+            );
         }
-        for told in ["", "http://api.shop.vn", "api.shop.vn", "https://a b.vn", "https://k@a.vn"] {
+        for told in [
+            "",
+            "http://api.shop.vn",
+            "api.shop.vn",
+            "https://a b.vn",
+            "https://k@a.vn",
+        ] {
             assert_eq!(relay_at(told), None, "{told}");
         }
     }
@@ -4222,7 +4260,10 @@ mod tests {
                 let asked = asked_in_turn(weight, &keys, false);
                 for key in ["f", "p", "r"] {
                     let there = asked.iter().flat_map(|(keys, _)| keys);
-                    assert!(there.into_iter().any(|one| one.secret == key), "{order:?} {weight:?}");
+                    assert!(
+                        there.into_iter().any(|one| one.secret == key),
+                        "{order:?} {weight:?}"
+                    );
                 }
                 let films = asked_in_turn(weight, &keys, true);
                 assert!(films.iter().all(|(keys, _)| !keys[0].is_relayed()));
@@ -4246,7 +4287,9 @@ mod tests {
         );
         let asked = asked.lock().expect("held");
         assert!(asked[1].starts_with("POST /v1/chat/completions"));
-        assert!(asked[1].contains("Bearer shop-key") && asked[1].contains("data:image/jpeg;base64,"));
+        assert!(
+            asked[1].contains("Bearer shop-key") && asked[1].contains("data:image/jpeg;base64,")
+        );
         assert!(!format!("{key:?}").contains("shop-key"));
         // Nothing left on it: Google's own is asked.
         let (shop, _) = server(vec![(402, "{}".into())]);

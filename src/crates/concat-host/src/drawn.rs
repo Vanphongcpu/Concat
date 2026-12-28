@@ -85,7 +85,11 @@ fn parted(words: &[&str], most: usize) -> Vec<String> {
         cũng đã đang sẽ không chưa chỉ còn vẫn lại đều được bị có phải cần muốn theo về trên dưới ngoài sau trước giữa \
         các những một mỗi mọi này đó hơn gần khoảng ở vào ra";
     let long = |from: usize, to: usize| {
-        words[from..to].iter().map(|word| word.chars().count() + 1).sum::<usize>() - 1
+        words[from..to]
+            .iter()
+            .map(|word| word.chars().count() + 1)
+            .sum::<usize>()
+            - 1
     };
     let capital = |word: &str| word.chars().next().is_some_and(char::is_uppercase);
     let number = |word: &str| word.starts_with(|c: char| c.is_ascii_digit());
@@ -95,7 +99,11 @@ fn parted(words: &[&str], most: usize) -> Vec<String> {
             return 0.0;
         }
         let (before, after) = (words[at - 1], words[at]);
-        let opens = |word: &str| OPENS.split_whitespace().any(|one| one == word.to_lowercase());
+        let opens = |word: &str| {
+            OPENS
+                .split_whitespace()
+                .any(|one| one == word.to_lowercase())
+        };
         // "Of" does not end a line, nor a number go without what it counts.
         if capital(before) && capital(after) || number(before) || opens(before) {
             60.0
@@ -1607,15 +1615,27 @@ mod tests {
     #[test]
     fn a_line_does_not_end_within_what_belongs_together() {
         for (said, whole) in [
-            ("Hai nước đã thống nhất lập một cơ chế đối thoại mới về quốc phòng và an ninh trên biển", "đối thoại"),
-            ("Tokyo cũng dành cho Hà Nội một gói hỗ trợ an ninh trị giá hơn 80 tỷ đồng trong năm nay", "80 tỷ"),
-            ("Bộ trưởng Phan Văn Giang đón đoàn của ông Koizumi Shinjiro tại trụ sở của Bộ Quốc phòng", "Phan Văn Giang"),
+            (
+                "Hai nước đã thống nhất lập một cơ chế đối thoại mới về quốc phòng và an ninh trên biển",
+                "đối thoại",
+            ),
+            (
+                "Tokyo cũng dành cho Hà Nội một gói hỗ trợ an ninh trị giá hơn 80 tỷ đồng trong năm nay",
+                "80 tỷ",
+            ),
+            (
+                "Bộ trưởng Phan Văn Giang đón đoàn của ông Koizumi Shinjiro tại trụ sở của Bộ Quốc phòng",
+                "Phan Văn Giang",
+            ),
         ] {
             let words: Vec<&str> = said.split(' ').collect();
             let lines = parted(&words, 34);
             assert_eq!(lines.join(" "), said);
             assert!(lines.iter().any(|line| line.contains(whole)), "{lines:?}");
-            assert!(lines.iter().all(|line| line.chars().count() <= 40), "{lines:?}");
+            assert!(
+                lines.iter().all(|line| line.chars().count() <= 40),
+                "{lines:?}"
+            );
             println!("{lines:?}");
         }
     }
