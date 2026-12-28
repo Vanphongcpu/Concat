@@ -4207,6 +4207,7 @@ mod tests {
             never: String::new(),
             level: Level::Middle,
             early: false,
+            steered: false,
             shots: 1,
             sought: Sought {
                 vi: "tàu sân bay Mỹ, Biển Đỏ".into(),
@@ -4247,6 +4248,7 @@ mod tests {
                 never: String::new(),
                 level: Level::Middle,
                 early: false,
+                steered: false,
                 shots: 1,
                 sought: Sought {
                     vi: vi.into(),
@@ -4259,7 +4261,43 @@ mod tests {
             tried: Vec::new(),
             titles: Vec::new(),
             plan: gemini::Plan::default(),
+            ideas: VecDeque::new(),
         }
+    }
+
+    #[test]
+    fn a_passage_with_no_picture_of_its_own_shows_what_the_whole_is_of() {
+        let idea = |vi: &str| gemini::Idea {
+            see: format!("thấy {vi}"),
+            vi: vi.into(),
+            en: "blue whale".into(),
+        };
+        let mut all = vec![open(1, "cộng đồng mạng", "ai đó"), open(2, "biển", "")];
+        steer(
+            &mut all,
+            gemini::Directed {
+                name: "Cá voi xanh".into(),
+                looks: "thú biển rất lớn".into(),
+                steers: vec![
+                    Some(gemini::Steer {
+                        ideas: vec![idea("cá voi nổi lên"), idea("cá voi lặn")],
+                        paper: "cá voi xanh".into(),
+                        ..gemini::Steer::default()
+                    }),
+                    None,
+                ],
+                ..gemini::Directed::default()
+            },
+        );
+        assert_eq!(all[0].task.sought.vi, "cá voi nổi lên");
+        assert!(all[0].task.steered && all[0].task.who.is_empty());
+        assert_eq!(all[0].ideas.len(), 1);
+        assert!(all[0].plan.first && all[0].plan.introduces == ["Cá voi xanh"]);
+        assert_eq!(all[1].task.sought.vi, "biển");
+        assert!(!all[1].task.steered);
+        let names = &all[0].plan.introduces;
+        assert!(has_name("Lần đầu thấy cá voi xanh ở gần bờ", names));
+        assert!(!has_name("Cá voi xám nổi lên", names));
     }
 
     fn details(id: &str, title: &str) -> Arc<Details> {
