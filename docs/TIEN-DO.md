@@ -14,7 +14,7 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 16 | Không phát hành, hỏng bài chạy thử | |
 | 17 | Mỗi câu một từ khóa, Pixabay trước cho vật và nước | 75 đoạn, trống 19; Pixabay 43/57 cảnh; hơn nửa lệch. **Không đạt** |
 | 18 | Chọn hình theo loại câu (xem dưới) | 81 đoạn, 42 phút: đúng 32, tạm 31, lệch 10, trống 8. YouTube 50 cảnh, ảnh 21, phim Pixabay 6. **Khá hơn, chưa đạt**: 10 đoạn mở đầu chỉ đúng 4 |
-| 19 | Trang báo bôi vàng, tấm chữ, bản tin đúng sự kiện trước (xem dưới) | Bài thử trên Windows đạt hết. Chưa có số đo bài thật |
+| 19 | Trang báo bôi vàng, tấm chữ, bản tin đúng sự kiện trước (xem dưới) | 81 đoạn, 36 phút: đúng 44 (13 là tấm chữ), tạm 27, lệch 8, trống 2; 10 đoạn đầu đúng 7. **Khá hơn, chưa đạt**: không có trang báo nào |
 
 ## Bản 18
 
