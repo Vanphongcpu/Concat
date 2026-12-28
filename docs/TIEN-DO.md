@@ -37,20 +37,33 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 
 ## Thời gian đi đâu (đo từ nhật ký, phút, ước tính)
 
-| | Bản 19 | Bản 20 | Bài 93 đoạn, bản 22 (đo lúc chưa xong) |
+| | Bản 19 | Bản 20 | Bản 22, bài 93 đoạn |
 |---|---|---|---|
-| Tổng | 35,8 | 37,6 | 54,9+ |
-| Gemini bận hay hết lượt | 5,7 | 1,3 | **16,2** |
-| Gemini trả lời | 10,2 | 10,8 | 16,9 |
-| Báo | **7,8** | 1,4 | 2,0 |
-| Ảnh, kho | 4,2 | **9,2** | 4,9 |
-| YouTube | 4,2 | 8,3 | 8,2 |
-| Cắt, tải | 3,2 | 5,7 | 5,6 |
+| Tổng | 35,8 | 37,6 | **83,3** |
+| Gemini bận hay hết lượt | 5,7 | 1,3 | **20,3** |
+| Gemini trả lời | 10,2 | 10,8 | 22,1 |
+| Báo | **7,8** | 1,4 | 3,4 |
+| Ảnh, kho | 4,2 | **9,2** | 7,3 |
+| YouTube | 4,2 | 8,3 | 17,8 |
+| Cắt, tải | 3,2 | 5,7 | 11,0 |
 
-Bài 93 đoạn: 64 lần bận (46 của `3.5-flash-lite`), chỉ 1 lần hết lượt; YouTube đòi "not a bot" ở 57 video.
+Bản 22: Gemini bận 98 lần (76 của `3.5-flash-lite`); YouTube đòi "not a bot" ở 57 video, mở một video mất 18 giây (bản 20:
+12,5). 56 đoạn cuối phải tìm riêng, hết 45 phút.
+
+## Bản 22 chạy thật cho thấy (93 đoạn, bài về khí tài)
+
+- 93/93 đoạn có hình. 77 cảnh (không tính 15 tấm chữ, 1 trang báo): đúng 42, tạm 18, sai 17. Bản 20, cùng cách tính: đúng 25,
+  tạm 25, sai 8 trên 58 cảnh. Hai bài khác chủ đề và hai lượt chấm khác nhau nên chỉ so được đại khái.
+- 7 trong 17 cảnh sai là nhầm loại khí tài, có cảnh chữ trong hình ghi rõ tên khác mà vẫn được 100 điểm. 5 cảnh sai hành động.
+- Điểm Gemini không phân biệt được: cảnh sai trung bình 82,4, cảnh tạm 82,8. Nhãn "tương tự" chỉ đúng 4 trên 19.
+- Hình tĩnh (ảnh, tấm chữ, trang báo) chiếm 45% thời lượng, có lúc 4 cảnh liền.
+- Pixabay 7 trên 8 đúng; YouTube 25 trên 44; ảnh 10 trên 25.
 
 ## Việc sau
 
+- Tên đọc được trong hình khác tên trong lời thì loại thẳng. Soát riêng ba câu: đúng vật, đúng việc, đúng bối cảnh; trượt một
+  câu là loại, không gộp thành một điểm. "Tương tự" thì tìm thêm một lượt, không có mới dùng tấm chữ.
+- Không quá 2 cảnh tĩnh liền nhau.
 - Cho các khâu chạy gối nhau (vừa tìm báo, ảnh vừa mở YouTube, vừa cắt vừa soát): cách duy nhất rút hẳn thời gian.
 - Nhật ký nên ghi số bản, giây từng lần hỏi Gemini, và khâu nào mất bao lâu.
 
