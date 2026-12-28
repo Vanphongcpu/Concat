@@ -1,7 +1,7 @@
 name: Dung nhanh
 
-# Tries ways to build the Windows installer sooner, on branches of its own.
-# Made from build-app.yml; it publishes nothing.
+# build-app.yml as it stands, tried on a branch of its own: it publishes
+# nothing.
 on:
   push:
     branches: ["dung-nhanh/**"]
@@ -49,7 +49,7 @@ permissions:
 
 jobs:
   app:
-    name: ${{ matrix.kieu }}
+    name: ${{ matrix.platform }}-${{ matrix.arch }}
     strategy:
       fail-fast: false
       matrix:
@@ -67,10 +67,6 @@ jobs:
             inno: x64compatible
             wix: x64
             ggml: variants
-            kieu: luong-giu
-            them: '--config profile.app.package.concat.opt-level=1 --config profile.app.package.concat.codegen-units=64 --config profile.app.lto=\"off\"'
-            noi: ''
-            luong: '-Zprofile-rustflags --config profile.app.package.concat.rustflags=[\"-Zthreads=4\"]'
           # No Windows on ARM until its program starts: v0.2.7-rc.4's
           # concat.exe died with an access violation on `--version` (#326).
           # Its row was platform windows, arch aarch64, os windows-11-arm,
@@ -287,18 +283,31 @@ jobs:
             echo "CARGO_PROFILE_APP_CODEGEN_UNITS=16"
           } >> "$GITHUB_ENV"
 
-      # The same on Windows, for time: fat LTO is one long pass on one of
-      # the runner's four cores, over the whole program, for the last
-      # stretch of a build that was thirty-seven minutes. Thin LTO still
-      # inlines across crates, and does it on all four.
-      - name: Thin LTO (Windows)
+      # Windows is built the quick way: no pass over the whole program at the
+      # end, and the window's own crate - all but all of it what the Slint
+      # compiler wrote - at level 1, in sixty-four units, read on four
+      # threads (`-Zthreads`, which a stable compiler has only when told to
+      # take what is not settled yet; for that crate alone). The engine's
+      # crates keep level 3. Measured on the same code: 12 minutes for 29,
+      # an installer no larger, and an export and a trial no slower
+      # (dung-nhanh/thu-1, run 52351797103). Before the cache step: these
+      # are part of its key.
+      - name: The quick way (Windows)
         if: matrix.platform == 'windows'
         shell: bash
         run: |
           {
-            echo "CARGO_PROFILE_APP_LTO=thin"
+            echo "RUSTC_BOOTSTRAP=1"
             echo "CARGO_PROFILE_APP_CODEGEN_UNITS=16"
+            echo 'QUICK=-Zprofile-rustflags --config profile.app.lto="off" --config profile.app.package.concat.opt-level=1 --config profile.app.package.concat.codegen-units=64 --config profile.app.package.concat.rustflags=["-Zthreads=4"]'
           } >> "$GITHUB_ENV"
+      # What is in src/patches does not change with the program, but each
+      # checkout makes it new, and whisper was compiled again for it, six
+      # minutes. Given one date it is kept; the key below holds what it is.
+      - name: Dates of the patched libraries (Windows)
+        if: matrix.platform == 'windows'
+        shell: bash
+        run: find src/patches -exec touch -d '2026-01-01T00:00:00Z' {} +
 
       # ── Windows ────────────────────────────────────────────────────────
       # LLVM: libclang for bindgen on both architectures, the C/C++
@@ -440,18 +449,11 @@ jobs:
       # CC, CXX, CMAKE_*, and GGML_* and ORT_* added to the default set),
       # so a change to any of them is a new key rather than a stale
       # target/ served under the old one.
-      # The libraries kept in src/patches do not change with the program:
-      # without a date of their own each checkout makes them new, and whisper
-      # is compiled again for six minutes. The key below holds what they are.
-      - name: Dates of the patched libraries
-        if: matrix.kieu == 'luong-giu'
-        shell: bash
-        run: find src/patches -exec touch -d '2026-01-01T00:00:00Z' {} +
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src
-          key: ${{ matrix.target }}-${{ matrix.kieu }}-${{ hashFiles('src/patches/**') }}
-          cache-workspace-crates: ${{ matrix.kieu == 'luong-giu' }}
+          key: ${{ matrix.target }}-${{ hashFiles('src/patches/**') }}
+          cache-workspace-crates: ${{ matrix.platform == 'windows' }}
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST GGML ORT
 
       # Compiling the window's crate takes about 20 GB at its peak - measured,
@@ -503,10 +505,7 @@ jobs:
         working-directory: src
         run: |
           set -o pipefail
-          if [ -n "${{ matrix.noi }}" ]; then export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="${{ matrix.noi }}"; fi
-          if [ -n "${{ matrix.luong }}" ]; then export RUSTC_BOOTSTRAP=1; fi
-          cargo build --profile app -p concat --target ${{ matrix.target }} ${{ matrix.them }} ${{ matrix.luong }} 2>&1 | tee build.log
-          ls -l T:/${{ matrix.target }}/app/concat.exe
+          cargo build --profile app -p concat --target ${{ matrix.target }} $QUICK 2>&1 | tee build.log
 
       - name: Build log to the summary (failure only)
         if: failure()
@@ -1145,11 +1144,13 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Concat-windows-x86_64
+          name: Concat-${{ matrix.platform }}-${{ matrix.arch }}
           path: stage/*
           if-no-files-found: error
 
-  # Installed and used as a person would, as build-app.yml has it.
+  # Installed and used as a person would, on a clean windows-latest: nothing
+  # that fails it is published.
   thu:
     needs: app
     uses: ./.github/workflows/thu-app.yml
+
