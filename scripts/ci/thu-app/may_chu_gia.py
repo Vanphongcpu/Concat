@@ -246,12 +246,12 @@ def gemini(port, log):
             ]
         if "duyệt lần cuối" in question:
             # One of them has a mark left on it: it is to be cut again.
-            # And two have somebody's words along their foot, the first time:
-            # one a head goes with.
-            worded = "CHECK" not in asked and sheets > 1
+            # And all have somebody's words along their foot, the first time:
+            # a head goes with all but one of them.
+            worded = "CHECK" not in asked
             return "CHECK", [
                 {"n": n + 1, "as_seen": "hai đoàn", "reads": "", "fit": 80, "ok": True, "logo": "top-right" if n == 0 else "none",
-                 "band": "bottom" if worded and n in (1, 2) else "none", "size": 14 if worded and n in (1, 2) else 0, "cuts": n == 2}
+                 "band": "bottom" if worded else "none", "size": 14 if worded else 0, "cuts": n != 1}
                 for n in range(sheets)
             ]
         if "CẢNH TÌM LẠI 1" in question:

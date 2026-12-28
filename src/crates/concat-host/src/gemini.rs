@@ -777,7 +777,17 @@ fn answered<T>(
     let mut why: Option<Trouble> = None;
     // Google out of reach is so for all of its own.
     let mut away = false;
-    for (keys, models) in asked_in_turn(mind.weight, keys, films) {
+    let groups = asked_in_turn(mind.weight, keys, films);
+    let last = groups.len();
+    for (nth, (keys, models)) in groups.into_iter().enumerate() {
+        // One that is busy is waited for as long as nobody else is left to ask.
+        let waits: &[Option<u64>] = if nth + 1 == last {
+            &[Some(3), Some(10), Some(25), None]
+        } else if matches!(mind.weight, Weight::Heavy | Weight::Chosen) {
+            &[Some(3), Some(10), None]
+        } else {
+            &[Some(3), None]
+        };
         if away && !keys[0].is_relayed() {
             continue;
         }
@@ -794,7 +804,18 @@ fn answered<T>(
                 Trouble::Drained => keys::Told::Drained,
                 _ => keys::Told::Stands,
             },
-            |key| answered_by(server, key.0, models, question, piece, mind, stop, &read),
+            |key| {
+                answered_by(
+                    server,
+                    key.0,
+                    (models, waits),
+                    question,
+                    piece,
+                    mind,
+                    stop,
+                    &read,
+                )
+            },
         );
         match answer {
             Some(Err(trouble)) if trouble != Trouble::Cancelled => {
@@ -829,7 +850,7 @@ fn watches(question: &Value) -> bool {
 fn answered_by<T>(
     server: &str,
     key: &Key,
-    models: &'static [&'static str],
+    (models, waits): (&'static [&'static str], &[Option<u64>]),
     question: &Value,
     piece: &Value,
     mind: &mut Mind,
@@ -848,7 +869,7 @@ fn answered_by<T>(
         if spare && rests(&key.secret, name) {
             continue;
         }
-        for wait in [Some(3), Some(10), Some(25), None] {
+        for wait in waits.iter().copied() {
             if stop.load(Ordering::Relaxed) {
                 return Err(Trouble::Cancelled);
             }

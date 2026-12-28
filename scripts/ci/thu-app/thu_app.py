@@ -444,7 +444,7 @@ def main():
         table = work / "bai-ba"
         project(table)
         before = read(out / "gemini-gia.log").count("SCENES")
-        may_chu_gia.BUSY["left"] = 16
+        may_chu_gia.BUSY["left"] = 12
         if run(screen, exe, table, out, logs, said.minutes, "-bai-ba", TABLE, "PLAN"):
             check(may_chu_gia.BUSY["left"] == 0 and "who tells the same story is not told: Busy" in read(newest(logs)), "có lúc Gemini báo bận mà bài vẫn làm đến hết")
             check(read(out / "gemini-gia.log").count("SCENES") == before, "bảng tách sẵn thì không nhờ Gemini chia lại")
@@ -458,7 +458,7 @@ def main():
             check(re.search(r"passage \d+: drawn here, Said", text) and re.search(r"s of Said", text), "có tấm chữ ghi con số")
             check(re.search(r"drawn here, Said.*over Some", text), "tấm chữ nằm trên một tấm ảnh")
             check(re.search(r"trung gian gemini-3\.8-flash: \d+ questions", text), "khóa trung gian được dùng, đếm riêng")
-            check(re.search(r"gemini: gemini-3\.8-flash: \d+ questions, \d+ tokens read", text) and "in all $" in text, "có đếm token và tiền Gemini")
+            check(re.search(r" gemini-3\.8-flash: \d+ questions, \d+ tokens read", text) and "in all $" in text, "có đếm token và tiền Gemini")
             check(re.search(r"passage \d+: a paper, ", text) and re.search(r"s of Page", text), "có trang báo bôi vàng")
             for kind, at in (("Tấm chữ", 3), ("127.0.0.1", 5)):
                 made = next((table / "footage").glob(f"{kind}*.mp4"), None)
