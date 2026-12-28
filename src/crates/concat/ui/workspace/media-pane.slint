@@ -1672,6 +1672,9 @@ export component MediaPane inherits Rectangle {
             Extensions.shown();
         }
     }
+    /// Another shelf starts at its top, however far down the last one was.
+    property <int> footage-shelf: Footage.shelf;
+    changed footage-shelf => { pages.to-top(); }
     property <bool> footage-open: true;
     property <bool> free-open: true;
     property <bool> kept-open: true;

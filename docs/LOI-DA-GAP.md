@@ -48,6 +48,9 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 - Gemini bận ở một bước thì chỉ bỏ qua bước đó (`Sieve::passes`); bận 6 lần liền mới dừng. Bản 17 bận một lần lúc lọc
   tên video là dừng cả bài, bước lấp chỗ trống không được chạy.
 - YouTube chặn máy chủ. Không tìm cách lách; phần cắt video thật phải chạy ở máy người dùng.
+- Model đang nghẽn mà câu nào cũng hỏi nó trước rồi mới sang model khác: mất 16 phút một bài. Bận thì cho nghỉ, ghi nhớ
+  chung cho mọi câu.
+- YouTube đã đòi "not a bot" thì hỏi tiếp chỉ phí thời gian và bị chặn lâu hơn: để yên một lúc.
 
 ## Cắt và xếp
 
@@ -90,6 +93,8 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 - Nhiều luồng ghi cùng một tệp ảnh trên Windows thì có luồng bị từ chối.
 - `Can't write packet with unknown timestamp` khi chép nguyên luồng H.264: đã thêm `-fflags +genpts`, bản 17
   **vẫn còn gặp 8 lần**; app nén lại nên cảnh vẫn ra, chỉ chậm hơn. Chưa sửa xong.
+- Tiêu đề, mô tả, ảnh bìa của phim trước dính sang phim sau: bật tự đăng là lên kênh sai tên. Đã gửi rồi thì phim khác bỏ đi.
+- Xóa ở "Phương tiện" chỉ bỏ khỏi dự án, kho vẫn đầy: người dùng coi đó là lỗi.
 
 ## Khi làm việc với mã
 

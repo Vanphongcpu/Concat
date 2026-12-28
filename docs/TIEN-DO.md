@@ -18,15 +18,39 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 20 | Hỏi báo chậm rãi, đúng lần của sự kiện, model lớn soát mọi cảnh, tấm chữ trên ảnh, cắt dải chữ (xem dưới) | 81 đoạn, 37,5 phút: đúng 48 (23 là tấm chữ), tạm 25, lệch 8, trống 0; 10 đoạn đầu đúng 7. **Khá hơn, chưa đạt**: 1 trang báo, 53 đoạn bị ghi "nên xem lại" |
 | 21 | Khóa Gemini trả tiền và khóa trung gian, chia việc dễ khó, soát bằng câu hỏi cụ thể, tìm báo qua tít, làm mờ dải chữ (xem dưới) | Chờ đo trên bài thật |
 | 22 | Khóa trung gian gọi đúng từng chữ theo địa chỉ shop đưa, có ô tên model, lỗi nói rõ phải làm gì | Chờ thử với khóa thật của shop |
+| 23 | Mục API riêng, xóa nhiều trong kho, đăng lên Drive và YouTube, bớt chờ Gemini và YouTube (xem dưới) | Chờ đo trên bài thật |
 
-## Chờ sửa ở bản sau (chủ app báo, chưa làm)
+## Bản 23
 
-- Xóa hết cảnh rồi mà "Kho cảnh → Đã tải" vẫn còn đầy (hiện 300, là mức tối đa danh sách cho hiện). Xóa ở "Phương tiện"
-  chỉ bỏ khỏi dự án, tệp vẫn nằm trong kho dùng chung. Còn phải hỏi rõ đã xóa bằng nút nào. "Đã tải" cần chọn được nhiều mục để xóa.
-- Ô dán khóa nằm sâu trong "Theo kịch bản" nên khó tìm. **Đã chốt**: "Kho cảnh", cột trái, thêm một mục riêng "API" ngay
-  dưới "Trên máy này", ngang hàng với nó. Gom hết khóa về đó: Gemini miễn phí, Google trả tiền, trung gian, Pixabay, Pexels.
-  Đề xuất thêm, chưa chốt: đưa cả phần chọn loại khóa, thứ tự dùng, nút "Thử khóa" từng loại sang đó; "Theo kịch bản" chỉ
-  còn một dòng bấm sang.
+- Mục "API" riêng ở Kho cảnh, ngay dưới "Đã tải": gom mọi khóa, nút "Thử khóa" từng loại, chọn loại khóa và thứ tự dùng.
+  "Theo kịch bản" chỉ còn một nút bấm sang.
+- "Đã tải": đánh dấu nhiều mục, chọn tất cả, xóa mục đã chọn, đếm đúng số thật. Xóa ở "Phương tiện" thì xóa luôn trong kho
+  (có công tắc để tắt).
+- Mục "Đăng lên": đưa phim đã xuất lên Google Drive và kênh YouTube của người dùng (`share.rs`). Mặc định Riêng tư; tự đăng
+  sau khi xuất là tùy chọn, mặc định tắt. Người dùng tự tạo mã ứng dụng Google, app không kèm mã nào. Mất mạng giữa chừng
+  thì gửi tiếp chỗ dở; xuất phim nữa khi đang đăng thì xếp hàng.
+- Bớt chờ: model nhỏ báo bận thì cho nghỉ 45 giây và hỏi model kia ngay; câu bị treo chờ 50–75 giây thay vì 100; YouTube
+  chặn 4 lần liền thì để yên 4 phút, dùng nguồn khác.
+- **Chưa thử thật**: đăng bằng tài khoản Google thật, khóa thật của shop, số phút bớt được trên một bài thật.
+
+## Thời gian đi đâu (đo từ nhật ký, phút, ước tính)
+
+| | Bản 19 | Bản 20 | Bài 93 đoạn, bản 22 (đo lúc chưa xong) |
+|---|---|---|---|
+| Tổng | 35,8 | 37,6 | 54,9+ |
+| Gemini bận hay hết lượt | 5,7 | 1,3 | **16,2** |
+| Gemini trả lời | 10,2 | 10,8 | 16,9 |
+| Báo | **7,8** | 1,4 | 2,0 |
+| Ảnh, kho | 4,2 | **9,2** | 4,9 |
+| YouTube | 4,2 | 8,3 | 8,2 |
+| Cắt, tải | 3,2 | 5,7 | 5,6 |
+
+Bài 93 đoạn: 64 lần bận (46 của `3.5-flash-lite`), chỉ 1 lần hết lượt; YouTube đòi "not a bot" ở 57 video.
+
+## Việc sau
+
+- Cho các khâu chạy gối nhau (vừa tìm báo, ảnh vừa mở YouTube, vừa cắt vừa soát): cách duy nhất rút hẳn thời gian.
+- Nhật ký nên ghi số bản, giây từng lần hỏi Gemini, và khâu nào mất bao lâu.
 
 ## Bản 18
 

@@ -101,6 +101,11 @@ export component PaneScroll inherits Rectangle {
     property <length> offset;
     property <length> at: Math.max(-root.overflow, Math.min(0px, root.offset));
 
+    /// Back to the beginning: something else is shown.
+    public function to-top() {
+        root.offset = 0px;
+    }
+
     clip: true;
 
     wheel := TouchArea {

@@ -51,6 +51,8 @@ struct Way {
     joining: Option<Arc<AtomicBool>>,
     /// A film is on its way: how far, and its stop.
     going: Option<(f32, Arc<AtomicBool>)>,
+    /// Those to follow it, as each was when it was to be sent.
+    after: VecDeque<(PathBuf, About)>,
     note: String,
     link: String,
 }
@@ -62,10 +64,37 @@ pub(super) struct Share {
     /// Empty while it is the film's own name.
     title: String,
     description: String,
+    /// The three of them as last sent with a film, which are not the next
+    /// one's.
+    said: (String, String, Option<PathBuf>),
     ways: [Way; 2],
     /// Whether there is a client, and who is signed in: read when it may
     /// have changed, for it is in a file.
     ready: Option<(bool, [bool; 2])>,
+}
+
+impl Share {
+    /// Another film: what was said of the last one is not said of it. What
+    /// was typed since is meant for it, and stays.
+    fn take(&mut self, film: PathBuf) {
+        if self.film.as_ref() != Some(&film) {
+            let (title, description, picture) = std::mem::take(&mut self.said);
+            if self.title == title {
+                self.title.clear();
+            }
+            if self.description == description {
+                self.description.clear();
+            }
+            if self.picture == picture {
+                self.picture = None;
+            }
+        }
+        self.film = Some(film);
+        for way in &mut self.ways {
+            way.link.clear();
+            way.note.clear();
+        }
+    }
 }
 
 fn nth(place: i32) -> usize {
@@ -159,13 +188,7 @@ impl FootagePane {
                 google.sign_out(Place::ALL[nth(place)]);
                 self.share.ready = None;
             }
-            ShareMsg::Film(path) => {
-                self.share.film = Some(path);
-                for way in &mut self.share.ways {
-                    way.link.clear();
-                    way.note.clear();
-                }
-            }
+            ShareMsg::Film(path) => self.share.take(path),
             ShareMsg::Picture(path) => self.share.picture = path,
             ShareMsg::Title(text) => self.share.title = text,
             ShareMsg::Description(text) => self.share.description = text,
@@ -224,9 +247,13 @@ impl FootagePane {
                     }
                 }
                 self.share.ready = None;
+                if let Some((film, about)) = self.share.ways[nth(place)].after.pop_front() {
+                    self.send_this(place, film, about, &google);
+                }
             }
             ShareMsg::Stop(place) => {
-                let way = &self.share.ways[nth(place)];
+                let way = &mut self.share.ways[nth(place)];
+                way.after.clear();
                 for stop in [
                     way.joining.as_ref(),
                     way.going.as_ref().map(|(_, stop)| stop),
@@ -250,9 +277,6 @@ impl FootagePane {
         let Some(film) = self.share.film.clone() else {
             return;
         };
-        if self.share.ways[nth(place)].going.is_some() {
-            return;
-        }
         let about = About {
             title: self.share.title.clone(),
             description: self.share.description.clone(),
@@ -261,6 +285,20 @@ impl FootagePane {
             picture: self.share.picture.clone(),
             folder: folder_of(studio),
         };
+        self.share.said = (
+            self.share.title.clone(),
+            self.share.description.clone(),
+            self.share.picture.clone(),
+        );
+        let way = &mut self.share.ways[nth(place)];
+        if way.going.is_none() {
+            self.send_this(place, film, about, google);
+        } else if way.after.iter().all(|(other, _)| *other != film) {
+            way.after.push_back((film, about));
+        }
+    }
+
+    fn send_this(&mut self, place: i32, film: PathBuf, about: About, google: &Google) {
         let stop = Arc::new(AtomicBool::new(false));
         let way = &mut self.share.ways[nth(place)];
         way.going = Some((0.0, Arc::clone(&stop)));
@@ -343,4 +381,24 @@ impl FootagePane {
 
 fn folder_of(studio: &Studio) -> String {
     (studio.prefs.share_folder.clone()).unwrap_or_else(|| "Concat".to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_next_film_does_not_go_by_the_last_ones_name() {
+        let mut share = Share::default();
+        share.title = "One".into();
+        share.take("one.mp4".into());
+        assert_eq!(share.title, "One", "typed before it was there");
+        share.description = "Of one".into();
+        share.said = (share.title.clone(), share.description.clone(), None);
+        share.take("one.mp4".into());
+        assert_eq!(share.title, "One", "the same one again");
+        share.description = "Of two".into();
+        share.take("two.mp4".into());
+        assert_eq!((share.title.as_str(), share.description.as_str()), ("", "Of two"));
+    }
 }
