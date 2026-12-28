@@ -1070,6 +1070,7 @@ impl FootagePane {
                 never: passage.never.clone(),
                 level: passage.level,
                 early: nth < EARLY,
+                steered: false,
                 shots: shots(passage.seconds),
                 sought,
                 videos,

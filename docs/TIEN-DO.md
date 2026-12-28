@@ -19,6 +19,25 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 21 | Khóa Gemini trả tiền và khóa trung gian, chia việc dễ khó, soát bằng câu hỏi cụ thể, tìm báo qua tít, làm mờ dải chữ (xem dưới) | Chờ đo trên bài thật |
 | 22 | Khóa trung gian gọi đúng từng chữ theo địa chỉ shop đưa, có ô tên model, lỗi nói rõ phải làm gì | Chờ thử với khóa thật của shop |
 | 23 | Mục API riêng, xóa nhiều trong kho, đăng lên Drive và YouTube, bớt chờ Gemini và YouTube (xem dưới) | Chờ đo trên bài thật |
+| 24 | Đạo diễn đọc cả bài, mở đầu cho thấy nhân vật chính, soát riêng vật - việc - tên, nhiều việc chạy cùng lúc, tốn ít token hơn (xem dưới) | Chờ đo trên bài thật |
+
+## Bản 24
+
+- **Đạo diễn** (`directed` trong `gemini.rs`, `steer` trong `auto.rs`): một câu hỏi đọc trọn bài, tìm nhân vật chính (tên, tên khác,
+  là gì, nhìn ra sao), nghĩ lại phần mở đầu và những câu không có hình riêng, chỗ nhắc lần đầu một thứ quan trọng khác. Mỗi
+  đoạn được 2–3 ý; ý sau dùng khi ý đầu không tìm ra. Trang báo mở đầu phải có tên nhân vật chính trong câu bôi vàng.
+- **Chia việc giữa các model**: bản Pro chỉ nhận câu đạo diễn và xem lại cảnh khó mà Flash cho qua nhưng còn ngờ (tối đa 30 cảnh một
+  bài, chờ 80 giây, không trả lời thì giữ lời Flash). Việc thường không bao giờ bắt đầu bằng Pro. Pro bác cảnh nào thì nhật ký ghi
+  "turned down on a second look".
+- **Độ nghĩ**: việc nhẹ và xem lại "low", việc nặng và đạo diễn "medium" (`thinkingLevel`, `reasoning_effort`); bên nào không nhận thì hỏi lại không kèm.
+- **Bớt token**: phần lớn câu hỏi kèm bản tóm tắt nhân vật chính và 1200 chữ đầu thay cho 5000 chữ đầu của bài; bỏ hẳn việc hỏi thêm
+  model nhỏ để so sánh (`so-sanh-gemini.txt` không còn).
+- **Nhanh hơn**: tìm báo, đọc video cùng chuyện, vật và nơi, tấm chữ, soát cảnh chạy cùng lúc (2 lượt với khóa miễn phí, 3 lượt khi có khóa
+  mua). Khóa trung gian giãn 1,1 giây một câu tính chung mọi model, vì shop cho 60 câu một phút trên mỗi khóa.
+- **Soát**: hỏi riêng có đúng vật, đúng việc không, một mục sai là bỏ; tên hay số hiệu đọc được trong hình khác lời đọc thì app tự bỏ;
+  hình đứng yên thứ ba liền nhau bị trừ điểm.
+- **Nhật ký**: mỗi câu trả lời ghi model, loại khóa, số giây, token đọc và viết; mỗi chặng ghi phút thứ mấy.
+- **Chưa thử thật**: số phút, số token và tỉ lệ đúng trên bài thật; xem lại cả phần mở đầu một lượt cho liền mạch thì chưa làm.
 
 ## Bản 23
 
@@ -33,7 +52,7 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
   chặn 4 lần liền thì để yên 4 phút, dùng nguồn khác.
 - Hết tiếng rè khi kéo thanh thời gian lúc đang phát: đang kéo thì im, dừng tay thì phát lại; phát, dừng, nhảy chỗ đều có
   mép êm 5 mili giây.
-- **Chưa thử thật**: đăng bằng tài khoản Google thật, khóa thật của shop, số phút bớt được trên một bài thật.
+- **Chưa thử thật**: đăng bằng tài khoản Google thật, số phút bớt được trên một bài thật.
 
 ## Thời gian đi đâu (đo từ nhật ký, phút, ước tính)
 
@@ -177,8 +196,6 @@ Chưa làm: kho hình dùng chung cho các đoạn cùng chuyện; bản đồ 2
 - Ô "AI dự phòng" nhận mọi AI theo chuẩn OpenAI, chỉ dùng khi Gemini bận hay hết lượt.
 - Để dành cho bản 19 (đổi lớn, chờ số đo của bản 18): chọn cảnh YouTube trên bản 360p, chốt rồi mới tải 1080p một lần,
   gom theo video; chia cả video thành từng cú máy và lập mục lục; dò vùng chữ ngay trên máy; so hình trùng bằng AI trên máy.
-- So model lớn với model nhỏ trên cùng ảnh: app tự ghi `so-sanh-gemini.txt` cạnh nhật ký (tối đa 10 cảnh model lớn loại).
-  Chờ bài thật rồi mới quyết có cần trả phí không.
 - Lời đọc nói số khác số trên báo thì báo cho người dùng: chưa làm, mới chỉ bỏ qua bài đó.
 - Chấm tay một bài thật làm bộ chuẩn, để mỗi lần sửa đo lại được.
 - Thử 5 kịch bản khác lĩnh vực.

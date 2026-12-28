@@ -28,6 +28,9 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 | Cảnh lệch vẫn 70–90 điểm (bản 18) | Model lớn hết lượt từ đầu, model nhỏ chấm dễ dãi | Đừng tin riêng điểm số; để dành lượt model lớn cho khâu soát. Bản 19 |
 | Cảnh công nhân cho câu nói về cuộc họp | Lấy cảnh đoạn bên cạnh rồi đổi luôn hình cần thấy | Giữ nguyên hình cần thấy của đoạn, so lại theo ý |
 | Cảnh sai vẫn 90 điểm | Câu duyệt "tạm hợp cũng được" | Bắt tả cái nhìn thấy trước, chấm điểm sau |
+- Câu "cộng đồng mạng xôn xao" ra cảnh người lướt điện thoại: từ điển có sẵn mục "mạng xã hội". Câu không có hình riêng thì quay về
+  nhân vật chính của bài.
+- Một điểm chung cho cả cảnh che mất chỗ sai: hỏi riêng từng mục, và so tên bằng mã chứ không nhờ model tự chấm.
 
 ## Chia câu
 
@@ -51,6 +54,9 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 - Model đang nghẽn mà câu nào cũng hỏi nó trước rồi mới sang model khác: mất 16 phút một bài. Bận thì cho nghỉ, ghi nhớ
   chung cho mọi câu.
 - YouTube đã đòi "not a bot" thì hỏi tiếp chỉ phí thời gian và bị chặn lâu hơn: để yên một lúc.
+- Khóa mua mà vẫn chậm (bản 23): không còn bận, nhưng câu nào cũng chờ câu trước, giữa chừng mất 17 trong 30 phút để đợi. Việc
+  không cần nhau thì phải chạy cùng lúc.
+- Câu nào cũng kèm 5000 chữ của bài: chưa xong nửa bài 85 đoạn đã hết 1,5 triệu token của khóa trung gian. Chỉ gửi thứ câu đó cần.
 
 ## Cắt và xếp
 

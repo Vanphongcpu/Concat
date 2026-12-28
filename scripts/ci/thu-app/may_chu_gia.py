@@ -138,6 +138,14 @@ def gemini(port, log):
         films = sum("fileData" in part for part in parts)
         sheets = sum("inlineData" in part for part in parts)
         needed = [int(n) for n in re.findall(r"^CẢNH CẦN (\d+): ", question, re.M)]
+        if "TRỌN BÀI:" in question:
+            # The first passage is given another picture, and a paper.
+            idea = lambda what: {"see": f"đoàn Nhật Bản {what}", "vi": f"đoàn Nhật Bản {what}", "en": "Japan delegation Vietnam"}
+            empty = {"ideas": [], "who": "", "nation": "", "common": False, "paper": "", "also": [], "looks": ""}
+            return "DIRECT", [
+                {**empty, "n": 0, "who": "quan hệ Việt Nam Nhật Bản", "also": ["Nhật Bản"], "looks": "quan hệ giữa hai nước"},
+                {**empty, "n": 1, "ideas": [idea("xuống máy bay"), idea("bắt tay chủ nhà")], "nation": "Nhật Bản"},
+            ]
         if "CẢ BÀI:" in question:
             names = ["đoàn Nhật Bản thăm Việt Nam", "ký kết hợp tác quốc phòng", "nhà máy đóng tàu Nhật Bản"]
             return "TOPICS", [
@@ -254,7 +262,7 @@ def gemini(port, log):
             if any(films):
                 WORDED["left"] = max(0, left - 1)
             return "CHECK", [
-                {"n": n + 1, "as_seen": "hai đoàn", "reads": "", "fit": 80, "ok": True, "logo": "top-right" if n == 0 else "none",
+                {"n": n + 1, "as_seen": "hai đoàn", "reads": "", "named": "", "thing": "yes", "deed": "none", "fit": 80, "ok": True, "logo": "top-right" if n == 0 else "none",
                  "band": "bottom" if left and films[n] else "none", "size": 14 if left and films[n] else 0, "cuts": left > 1}
                 for n in range(sheets)
             ]

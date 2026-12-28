@@ -1052,8 +1052,10 @@ pub fn request(script: &str) -> String {
          phải có tên người, tên nước hay tên sự kiện.\n\
          - Từ khóa tiếng Anh: 2 đến 5 từ tả đúng cụm đầu, có tên nước khi hình phải là của nước đó (ví dụ: Vietnam garment \
          factory, Japanese yen banknotes).\n\
-         - Từ khóa tả thứ NHÌN THẤY được khi nghe câu đó. Mấy dòng mở đầu phải là hình của chính chuyện cả bài đang kể. Lời \
-         chào, câu bình luận, câu chuyển ý thì dùng hình của chuyện đang kể ở đó. Nói bóng gió thì lấy nghĩa thật, đừng lấy \
+         - Từ khóa tả thứ NHÌN THẤY được khi nghe câu đó. Trước hết hãy xác định thứ cả bài nói về, rồi để mấy dòng mở đầu \
+         cho người xem biết nó là gì, trông ra sao: mỗi dòng một góc khác nhau của chính nó, nghĩ cho riêng bài này chứ đừng \
+         theo khuôn. Thứ quan trọng khác được nhắc lần đầu giữa bài cũng cần một dòng thấy rõ nó. Lời chào, câu bình luận, câu \
+         chuyển ý, câu kiểu dư luận hay cộng đồng mạng xôn xao thì dùng hình của chuyện đang kể ở đó, không lấy cảnh người lướt điện thoại. Nói bóng gió thì lấy nghĩa thật, đừng lấy \
          nghĩa đen: bàn cờ chính trị không phải quân cờ, dậy sóng không phải sóng biển.\n\
          - Không lặp một từ khóa ở nhiều dòng liền nhau, trừ khi cùng kể một sự kiện.\n\
          Chỉ trả về các dòng đó, không thêm lời dẫn, không đánh số, không kẻ bảng.\n\n\
@@ -1071,7 +1073,7 @@ const COMMON: [&str; 40] = [
 ];
 
 /// What narrations speak of, as footage of it is labelled.
-const THINGS: [(&str, &str); 248] = [
+const THINGS: [(&str, &str); 247] = [
     ("tàu sân bay", "aircraft carrier"),
     ("tàu ngầm hạt nhân", "nuclear submarine"),
     ("tàu ngầm", "submarine"),
@@ -1207,7 +1209,6 @@ const THINGS: [(&str, &str); 248] = [
     ("tin tặc", "hacker keyboard"),
     ("an ninh mạng", "cyber security"),
     ("điện thoại", "smartphone hand"),
-    ("mạng xã hội", "smartphone social media"),
     ("đất hiếm", "mining excavator"),
     ("khai thác mỏ", "mining excavator"),
     ("mỏ than", "coal mine"),
