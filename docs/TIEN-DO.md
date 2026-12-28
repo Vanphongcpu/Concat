@@ -15,7 +15,8 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 17 | Mỗi câu một từ khóa, Pixabay trước cho vật và nước | 75 đoạn, trống 19; Pixabay 43/57 cảnh; hơn nửa lệch. **Không đạt** |
 | 18 | Chọn hình theo loại câu (xem dưới) | 81 đoạn, 42 phút: đúng 32, tạm 31, lệch 10, trống 8. YouTube 50 cảnh, ảnh 21, phim Pixabay 6. **Khá hơn, chưa đạt**: 10 đoạn mở đầu chỉ đúng 4 |
 | 19 | Trang báo bôi vàng, tấm chữ, bản tin đúng sự kiện trước (xem dưới) | 81 đoạn, 36 phút: đúng 44 (13 là tấm chữ), tạm 27, lệch 8, trống 2; 10 đoạn đầu đúng 7. **Khá hơn, chưa đạt**: không có trang báo nào |
-| 20 | Hỏi báo chậm rãi, đúng lần của sự kiện, model lớn soát mọi cảnh, tấm chữ trên ảnh, cắt dải chữ (xem dưới) | Chờ đo trên bài thật |
+| 20 | Hỏi báo chậm rãi, đúng lần của sự kiện, model lớn soát mọi cảnh, tấm chữ trên ảnh, cắt dải chữ (xem dưới) | 81 đoạn, 37,5 phút: đúng 48 (23 là tấm chữ), tạm 25, lệch 8, trống 0; 10 đoạn đầu đúng 7. **Khá hơn, chưa đạt**: 1 trang báo, 53 đoạn bị ghi "nên xem lại" |
+| 21 | Khóa Gemini trả tiền và khóa trung gian, chia việc dễ khó, soát bằng câu hỏi cụ thể, tìm báo qua tít, làm mờ dải chữ (xem dưới) | Chờ đo trên bài thật |
 
 ## Bản 18
 
@@ -39,6 +40,25 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 - Video tin tức của đúng buổi gặp có trên YouTube, nhưng app chỉ gặp sau khi đã chốt các đoạn mở đầu.
 - Hai model Gemini lớn hết lượt ngày ngay lần hỏi đầu, nên cả bài do bản nhỏ soát: 10 cảnh lệch vẫn được 70–90 điểm.
 - Nơi có tên (19 đoạn) không trống đoạn nào, ảnh báo dùng tốt. AI trên máy tải và chạy được.
+
+## Bản 21
+
+- Khóa Gemini có ba loại: miễn phí, trả tiền chính gốc Google, và mua qua trung gian (có ô địa chỉ máy chủ). Mỗi loại
+  gắn bao nhiêu khóa cũng được, tích để dùng riêng hay kết hợp; thứ tự dùng có Tự động, Tiết kiệm, Tốt nhất
+  (`gemini::Order`, `asked_in_turn`). Có nút thử khóa, có dòng cho biết bài này mỗi loại đã dùng bao nhiêu.
+- Khóa trung gian: tự nhận ra máy chủ nói kiểu Gemini hay kiểu OpenAI; hỏi thử một tấm ảnh đỏ, máy chủ nào không chuyển
+  ảnh thì chỉ được hỏi việc đọc chữ; không gửi cả video qua đó.
+- Mỗi đoạn có mức dễ, vừa, khó (`script::Level`), nước phải đúng và thứ không được thấy. Mức do Gemini chấm, mã nâng lên
+  nếu thấp quá. Lite soát đoạn dễ và vừa, còn ngờ thì hỏi model lớn; đoạn khó và 10 đoạn đầu hỏi model lớn. Đoạn dễ
+  không còn bị ghi "nên xem lại" chỉ vì Lite soát.
+- Soát hỏi cờ nước nào, quay ở đâu, quay thật hay vẽ; **mã** so với nước cần có (`against`), không tin mỗi chữ "ok".
+- Báo: tìm bằng hai câu ngắn, Gemini đọc các tít rồi mới mở bài (`press::heads`, `gemini::headed`); chép lệch vài chữ
+  mà đúng số thì lấy đúng câu trong bài. Đoạn nào không có báo thì nhật ký ghi vì sao.
+- Dải chữ: cắt; cắt mất đầu người thì lấy chỗ khác của chính video đó; không có thì làm mờ dải ấy.
+- Tấm chữ: xuống dòng theo cụm từ do Gemini chia (phải đúng từng chữ), không có thì mã chia tránh cắt giữa cụm. Ảnh nền
+  được soát như một cảnh, có chữ riêng thì bỏ.
+- Tên người mà lời đọc không có thì bỏ, không đi tìm.
+- Xóa nhiều mục bằng phím Delete hay chuột phải. Kéo được mép bảng bên phải hẹp hơn, tay nắm luôn nhìn thấy.
 
 ## Bản 20
 

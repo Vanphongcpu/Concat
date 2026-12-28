@@ -1746,7 +1746,7 @@ fn planned_at(
         "Bạn dựng hình cho một video có lời đọc. BỐI CẢNH:\n{about}\n\n\
          Ngoài phim và ảnh, có hai thứ đưa lên hình được: BÀI BÁO (chụp trang báo thật, bôi vàng một câu) và TẤM CHỮ (chữ \
          trắng rất to trên một tấm ảnh). Với TỪNG đoạn dưới đây, nghĩ xem người xem cần thấy gì để hiểu và tin, rồi viết:\n\
-         - \"paper\": hai hay ba câu tìm báo tiếng Việt, cách nhau bằng dấu phẩy, nếu một bài báo làm rõ hay chứng minh \
+         - \"paper\": hai câu tìm báo tiếng Việt, cách nhau bằng dấu phẩy, nếu một bài báo làm rõ hay chứng minh \
          được đoạn này: việc có thật, số liệu, chính sách, phát biểu, xếp hạng. Viết như chữ trong TÍT báo, vì ô tìm của báo \
          chỉ hiểu câu ngắn: câu đầu 3 đến 5 tiếng, đúng việc và tên riêng (\"vốn đầu tư Nhật Bản\", \"Sách trắng quốc phòng\"); \
          câu sau 2 đến 4 tiếng, cách gọi khác hay rộng hơn (\"doanh nghiệp Nhật Bản\", \"kiều hối\"). Không ghi năm, không ghi \
@@ -2793,7 +2793,37 @@ fn checked_at(
 /// saw it. Beside it whether nothing tells the country.
 fn against(entry: &Value, scene: &Needed) -> (Vec<&'static str>, bool) {
     const HOME: &str = "việt nam";
-    const WEST: [&str; 7] = ["mỹ", "úc", "anh quốc", "pháp", "đức", "italy", "ba lan"];
+    const WEST: [&str; 21] = [
+        "mỹ",
+        "úc",
+        "anh quốc",
+        "pháp",
+        "đức",
+        "italy",
+        "ba lan",
+        "canada",
+        "thụy sĩ",
+        "nước áo",
+        "hà lan",
+        "nước bỉ",
+        "tây ban nha",
+        "bồ đào nha",
+        "thụy điển",
+        "na uy",
+        "phần lan",
+        "đan mạch",
+        "hy lạp",
+        "ukraine",
+        "new zealand",
+    ];
+    // By themselves these are other words as well, and not told as countries
+    // elsewhere.
+    let whole = |name: &str| match name.trim().to_lowercase().as_str() {
+        "anh" => "anh quốc".to_owned(),
+        "áo" => "nước áo".to_owned(),
+        "bỉ" => "nước bỉ".to_owned(),
+        _ => name.to_owned(),
+    };
     let mut wrong = Vec::new();
     if matches!(entry["made"].as_str(), Some("drawn" | "screen")) {
         wrong.push("not filmed");
@@ -2808,6 +2838,7 @@ fn against(entry: &Value, scene: &Needed) -> (Vec<&'static str>, bool) {
     }
     let flags = (entry["flags"].as_array().into_iter().flatten())
         .filter_map(Value::as_str)
+        .map(whole)
         .collect::<Vec<_>>()
         .join(", ");
     let flags = script::nations(&flags);
@@ -2819,7 +2850,7 @@ fn against(entry: &Value, scene: &Needed) -> (Vec<&'static str>, bool) {
     if stranger || !flags.is_empty() && !ours(&flags) {
         wrong.push("another's flag");
     }
-    let told = entry["where"].as_str().unwrap_or_default().to_lowercase();
+    let told = whole(entry["where"].as_str().unwrap_or_default()).to_lowercase();
     let place = script::nations(&told);
     let west = |one: &&str| WEST.contains(one);
     let far = ["phương tây", "châu âu", "âu mỹ"].iter().any(|name| told.contains(name))
@@ -4092,6 +4123,7 @@ mod tests {
         assert_eq!(ok(&["Nhật Bản", "Việt Nam"], "Nhật Bản"), (true, false));
         assert_eq!(ok(&[], "không rõ"), (true, true), "nothing tells");
         assert!(!ok(&["Nga"], "không rõ").0);
+        assert!(!ok(&[], "Anh").0);
         assert!(!ok(&[], "phương Tây").0);
         assert!(!ok(&["Nhật Bản", "Trung Quốc"], "không rõ").0);
         let many = ["Nhật Bản", "Mỹ", "Úc", "Ấn Độ", "Hàn Quốc"];

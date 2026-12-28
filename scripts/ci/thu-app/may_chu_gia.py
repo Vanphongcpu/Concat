@@ -160,6 +160,10 @@ def gemini(port, log):
                               "card": "said" if number else "none", "lead": "Cả hai bên đều muốn đưa thương mại lên", "main": "60 tỷ đô la", "tail": "trong vài năm tới",
                               "lines": [], "dates": [], "strong": number})
             return "PLAN", plans
+        if "Tấm ảnh này màu gì" in question:
+            return "COLOUR", [{"colour": "red" if sheets else "none"}]
+        if "ĐOẠN TÌM BÁO 1:" in question:
+            return "HEADED", [{"n": int(n), "best": [1]} for n in re.findall(r"^ĐOẠN TÌM BÁO (\d+): ", question, re.M)]
         if "ĐOẠN CẦN BÁO 1:" in question:
             return "QUOTE", [{"n": 1, "piece": 1, "quote": "kim ngạch thương mại giữa hai nước đạt 46 tỷ USD", "fit": 95}]
         if "5 câu tìm" in question:
@@ -242,11 +246,12 @@ def gemini(port, log):
             ]
         if "duyệt lần cuối" in question:
             # One of them has a mark left on it: it is to be cut again.
-            # And one has somebody's words along its foot, the first time.
+            # And two have somebody's words along their foot, the first time:
+            # one a head goes with.
             worded = "CHECK" not in asked and sheets > 1
             return "CHECK", [
                 {"n": n + 1, "as_seen": "hai đoàn", "reads": "", "fit": 80, "ok": True, "logo": "top-right" if n == 0 else "none",
-                 "band": "bottom" if worded and n == 1 else "none", "size": 14 if worded and n == 1 else 0, "cuts": False}
+                 "band": "bottom" if worded and n in (1, 2) else "none", "size": 14 if worded and n in (1, 2) else 0, "cuts": n == 2}
                 for n in range(sheets)
             ]
         if "CẢNH TÌM LẠI 1" in question:

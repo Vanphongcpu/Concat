@@ -167,7 +167,7 @@ pub fn heads(phrases: &str, stop: &AtomicBool) -> Result<Vec<Head>, Trouble> {
     const LEAST: f64 = 0.34;
     let phrases: Vec<&str> = (phrases.split(',').map(str::trim))
         .filter(|phrase| !phrase.is_empty())
-        .take(3)
+        .take(2)
         .collect();
     let new = fed(stop);
     let mut why = None;
@@ -489,7 +489,7 @@ const SEARCH: Duration = Duration::from_millis(2200);
 const BREATH: Duration = Duration::from_secs(20);
 const REST: Duration = Duration::from_secs(150);
 /// How many pages are kept to be asked after again.
-const KEPT: usize = 60;
+const KEPT: usize = 160;
 
 /// One paper, and when it may be asked again.
 type Turn = std::sync::Arc<Mutex<(Option<Instant>, Option<Instant>)>>;

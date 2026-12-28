@@ -1199,8 +1199,8 @@ impl Sieve<'_> {
             return Ok(found);
         }
         self.doing(tf("footage.doLook", &[&few.len(), &shown.len()]));
-        let needed: Vec<gemini::Needed> = few.iter().map(|one| needed(&one.task)).collect();
-        let fits = gemini::seen(&asker.gemini, self.about, &needed, &shown, &asker.stop);
+        let scenes: Vec<gemini::Needed> = few.iter().map(|one| needed(&one.task)).collect();
+        let fits = gemini::seen(&asker.gemini, self.about, &scenes, &shown, &asker.stop);
         halted(asker)?;
         let fits = match fits {
             Ok(fits) => fits,

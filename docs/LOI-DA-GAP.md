@@ -69,6 +69,18 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
     trên ảnh, `guarded` trả lại chữ "gần", "trên", `written` không cho trùng.
   - Dải chữ người khác chèn lên hình: khâu soát ghi chỗ và độ dày (`band`); ở mép thì cắt khung, ở giữa hay cắt mất mặt
     người thì lấy cảnh khác. Chữ có thật tại chỗ quay thì giữ.
+- Lỗi thấy khi bản 20 chạy thật, và bản 21 làm lại thế nào (chờ đo trên bài thật):
+  - Chỉ 1 trong 17 đoạn cần báo có trang báo. Ô tìm của Dân trí không hiểu câu dài: hỏi "vốn FDI Nhật Bản lũy kế Việt
+    Nam" thì không ra gì, hỏi "vốn FDI Nhật Bản" thì ra. Kết quả đúng lại bị loại vì tít không đủ giống. Nay hỏi câu
+    ngắn, và để Gemini đọc tít chứ không đếm chữ giống nhau.
+  - Hai model lớn hết lượt sớm nên Lite soát hết: 53 trên 81 đoạn ghi "nên xem lại", tức là không báo được gì. Đừng ghi
+    dấu ấy cho đoạn dễ.
+  - Lite cho 90 điểm cảnh lính Việt Nam ở Quảng trường Đỏ, nhà máy phương Tây, cờ vẽ bằng máy. Hỏi "đúng không" thì nó nói
+    đúng; hỏi "thấy cờ gì, ở đâu, quay hay vẽ" thì nó tả được, mã tự so.
+  - Hai cảnh đúng người đúng việc bị bỏ chỉ vì có dải chữ. Bỏ hình đúng là cách cuối cùng.
+  - Tấm chữ ngắt giữa từ ("cơ | chế"), ảnh nền lạc nước. Tiếng Việt viết rời từng tiếng, đếm ký tự rồi ngắt là hỏng.
+  - Gemini đưa vào tên một người mà lời đọc không nhắc, app đi tìm ảnh người ấy.
+- Chọn nhiều tệp rồi bấm Delete chỉ xóa một cảnh trên dòng thời gian: phím Delete hỏi `media_focused` trước.
 - Thêm phông thì để cuối `BASE_FONTS`: phông đầu tiên phải là Inter. Nhớ ghi vào `THIRD_PARTY_NOTICES.md`.
 - `concat_text` tự xuống dòng ở mép khung, chữ canh trái chỉ có nửa khung: vẽ một dòng dài thì canh giữa trên khung rộng.
 - Mỗi cảnh nằm hai lần trên hai track (bản 18): khi mọi đoạn đã xếp, `lay` xếp lại tất cả lên track mới. Bản 19: còn track cũ thì báo, không xếp nữa.

@@ -54,6 +54,9 @@ SETTINGS = {
     "locale": "vi",
     "footageTongue": "vi",
     "geminiKey": "khoa-thu-khong-that",
+    # Khóa mua qua trung gian: cùng máy chủ giả, hỏi qua đường riêng.
+    "geminiRelayKey": "khoa-trung-gian-gia",
+    "geminiRelayBase": "http://127.0.0.1:8765/v1",
     "layout": {"width": 1400.0, "height": 900.0, "maximized": False},
 }
 wrong = []
@@ -441,7 +444,7 @@ def main():
         table = work / "bai-ba"
         project(table)
         before = read(out / "gemini-gia.log").count("SCENES")
-        may_chu_gia.BUSY["left"] = 12
+        may_chu_gia.BUSY["left"] = 16
         if run(screen, exe, table, out, logs, said.minutes, "-bai-ba", TABLE, "PLAN"):
             check(may_chu_gia.BUSY["left"] == 0 and "who tells the same story is not told: Busy" in read(newest(logs)), "có lúc Gemini báo bận mà bài vẫn làm đến hết")
             check(read(out / "gemini-gia.log").count("SCENES") == before, "bảng tách sẵn thì không nhờ Gemini chia lại")
@@ -454,7 +457,8 @@ def main():
             text = read(newest(logs))
             check(re.search(r"passage \d+: drawn here, Said", text) and re.search(r"s of Said", text), "có tấm chữ ghi con số")
             check(re.search(r"drawn here, Said.*over Some", text), "tấm chữ nằm trên một tấm ảnh")
-            check(re.search(r"gemini-3\.8-flash: \d+ questions, \d+ tokens read", text) and "in all $" in text, "có đếm token và tiền Gemini")
+            check(re.search(r"trung gian gemini-3\.8-flash: \d+ questions", text), "khóa trung gian được dùng, đếm riêng")
+            check(re.search(r"gemini: gemini-3\.8-flash: \d+ questions, \d+ tokens read", text) and "in all $" in text, "có đếm token và tiền Gemini")
             check(re.search(r"passage \d+: a paper, ", text) and re.search(r"s of Page", text), "có trang báo bôi vàng")
             for kind, at in (("Tấm chữ", 3), ("127.0.0.1", 5)):
                 made = next((table / "footage").glob(f"{kind}*.mp4"), None)
@@ -561,6 +565,8 @@ def journal(text):
     check(not turned, f"cảnh nào cũng cắt được {turned[:2] if turned else ''}")
     for line in re.findall(r"^.*(?:cut with|renderer|adapter|window did not answer).*$", text, re.M)[:12]:
         say("   " + line[:200])
+    if "its words are out of focus" in text:
+        check("words along its side out of focus" in text, "dải chữ không cắt được thì làm mờ")
     kinds = sorted(set(re.findall(r"(\d+ lines[^,]*), framed", text)))
     say(f"   nguồn hình đã dùng: {kinds}")
 
