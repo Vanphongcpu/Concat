@@ -55,11 +55,21 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 - Trang tìm của báo: xem `robots.txt` trước. Quân đội nhân dân, Nghệ An cấm; chỉ Dân trí cho. Báo khác thì dùng RSS.
 - Chụp trang báo hai lần để dò chỗ bôi vàng: hình tải chậm làm hai ảnh khác nhau ở chỗ khác, app tưởng bôi khắp trang (VietNamNet). Bản 19 chỉ tính đúng màu vàng của app.
 - Tấm chữ từng được dùng trước ảnh báo. Thứ tự phải là video, báo, ảnh báo, rồi mới tới chữ.
-- Bản 19 chạy thật, chưa sửa:
-  - Không có trang báo nào: 27 đoạn cần báo, mỗi đoạn hỏi Dân trí tới 7 lượt, 3 đoạn cùng lúc; báo trả 429 rồi quá giờ 32 lần.
-  - Cùng loại sự kiện, sai dịp: đối thoại 2+2 lần một đặt vào chỗ nói lần hai (4 đoạn), họp báo 2017 cho chuyện 2026.
-  - 8 cảnh lệch vẫn được 70-90 điểm; hai model lớn hết lượt khi còn 62% bài. 3.8 Flash bận, ba lần chờ mất hơn 5 phút.
-  - Tấm chữ: số dài xuống dòng đè lên nhãn (đoạn 22); hai tấm giống hệt nhau (78, 80); bỏ mất "gần", "trên".
+- Lỗi thấy khi bản 19 chạy thật, và bản 20 làm lại thế nào (chờ đo trên bài thật):
+  - Không có trang báo nào: 27 đoạn, mỗi đoạn hỏi Dân trí tới 7 lượt, 3 đoạn cùng lúc; báo trả 429 rồi quá giờ 32 lần.
+    Nay mọi trang báo đi qua `press::page`: mỗi báo một lượt một lúc, có quãng nghỉ, nhớ trang đã hỏi, bị từ chối thì
+    chờ 20 giây hỏi lại một lần rồi mới nghỉ. **Đừng gọi thẳng `stock::get` cho trang báo**, và thử với chừng 20 lượt
+    liền nhau (`the_papers_go_on_answering`), thử 3 lượt không thấy lỗi này.
+  - Báo viết “ngoặc cong”, gạch dài, Gemini chép lại bằng dấu thường thì bị coi là bịa: so bằng `alike`, bôi vàng cũng vậy.
+  - Đúng loại sự kiện, sai dịp: đối thoại lần một đặt vào chỗ nói lần hai, họp báo 2017 cho chuyện 2026. Nay câu hỏi nào
+    chọn hình cũng có `TIME`, khâu soát có cửa `time`, và mã tự so lần thứ mấy, năm nào (`other_time`).
+  - 8 cảnh lệch vẫn được 70-90 điểm vì bản Lite chấm. Nay chọn hình và soát đều hỏi model lớn trước; chỉ có Lite soát thì
+    cảnh vẫn đặt nhưng mang dấu "nên xem lại". Model lớn chờ hơn một phút mà không trả lời thì nghỉ 10 phút.
+  - Tấm chữ: số dài đè lên nhãn, hai tấm giống hệt nhau, chỉ có tên mục, mất chữ "gần", "trên". Nay là một câu đọc liền
+    trên ảnh, `guarded` trả lại chữ "gần", "trên", `written` không cho trùng.
+  - Dải chữ người khác chèn lên hình: khâu soát ghi chỗ và độ dày (`band`); ở mép thì cắt khung, ở giữa hay cắt mất mặt
+    người thì lấy cảnh khác. Chữ có thật tại chỗ quay thì giữ.
+- `concat_text` tự xuống dòng ở mép khung, chữ canh trái chỉ có nửa khung: vẽ một dòng dài thì canh giữa trên khung rộng.
 - Mỗi cảnh nằm hai lần trên hai track (bản 18): khi mọi đoạn đã xếp, `lay` xếp lại tất cả lên track mới. Bản 19: còn track cũ thì báo, không xếp nữa.
 - "Nothing was written into output file" làm hỏng 4 cảnh ở bản 18, không ghi là của đoạn nào. **Chưa sửa**
 - Nhiều luồng ghi cùng một tệp ảnh trên Windows thì có luồng bị từ chối.

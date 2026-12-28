@@ -752,6 +752,51 @@ mod tests {
     }
 
     /// The papers themselves: `cargo test … papers_answer -- --ignored`.
+    /// A whole narration's worth, as fast as the app asks for it.
+    #[test]
+    #[ignore = "asks the papers over the network, for some minutes"]
+    fn the_papers_go_on_answering() {
+        let stop = AtomicBool::new(false);
+        let begun = Instant::now();
+        let all = [
+            "đối thoại quốc phòng Việt Nam Nhật Bản",
+            "bộ trưởng quốc phòng Nhật Bản thăm Việt Nam",
+            "vốn đầu tư Nhật Bản tại Việt Nam",
+            "kim ngạch xuất nhập khẩu kỷ lục",
+            "APEC 2027 Phú Quốc",
+            "Việt Nam xuất khẩu gạo",
+            "đường sắt tốc độ cao Bắc Nam",
+            "sân bay Long Thành",
+            "nhà máy điện hạt nhân Ninh Thuận",
+            "lao động Việt Nam tại Nhật Bản",
+            "tàu tuần tra Nhật Bản Cảnh sát biển",
+            "GDP Việt Nam năm 2026",
+            "chuỗi cung ứng bán dẫn Việt Nam",
+            "đất hiếm Việt Nam",
+            "chính sách quốc phòng bốn không",
+            "gìn giữ hòa bình Liên Hợp Quốc",
+            "cảng Cam Ranh tàu hải quân thăm",
+            "ODA Nhật Bản metro Bến Thành",
+            "du khách Nhật Bản đến Việt Nam",
+            "xếp hạng kinh tế Việt Nam",
+        ];
+        let mut had = 0;
+        for words in all {
+            let found = pieces(words, "", 3, &stop);
+            println!(
+                "{:.0} s | {words}: {:?}",
+                begun.elapsed().as_secs_f64(),
+                found.as_ref().map(|found| {
+                    (found.iter())
+                        .map(|one| format!("{} {}", one.day, one.title))
+                        .collect::<Vec<_>>()
+                })
+            );
+            had += usize::from(found.is_ok_and(|found| !found.is_empty()));
+        }
+        assert!(had * 10 >= all.len() * 8, "{had} of {}", all.len());
+    }
+
     #[test]
     #[ignore = "asks the papers over the network"]
     fn the_papers_answer() {

@@ -15,6 +15,7 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 17 | Mỗi câu một từ khóa, Pixabay trước cho vật và nước | 75 đoạn, trống 19; Pixabay 43/57 cảnh; hơn nửa lệch. **Không đạt** |
 | 18 | Chọn hình theo loại câu (xem dưới) | 81 đoạn, 42 phút: đúng 32, tạm 31, lệch 10, trống 8. YouTube 50 cảnh, ảnh 21, phim Pixabay 6. **Khá hơn, chưa đạt**: 10 đoạn mở đầu chỉ đúng 4 |
 | 19 | Trang báo bôi vàng, tấm chữ, bản tin đúng sự kiện trước (xem dưới) | 81 đoạn, 36 phút: đúng 44 (13 là tấm chữ), tạm 27, lệch 8, trống 2; 10 đoạn đầu đúng 7. **Khá hơn, chưa đạt**: không có trang báo nào |
+| 20 | Hỏi báo chậm rãi, đúng lần của sự kiện, model lớn soát mọi cảnh, tấm chữ trên ảnh, cắt dải chữ (xem dưới) | Chờ đo trên bài thật |
 
 ## Bản 18
 
@@ -39,6 +40,17 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 - Hai model Gemini lớn hết lượt ngày ngay lần hỏi đầu, nên cả bài do bản nhỏ soát: 10 cảnh lệch vẫn được 70–90 điểm.
 - Nơi có tên (19 đoạn) không trống đoạn nào, ảnh báo dùng tốt. AI trên máy tải và chạy được.
 
+## Bản 20
+
+- Báo: mỗi báo hỏi từng lượt một, nhớ kết quả, bị từ chối thì chờ rồi hỏi lại.
+- Sự kiện có nhiều lần: phải đúng lần thứ mấy, đúng năm; Gemini xét và mã tự so thêm một lượt.
+- Gemini 3.6 Flash chọn hình trước, 3.8 Flash để dành cho nghĩ và soát; hết lượt của mình thì dùng lượt của nhau, sau cùng
+  mới tới bản Lite. Mọi cảnh, kể cả Pixabay, đều được soát. Chỉ Lite soát thì ghi "nên xem lại".
+- Tấm chữ mới: chữ trắng lớn trên ảnh thật hợp ý, một câu đọc liền; không có ảnh hợp thì nền giấy, bôi vàng. Đoạn sắp trống
+  cũng được một tấm.
+- Dải chữ người khác chèn ở mép hình thì cắt đi, ở giữa thì lấy cảnh khác.
+- Cuối nhật ký có số token và số tiền theo từng model.
+
 ## Bản 19
 
 Đã làm:
@@ -61,8 +73,9 @@ Chưa làm: kho hình dùng chung cho các đoạn cùng chuyện; bản đồ 2
 - Ô "AI dự phòng" nhận mọi AI theo chuẩn OpenAI, chỉ dùng khi Gemini bận hay hết lượt.
 - Để dành cho bản 19 (đổi lớn, chờ số đo của bản 18): chọn cảnh YouTube trên bản 360p, chốt rồi mới tải 1080p một lần,
   gom theo video; chia cả video thành từng cú máy và lập mục lục; dò vùng chữ ngay trên máy; so hình trùng bằng AI trên máy.
-- **Bản 20, chờ đo bản 19:** nhìn hình chọn cảnh bằng 3.8 Flash thay bản Lite; hết lượt model lớn thì đánh dấu nên xem
-  lại, không lặng lẽ tin bản Lite; đếm token và tiền theo model; so hai model trên cùng bộ ảnh của 10 câu lệch.
+- So model lớn với model nhỏ trên cùng ảnh: app tự ghi `so-sanh-gemini.txt` cạnh nhật ký (tối đa 10 cảnh model lớn loại).
+  Chờ bài thật rồi mới quyết có cần trả phí không.
+- Lời đọc nói số khác số trên báo thì báo cho người dùng: chưa làm, mới chỉ bỏ qua bài đó.
 - Chấm tay một bài thật làm bộ chuẩn, để mỗi lần sửa đo lại được.
 - Thử 5 kịch bản khác lĩnh vực.
 - Lỗi `unknown timestamp`.
