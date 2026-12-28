@@ -61,7 +61,7 @@ Bản 22: Gemini bận 98 lần (76 của `3.5-flash-lite`); YouTube đòi "not 
 
 ## Việc sau
 
-- **Chỉ làm khi chủ app bảo:** đổi tên và biểu tượng app (`TRADEMARK.md` của Concat gốc yêu cầu bản sửa đổi phát cho người khác phải có tên và biểu tượng
+- **Chỉ làm khi chủ app bảo:** đổi tên app thành **HBHStudio** (đã chốt) và đổi biểu tượng (`TRADEMARK.md` của Concat gốc yêu cầu bản sửa đổi phát cho người khác phải có tên và biểu tượng
   riêng), thêm công tắc bật tắt cập nhật. Đổi tên phải giữ nguyên thư mục dữ liệu và khóa, mở được dự án cũ, bản cũ cập nhật lên được, và vẫn
   ghi rõ là dựa trên Concat, giữ giấy phép AGPL.
 - Tên đọc được trong hình khác tên trong lời thì loại thẳng. Soát riêng ba câu: đúng vật, đúng việc, đúng bối cảnh; trượt một
