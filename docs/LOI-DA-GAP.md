@@ -57,6 +57,8 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 - Khóa mua mà vẫn chậm (bản 23): không còn bận, nhưng câu nào cũng chờ câu trước, giữa chừng mất 17 trong 30 phút để đợi. Việc
   không cần nhau thì phải chạy cùng lúc.
 - Câu nào cũng kèm 5000 chữ của bài: chưa xong nửa bài 85 đoạn đã hết 1,5 triệu token của khóa trung gian. Chỉ gửi thứ câu đó cần.
+- Mạng tới khóa trung gian đứt đúng một lần (bản 23, phút 73) mà cả bài dừng: 9 đoạn trống, bước lấp chỗ trống không chạy. Đứt thì
+  hỏi lại, vẫn đứt thì chỉ bỏ bước đó; sáu lần liền mới dừng.
 
 ## Cắt và xếp
 

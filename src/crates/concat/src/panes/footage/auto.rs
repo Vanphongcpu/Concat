@@ -1064,7 +1064,8 @@ impl Sieve<'_> {
     /// Whether the rest may go on without this answer. Too busy for one
     /// question is not too busy for the next; time after time it is.
     fn passes(&self, why: &gemini::Trouble) -> bool {
-        if *why == gemini::Trouble::Busy {
+        // A line cut once ends no more than the question it was cut in.
+        if matches!(why, gemini::Trouble::Busy | gemini::Trouble::Offline(_)) {
             return self.busy.fetch_add(1, Ordering::Relaxed) + 1 < BUSY;
         }
         passing(why)

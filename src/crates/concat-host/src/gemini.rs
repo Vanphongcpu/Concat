@@ -1034,6 +1034,18 @@ fn answered_by<T>(
             );
             // One that took its time over saying nothing would again.
             let slow = begun.elapsed() > Duration::from_secs(45);
+            // A line that was cut is there again a moment later.
+            if matches!(trouble, Trouble::Offline(_)) && wait == Some(3) && !slow {
+                let pause = if cfg!(test) { 0 } else { 15 };
+                for _ in 0..pause {
+                    if stop.load(Ordering::Relaxed) {
+                        return Err(Trouble::Cancelled);
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+                why = trouble;
+                continue;
+            }
             // What the other model would say too.
             if matches!(trouble, Trouble::Key | Trouble::Offline(_)) {
                 return Err(trouble);

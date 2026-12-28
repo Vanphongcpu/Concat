@@ -18,7 +18,7 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 20 | Hỏi báo chậm rãi, đúng lần của sự kiện, model lớn soát mọi cảnh, tấm chữ trên ảnh, cắt dải chữ (xem dưới) | 81 đoạn, 37,5 phút: đúng 48 (23 là tấm chữ), tạm 25, lệch 8, trống 0; 10 đoạn đầu đúng 7. **Khá hơn, chưa đạt**: 1 trang báo, 53 đoạn bị ghi "nên xem lại" |
 | 21 | Khóa Gemini trả tiền và khóa trung gian, chia việc dễ khó, soát bằng câu hỏi cụ thể, tìm báo qua tít, làm mờ dải chữ (xem dưới) | Chờ đo trên bài thật |
 | 22 | Khóa trung gian gọi đúng từng chữ theo địa chỉ shop đưa, có ô tên model, lỗi nói rõ phải làm gì | Chờ thử với khóa thật của shop |
-| 23 | Mục API riêng, xóa nhiều trong kho, đăng lên Drive và YouTube, bớt chờ Gemini và YouTube (xem dưới) | Chờ đo trên bài thật |
+| 23 | Mục API riêng, xóa nhiều trong kho, đăng lên Drive và YouTube, bớt chờ Gemini và YouTube (xem dưới) | 85 đoạn, khóa trung gian, 79 phút, 127 câu hỏi, 1,71 triệu token (shop tính gấp đôi: 3,42 triệu). Ước tính đúng 57, tạm 12, lệch 7, trống 9 (mạng đứt một lần là dừng); 10 đoạn đầu đúng 4 |
 | 24 | Đạo diễn đọc cả bài, mở đầu cho thấy nhân vật chính, soát riêng vật - việc - tên, nhiều việc chạy cùng lúc, tốn ít token hơn (xem dưới) | Chờ đo trên bài thật |
 
 ## Bản 24
@@ -30,6 +30,8 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
   bài, chờ 80 giây, không trả lời thì giữ lời Flash). Việc thường không bao giờ bắt đầu bằng Pro. Pro bác cảnh nào thì nhật ký ghi
   "turned down on a second look".
 - **Độ nghĩ**: việc nhẹ và xem lại "low", việc nặng và đạo diễn "medium" (`thinkingLevel`, `reasoning_effort`); bên nào không nhận thì hỏi lại không kèm.
+- **Token đi đâu** (đo ở bản 23): 90% là phần model đọc, chừng 12 nghìn token một câu hỏi, đoán chủ yếu là ảnh. Bớt chữ chỉ được một phần nhỏ;
+  muốn bớt nhiều phải gửi ít tấm ảnh hơn. Đo theo từng loại câu hỏi ở bản 24 rồi mới sửa.
 - **Bớt token**: phần lớn câu hỏi kèm bản tóm tắt nhân vật chính và 1200 chữ đầu thay cho 5000 chữ đầu của bài; bỏ hẳn việc hỏi thêm
   model nhỏ để so sánh (`so-sanh-gemini.txt` không còn).
 - **Nhanh hơn**: tìm báo, đọc video cùng chuyện, vật và nơi, tấm chữ, soát cảnh chạy cùng lúc (2 lượt với khóa miễn phí, 3 lượt khi có khóa
