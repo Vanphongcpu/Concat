@@ -10,7 +10,7 @@ env:
   CARGO_TERM_COLOR: always
   # Which build of this copy it is, read by the Version page: the number in
   # the release's tag (concat-host's updates.rs).
-  CONCAT_BUILD: 24
+  CONCAT_BUILD: 25
   # The prebuilt dependencies - BtbN's FFmpeg 8.1 (LGPL, shared, one per
   # arch), ONNX Runtime, nfpm, appimagetool, LLVM for Windows
   # and Intel's emulator - are each pinned to one file and its digest in
@@ -56,21 +56,6 @@ jobs:
         include:
           # `ffmpeg` and `ort` name the target the way each project's
           # release archives do.
-          - platform: windows
-            arch: x86_64
-            os: windows-2022
-            target: x86_64-pc-windows-msvc
-            ffmpeg: win64
-            ort: win-x64
-            llvm: win64
-            vc: x64
-            inno: x64compatible
-            wix: x64
-            ggml: variants
-            kieu: luong
-            them: '--config profile.app.package.concat.opt-level=1 --config profile.app.package.concat.codegen-units=64 --config profile.app.lto=\"off\"'
-            noi: ''
-            luong: '-Zprofile-rustflags --config profile.app.package.concat.rustflags=[\"-Zthreads=4\"]'
           - platform: windows
             arch: x86_64
             os: windows-2022
@@ -1160,7 +1145,11 @@ jobs:
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: thu-${{ matrix.kieu }}
+          name: Concat-windows-x86_64
           path: stage/*
           if-no-files-found: error
 
+  # Installed and used as a person would, as build-app.yml has it.
+  thu:
+    needs: app
+    uses: ./.github/workflows/thu-app.yml
