@@ -672,6 +672,13 @@ impl Studio {
     /// Delete: the selection goes, and the hole stays unless the timeline
     /// is magnetic.
     pub fn delete_selected(&mut self) {
+        // The bin had the last press: its cards, all that are selected.
+        if self.media_focused && !self.media.selected.is_empty() {
+            self.handle(crate::panes::Msg::Media(
+                crate::panes::media_bin::MediaMsg::RemoveSelected,
+            ));
+            return;
+        }
         // A selected transition goes on its own, leaving a plain cut.
         if self.selected_transition().is_some() {
             self.remove_transition();

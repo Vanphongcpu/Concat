@@ -59,6 +59,41 @@ impl Sort {
     }
 }
 
+/// How easily one is wrong about a passage's picture, which is who judges
+/// it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Level {
+    /// A thing, a scene of a kind: anyone sees whether it is.
+    Easy,
+    /// A place with a name, a trade, a scene that is to be of one country.
+    #[default]
+    Middle,
+    /// Someone by name, an event of one day, a weapon, a ship.
+    Hard,
+}
+
+impl Level {
+    /// No less than what is known of a passage asks for.
+    pub(crate) fn at_least(told: Option<Level>, sort: Sort, who: &str, nation: &str) -> Level {
+        let least = match sort {
+            Sort::Event if !who.trim().is_empty() => Level::Hard,
+            Sort::Event | Sort::Place => Level::Middle,
+            Sort::Thing if !nation.trim().is_empty() => Level::Middle,
+            Sort::Thing => Level::Easy,
+        };
+        told.unwrap_or(least).max(least)
+    }
+
+    pub(crate) fn named(word: &str) -> Option<Level> {
+        Some(match word.trim().to_lowercase().as_str() {
+            "easy" | "dễ" => Level::Easy,
+            "middle" | "medium" | "vừa" => Level::Middle,
+            "hard" | "khó" => Level::Hard,
+            _ => return None,
+        })
+    }
+}
+
 /// A piece of the narration.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Passage {
@@ -91,6 +126,12 @@ pub struct Passage {
     /// between two: for a library of footage, which knows no event.
     #[serde(default)]
     pub signs: String,
+    /// What would be wrong to see in it, a comma between two.
+    #[serde(default)]
+    pub never: String,
+    /// How easily one is wrong about it.
+    #[serde(default)]
+    pub level: Level,
     /// About how long it is said for.
     pub seconds: f64,
 }
@@ -205,6 +246,8 @@ fn cued(text: &str, vi: &str, en: &str, sort: Option<Sort>) -> Vec<Passage> {
             } else {
                 of.join(", ")
             };
+            passage.level =
+                Level::at_least(None, passage.sort, &passage.who, &passage.nation);
             passage
         })
         .collect()
@@ -212,7 +255,7 @@ fn cued(text: &str, vi: &str, en: &str, sort: Option<Sort>) -> Vec<Passage> {
 
 /// Countries as they are named in a video, a title or an answer; the first
 /// is the one gone by.
-const NATIONS: [&[&str]; 34] = [
+const NATIONS: [&[&str]; 57] = [
     &["việt nam", "vietnam", "vietnamese"],
     &["nhật bản", "nhật", "japan", "japanese"],
     &["mỹ", "hoa kỳ", "usa", "united states", "american"],
@@ -253,6 +296,29 @@ const NATIONS: [&[&str]; 34] = [
     &["yemen"],
     &["ả rập xê út", "saudi arabia"],
     &["cuba"],
+    &["canada", "canadian"],
+    &["thụy sĩ", "thuỵ sĩ", "switzerland", "swiss"],
+    &["nước áo", "austria", "austrian"],
+    &["hà lan", "netherlands", "dutch"],
+    &["nước bỉ", "belgium", "belgian"],
+    &["tây ban nha", "spain", "spanish"],
+    &["bồ đào nha", "portugal"],
+    &["thụy điển", "thuỵ điển", "sweden", "swedish"],
+    &["na uy", "norway", "norwegian"],
+    &["phần lan", "finland", "finnish"],
+    &["đan mạch", "denmark", "danish"],
+    &["hy lạp", "greece", "greek"],
+    &["brazil", "bra xin", "brazilian"],
+    &["argentina"],
+    &["mexico", "mê hi cô", "mexican"],
+    &["venezuela"],
+    &["ai cập", "egypt", "egyptian"],
+    &["iraq", "i rắc"],
+    &["afghanistan"],
+    &["nam phi", "south africa"],
+    &["new zealand", "niu di lân"],
+    &["mông cổ", "mongolia"],
+    &["bangladesh"],
 ];
 
 /// The countries `text` names, by the first of their names.
@@ -330,6 +396,8 @@ pub(crate) fn passage(text: &str, vi: &str, en: &str) -> Passage {
         who: String::new(),
         nation: String::new(),
         signs: String::new(),
+        never: String::new(),
+        level: Level::Middle,
         seconds: seconds(text),
     }
 }
@@ -503,6 +571,23 @@ fn joined(parts: Vec<Passage>) -> Passage {
     whole.see = sees.join("; ");
     whole.who = names.join(", ");
     whole.signs = signs.join(", ");
+    whole.level = parts.iter().map(|part| part.level).max().unwrap_or_default();
+    let mut nevers: Vec<&str> = Vec::new();
+    let mut nations: Vec<&str> = Vec::new();
+    for part in &parts {
+        for (list, text) in [(&mut nevers, &part.never), (&mut nations, &part.nation)] {
+            for one in text.split(',').map(str::trim) {
+                if !one.is_empty() && !list.contains(&one) {
+                    list.push(one);
+                }
+            }
+        }
+    }
+    // What one part is not to show another may be of.
+    nevers.retain(|one| !nations.contains(one));
+    nevers.truncate(5);
+    whole.never = nevers.join(", ");
+    whole.nation = nations.join(", ");
     whole.common = parts.iter().all(|part| part.common);
     if !whole.common && whole.sort == Sort::Thing {
         whole.sort = (parts.iter().map(|part| part.sort))

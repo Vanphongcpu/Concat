@@ -87,7 +87,7 @@ mod wayland_drop {
     }
 }
 
-use dock::{Dock, SEAT_MIN_GRAB, SEAT_MIN_H, SEAT_MIN_W};
+use dock::{Dock, SEAT_MIN_DETAIL, SEAT_MIN_GRAB, SEAT_MIN_H, SEAT_MIN_W};
 use host::{Host, Shell};
 use panes::Msg;
 use panes::account::AccountMsg;
@@ -1110,16 +1110,29 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         let Some(path) = state.dock.split_path(held) else {
             return;
         };
-        let Dock::Split { columns, ratio, .. } = state.dock.at_mut(&path) else {
+        let Dock::Split {
+            columns,
+            ratio,
+            first,
+            second,
+        } = state.dock.at_mut(&path)
+        else {
             return;
         };
-        let wanted = if *columns { SEAT_MIN_W } else { SEAT_MIN_H };
-        let floor = if wanted * 2.0 <= extent {
-            wanted
+        let least = |side: &Dock| match side {
+            _ if !*columns => SEAT_MIN_H,
+            // Names and numbers: it can be narrower than what holds pictures.
+            Dock::Leaf(PaneKind::Inspector) => SEAT_MIN_DETAIL,
+            _ => SEAT_MIN_W,
+        };
+        let (head, tail) = (least(first), least(second));
+        let (head, tail) = if head + tail <= extent {
+            (head / extent, tail / extent)
         } else {
-            SEAT_MIN_GRAB.min(extent / 2.0)
-        } / extent;
-        *ratio = (from + delta / extent).clamp(floor, 1.0 - floor);
+            let both = SEAT_MIN_GRAB.min(extent / 2.0) / extent;
+            (both, both)
+        };
+        *ratio = (from + delta / extent).clamp(head, 1.0 - tail);
     }));
 
     // ── the bin ──
@@ -1335,6 +1348,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.apply(Command::AddTrack { bottom });
     }));
     editor.on_delete_selected(on_window!(|state| {
+        // The tray's own button: clips, whatever the bin has.
+        state.media_focused = false;
         state.delete_selected();
     }));
     // The tray's buttons; the menu row and ⌘Z reach the same two methods
@@ -1435,6 +1450,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     editor.on_band_selected(on_lanes!(
         |state, from: f32, to: f32, from_y: f32, to_y: f32, additive: bool| {
+            state.media_focused = false;
             // As on a clip press and on the stage: what the inspector still
             // holds for the selection lands before the selection moves. A
             // press on the lanes' floor is the commonest way out of a
@@ -2014,6 +2030,18 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         page.on_key_removed(on_window!(|state, service: i32, index: i32| {
             state.handle(Msg::Footage(FootageMsg::KeyRemoved(service, index)));
         }));
+        page.on_relay_base_set(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::RelayBase(text.to_string())));
+        }));
+        page.on_keys_used(on_window!(|state, kind: i32, on: bool| {
+            state.handle(Msg::Footage(FootageMsg::KeysUsed(kind, on)));
+        }));
+        page.on_keys_ordered(on_window!(|state, order: i32| {
+            state.handle(Msg::Footage(FootageMsg::KeysOrder(order)));
+        }));
+        page.on_keys_tried(on_window!(|state, service: i32| {
+            state.handle(Msg::Footage(FootageMsg::KeysTried(service)));
+        }));
         page.on_key_page(on_window!(|state, service: i32| {
             state.handle(Msg::Footage(FootageMsg::KeyPage(service)));
         }));
@@ -2316,6 +2344,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // ── the context menu ──
     editor.on_clip_context(on_window!(|state, id: SharedString| {
         state.menu_token += 1;
+        state.media_focused = false;
         state.menu_media = None;
         if state.clip(id.as_str()).is_none() {
             state.menu_target = None;

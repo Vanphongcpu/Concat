@@ -141,6 +141,27 @@ export global Footage {
     /// A key is wanted.
     in property <bool> keyless;
     in property <[KeyData]> gemini-keys;
+    in property <[KeyData]> bought-keys;
+    in property <[KeyData]> relay-keys;
+    /// Where the last of those go.
+    in property <string> relay-base;
+    callback relay-base-set(text: string);
+    /// Whether they open anything is being asked, and what came of it.
+    in property <bool> trying;
+    in property <string> tried;
+    callback keys-tried(service: int);
+    /// Which kinds are used: 0 free, 1 paid for, 2 a shop's; and in what
+    /// order: 0 as each is best, 1 to pay least, 2 the best first.
+    in property <bool> uses-free: true;
+    in property <bool> uses-bought: true;
+    in property <bool> uses-relay: true;
+    callback keys-used(kind: int, on: bool);
+    in property <int> keys-order;
+    callback keys-ordered(order: int);
+    /// There are keys, and none is to be used.
+    in property <bool> keys-off;
+    /// What they were used for in this narration.
+    in property <string> keys-spent;
     in property <[KeyData]> pexels-keys;
     in property <[KeyData]> pixabay-keys;
 
@@ -233,7 +254,8 @@ export global Footage {
     in property <int> stills;
     callback stills-picked(index: int);
     callback passage-swapped(id: int);
-    /// The service: 0 Gemini, 1 Pexels, 2 Pixabay.
+    /// The service: 0 Gemini, 1 Pexels, 2 Pixabay, 3 Gemini paid for,
+    /// 4 Gemini by way of a shop.
     callback keys-added(service: int, text: string);
     callback key-removed(service: int, index: int);
     callback key-page(service: int);
@@ -1226,6 +1248,48 @@ component Keys inherits VerticalLayout {
     }
 }
 
+// Keys that were paid for: those held, room for one more, and a way to ask
+// whether they open anything.
+component Bought inherits VerticalLayout {
+    in property <int> service;
+    in property <[KeyData]> keys;
+    in property <string> paste;
+    in property <string> hint;
+    spacing: 6px;
+    for key[i] in root.keys: Listed {
+        text: key.tail;
+        remark: key.refused ? I18n.t("footage.keyRefused") : "";
+        removes: I18n.t("footage.forgetKey");
+        removed => { Footage.key-removed(root.service, i); }
+    }
+    Field {
+        technical: true;
+        secret: true;
+        placeholder: root.paste;
+        commits: true;
+        committed(text) => {
+            if (text != "") {
+                Footage.keys-added(root.service, text);
+            }
+        }
+    }
+    if root.keys.length > 0: Button {
+        block: true;
+        label: Footage.trying ? I18n.t("footage.keyTrying") : I18n.t("footage.keyTry");
+        enabled: !Footage.trying;
+        clicked => { Footage.keys-tried(root.service); }
+    }
+    if root.service == 3: Button {
+        label: I18n.t("footage.boughtPage");
+        glyph: Glyph.link;
+        clicked => { Footage.key-page(root.service); }
+    }
+    Words {
+        text: root.hint;
+        color: Theme.fg-dim;
+    }
+}
+
 // The keys to the library that is up.
 component ShelfKeys inherits VerticalLayout {
     Keys {
@@ -1443,6 +1507,64 @@ component GeminiPanel inherits VerticalLayout {
         name: "Gemini";
         keys: Footage.gemini-keys;
     }
+    Folded {
+        label: I18n.t1("footage.bought", Footage.bought-keys.length);
+        Bought {
+            service: 3;
+            keys: Footage.bought-keys;
+            paste: I18n.t("footage.boughtPaste");
+            hint: I18n.t("footage.boughtHint");
+        }
+    }
+    Folded {
+        label: I18n.t1("footage.relay", Footage.relay-keys.length);
+        Field {
+            technical: true;
+            value: Footage.relay-base;
+            placeholder: I18n.t("footage.relayBase");
+            commits: true;
+            committed(text) => { Footage.relay-base-set(text); }
+        }
+        Bought {
+            service: 4;
+            keys: Footage.relay-keys;
+            paste: I18n.t("footage.relayPaste");
+            hint: I18n.t("footage.relayHint");
+        }
+    }
+    if Footage.tried != "": Words { text: Footage.tried; }
+    Words { text: I18n.t("footage.keysMix"); }
+    Choice {
+        text: I18n.t1("footage.useFree", Footage.gemini-keys.length);
+        on: Footage.uses-free;
+        toggled(on) => { Footage.keys-used(0, on); }
+    }
+    Choice {
+        text: I18n.t1("footage.useBought", Footage.bought-keys.length);
+        on: Footage.uses-bought;
+        toggled(on) => { Footage.keys-used(1, on); }
+    }
+    Choice {
+        text: I18n.t1("footage.useRelay", Footage.relay-keys.length);
+        on: Footage.uses-relay;
+        toggled(on) => { Footage.keys-used(2, on); }
+    }
+    if Footage.keys-off: Words {
+        text: I18n.t("footage.keysOff");
+        color: Theme.danger;
+    }
+    SegmentedControl {
+        options: [I18n.t("footage.orderAuto"), I18n.t("footage.orderThrift"), I18n.t("footage.orderBest")];
+        current: Footage.keys-order;
+        changed(index) => { Footage.keys-ordered(index); }
+    }
+    Words {
+        text: Footage.keys-order == 1 ? I18n.t("footage.orderThriftHint")
+            : Footage.keys-order == 2 ? I18n.t("footage.orderBestHint")
+            : I18n.t("footage.orderAutoHint");
+        color: Theme.fg-dim;
+    }
+    if Footage.keys-spent != "": Words { text: Footage.keys-spent; }
     Words {
         text: I18n.t("footage.geminiWarning");
         color: Theme.fg-dim;

@@ -103,6 +103,9 @@ pub struct Video {
     pub chosen: bool,
     /// The part of its picture a scene of it keeps; none for all of it.
     pub crop: Option<Crop>,
+    /// Along which side of what is kept words are to be out of focus, and how
+    /// much of it they take: somebody's that cannot be cut away.
+    pub soft: Option<(Edge, f32)>,
     /// A scene of it is shown a little slower than it was filmed.
     pub slow: bool,
     /// It is no video but a photograph, shown with the camera moving over
@@ -139,7 +142,7 @@ pub struct Crop {
 }
 
 /// Where on a picture something is that is to be left out of it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Edge {
     TopLeft,
     Top,
@@ -160,22 +163,24 @@ impl Crop {
     };
     /// Less than this of a picture is too little of it.
     pub const LEAST: f32 = 0.72;
+    /// The same where it is that or somebody's words over it.
+    pub const LEAST_WORDS: f32 = 0.62;
 
     /// What is left of `held` without what is at its `edge`; none where that
     /// is too little.
     pub fn without(held: Option<Crop>, edge: Edge) -> Option<Crop> {
-        Crop::less(held, edge, 0.14)
+        Crop::less(held, edge, 0.14, Crop::LEAST)
     }
 
-    /// The same without `much` of it.
-    pub fn less(held: Option<Crop>, edge: Edge, much: f32) -> Option<Crop> {
+    /// The same without `much` of it, where `least` is left.
+    pub fn less(held: Option<Crop>, edge: Edge, much: f32, least: f32) -> Option<Crop> {
         let held = held.unwrap_or(Crop {
             x: 0.0,
             y: 0.0,
             part: 1.0,
         });
         let part = held.part * (1.0 - much);
-        if part < Crop::LEAST {
+        if part < least {
             return None;
         }
         let gone = held.part - part;
@@ -1016,6 +1021,7 @@ fn found(answer: &Value) -> Vec<Video> {
                 commons: false,
                 chosen: false,
                 crop: None,
+                soft: None,
                 slow: false,
                 still: None,
             })
@@ -1060,6 +1066,7 @@ fn details(answer: &Value) -> Details {
             commons: false,
             chosen: false,
             crop: None,
+            soft: None,
             slow: false,
             still: None,
         },
@@ -1674,12 +1681,13 @@ pub fn path_of(dirs: &AppDirs, video: &Video, start: f64, end: f64, lines: u32) 
         format!("{:02}m{:02}.{tenth}", whole / 60, whole % 60)
     };
     folder(dirs).join("youtube").join(format!(
-        "{} [{} {}-{} {lines}{}{}].mp4",
+        "{} [{} {}-{} {lines}{}{}{}].mp4",
         file_name(&video.title),
         video.id,
         clock(start),
         clock(end),
         if video.crop.is_some() { "x" } else { "" },
+        if video.soft.is_some() { "m" } else { "" },
         if video.slow { "s" } else { "" }
     ))
 }
@@ -2061,6 +2069,28 @@ fn drawn(
     Ok(())
 }
 
+/// The filters that put a band along one side of a picture out of focus, and
+/// a little darker, for no letter in it to be read; none for a corner.
+fn softened((edge, much): (Edge, f32)) -> Option<String> {
+    let much = f64::from(much.clamp(0.02, 0.4));
+    let (part, at) = match edge {
+        Edge::Top => (format!("iw:trunc(ih*{much:.3}/2)*2:0:0"), "0:0".to_owned()),
+        Edge::Bottom => (
+            format!("iw:trunc(ih*{much:.3}/2)*2:0:ih-oh"),
+            "0:H-h".to_owned(),
+        ),
+        Edge::Left => (format!("trunc(iw*{much:.3}/2)*2:ih:0:0"), "0:0".to_owned()),
+        Edge::Right => (
+            format!("trunc(iw*{much:.3}/2)*2:ih:iw-ow:0"),
+            "W-w:0".to_owned(),
+        ),
+        _ => return None,
+    };
+    Some(format!(
+        "split[whole][side];[side]crop={part},gblur=sigma=26:steps=3,lutyuv=y=val*0.86[soft];[whole][soft]overlay={at}"
+    ))
+}
+
 /// How much is fetched on either side of a scene, to move it in.
 const ROOM: f64 = 4.0;
 
@@ -2146,7 +2176,7 @@ pub fn cut_within(
         None => picture.lines.min(lines),
     };
     let filter = |picture: &Stream| {
-        crop.map_or(String::new(), |crop| {
+        let framed = crop.map_or(String::new(), |crop| {
             // In steps that keep the shape of it: a hair narrower than the
             // frame, it has a black line down its side.
             format!(
@@ -2156,7 +2186,12 @@ pub fn cut_within(
                 crop.y,
                 high(picture)
             )
-        })
+        });
+        match details.video.soft.and_then(softened) {
+            Some(soft) if framed.is_empty() => soft,
+            Some(soft) => format!("{framed},{soft}"),
+            None => framed,
+        }
     };
     let (picture, at) = match fetched {
         Some(picture) => {
@@ -2198,7 +2233,11 @@ pub fn cut_within(
         "footage: {} from {at:.1} s, asked for {start:.1}, {}{}{}",
         details.video.id,
         picture.kind(),
-        if crop.is_some() { ", framed" } else { "" },
+        match (crop, details.video.soft) {
+            (_, Some(_)) => ", words along its side out of focus",
+            (Some(_), None) => ", framed",
+            _ => "",
+        },
         if pace == 1.0 { "" } else { ", slowed" }
     );
     Ok(to)

@@ -266,6 +266,7 @@ impl Studio {
         // press on the floor, which clears it, is the commonest way out of
         // a title's text field.
         self.flush_commit();
+        self.media_focused = false;
         let Some(id) = self.stage_hit(x, y) else {
             if !additive {
                 self.selection.clear();

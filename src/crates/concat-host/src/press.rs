@@ -147,23 +147,125 @@ pub struct Piece {
     pub told: Vec<String>,
 }
 
-/// What the papers print on `words`, opened: no more than `most` of them.
-pub fn pieces(
-    words: &str,
-    nation: &str,
-    most: usize,
-    stop: &AtomicBool,
-) -> Result<Vec<Piece>, Trouble> {
-    let mut found = stories(words, nation, stop)?;
-    found.truncate(most);
-    Ok(std::thread::scope(|scope| {
-        let hands: Vec<_> = (found.iter())
-            .map(|story| {
-                scope.spawn(move || match page(&story.link, stop) {
-                    Ok(page) => read(&page, story),
-                    Err(trouble) => {
-                        log::info!("footage: a piece would not open: {trouble:?}");
-                        None
+/// A headline on something, not opened yet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Head {
+    /// As the paper has it.
+    pub title: String,
+    /// Where the piece is.
+    pub link: String,
+    /// The day in its address, where there is one.
+    pub day: String,
+}
+
+/// The headlines the papers have on any of `phrases`, a comma between two:
+/// whoever reads them says which are of it. The nearest first, and of two as
+/// near the newer.
+pub fn heads(phrases: &str, stop: &AtomicBool) -> Result<Vec<Head>, Trouble> {
+    const MOST: usize = 24;
+    // A headline shares more than a syllable with what it is about.
+    const LEAST: f64 = 0.34;
+    let phrases: Vec<&str> = (phrases.split(',').map(str::trim))
+        .filter(|phrase| !phrase.is_empty())
+        .take(3)
+        .collect();
+    let new = fed(stop);
+    let mut why = None;
+    let mut found: Vec<(f64, Head)> = Vec::new();
+    let mut add = |stories: Vec<Story>, least: f64| {
+        for story in stories {
+            let near = (phrases.iter())
+                .map(|phrase| shared(phrase, &story.title))
+                .fold(0.0, f64::max);
+            if near >= least && found.iter().all(|(_, held)| held.link != story.link) {
+                let day = day_of(&story.link);
+                found.push((
+                    near,
+                    Head {
+                        title: story.title,
+                        link: story.link,
+                        day,
+                    },
+                ));
+            }
+        }
+    };
+    add(new, 0.6);
+    for phrase in &phrases {
+        if stop.load(Ordering::Relaxed) {
+            return Err(Trouble::Other("stopped".into()));
+        }
+        let mut asked = vec![(*phrase).to_owned()];
+        // It gives whatever is newest where it is asked too much at once.
+        asked.extend(shorter(phrase).filter(|_| phrase.split_whitespace().count() > 5));
+        for words in asked {
+            match searched(&words, stop) {
+                Ok(stories) => add(stories, LEAST),
+                Err(trouble) => why = Some(trouble),
+            }
+        }
+    }
+    found.sort_by(|a, b| {
+        let near = |one: &(f64, Head)| (one.0 * 5.0).round();
+        near(b)
+            .total_cmp(&near(a))
+            .then_with(|| b.1.day.cmp(&a.1.day))
+    });
+    found.truncate(MOST);
+    match why {
+        Some(why) if found.is_empty() => Err(why),
+        _ => Ok(found.into_iter().map(|(_, head)| head).collect()),
+    }
+}
+
+/// How many of the syllables of `words` are in `title`, of one: in whatever
+/// order, which is another in every headline.
+fn shared(words: &str, title: &str) -> f64 {
+    const SMALL: [&str; 12] = [
+        "của", "và", "ở", "tại", "cho", "với", "vào", "các", "là", "từ", "đến", "trong",
+    ];
+    let mut words = crate::footage::heard(words);
+    words.retain(|word| !SMALL.contains(&word.as_str()));
+    let title = crate::footage::heard(title);
+    let there = words.iter().filter(|word| title.contains(word)).count();
+    // One of two is anything.
+    if words.is_empty() || there < 2.min(words.len()) {
+        return 0.0;
+    }
+    there as f64 / words.len() as f64
+}
+
+/// The day in a piece's address, as several papers have it there.
+fn day_of(link: &str) -> String {
+    (link.split(|c: char| !c.is_ascii_digit()))
+        .filter(|run| run.len() >= 8)
+        .find_map(|run| {
+            let day = run.get(..8)?;
+            let (year, month, date) = (&day[..4], &day[4..6], &day[6..]);
+            let fits = ("2000".."2100").contains(&year)
+                && ("01"..="12").contains(&month)
+                && ("01"..="31").contains(&date);
+            fits.then(|| format!("{year}-{month}-{date}"))
+        })
+        .unwrap_or_default()
+}
+
+/// Those of `heads` that open, as they are printed.
+pub fn read_all(heads: &[Head], stop: &AtomicBool) -> Vec<Piece> {
+    std::thread::scope(|scope| {
+        let hands: Vec<_> = (heads.iter())
+            .map(|head| {
+                scope.spawn(move || {
+                    let story = Story {
+                        title: head.title.clone(),
+                        link: head.link.clone(),
+                    };
+                    match page(&head.link, stop) {
+                        Ok(page) => read(&page, &story),
+                        Err(trouble) => {
+                            log::info!("footage: a piece would not open: {trouble:?}");
+                            None
+                        }
                     }
                 })
             })
@@ -171,7 +273,7 @@ pub fn pieces(
         (hands.into_iter())
             .filter_map(|hand| hand.join().ok().flatten())
             .collect()
-    }))
+    })
 }
 
 fn paper_of(link: &str) -> String {
@@ -830,7 +932,7 @@ mod tests {
         let all = if own.is_empty() { all.to_vec() } else { own };
         let mut had = 0;
         for words in all.iter().copied() {
-            let found = pieces(words, "", 3, &stop);
+            let found = found_and_read(words, &stop);
             println!(
                 "{:.0} s | {words}: {:?}",
                 begun.elapsed().as_secs_f64(),
@@ -843,6 +945,21 @@ mod tests {
             had += usize::from(found.is_ok_and(|found| !found.is_empty()));
         }
         assert!(had * 10 >= all.len() * 8, "{had} of {}", all.len());
+    }
+
+    fn found_and_read(words: &str, stop: &AtomicBool) -> Result<Vec<Piece>, Trouble> {
+        let mut found = heads(words, stop)?;
+        found.truncate(3);
+        Ok(read_all(&found, stop))
+    }
+
+    #[test]
+    fn a_headline_is_near_by_its_syllables() {
+        assert!(shared("vốn đầu tư Nhật Bản", "Vốn FDI từ Nhật: thêm 2 tỷ USD đầu tư") >= 0.6);
+        assert!(shared("kiều hối", "Kiều hối về TP.HCM tăng") > 0.9);
+        assert_eq!(shared("kiều hối", "Hối hả trước Tết"), 0.0);
+        assert_eq!(day_of("https://dantri.com.vn/a-20260705123456789.htm"), "2026-07-05");
+        assert_eq!(day_of("https://a.vn/b-99990000123.htm"), "");
     }
 
     #[test]
@@ -866,7 +983,7 @@ mod tests {
             "kim ngạch xuất nhập khẩu",
             "Tô Lâm thăm Nhật Bản",
         ] {
-            let found = pieces(words, "", 3, &stop).expect("an answer");
+            let found = found_and_read(words, &stop).expect("an answer");
             println!("== {words}: {}", found.len());
             for one in &found {
                 println!(

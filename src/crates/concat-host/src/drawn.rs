@@ -76,6 +76,65 @@ const HOLDS: f64 = 1.8;
 const LARGE: usize = 44;
 const SMALL: usize = 46;
 
+/// A clause in lines of no more than `most` letters, or a few more: parted
+/// where a part of a sentence begins, sooner than within what belongs
+/// together. Vietnamese writes a word in two or three pieces with nothing to
+/// tell where it ends: these are those that never end one.
+fn parted(words: &[&str], most: usize) -> Vec<String> {
+    const OPENS: &str = "và nhưng khi để mà thì nên vì hoặc rồi trong cùng với bởi tới cho tại là của từ đến do nếu như \
+        cũng đã đang sẽ không chưa chỉ còn vẫn lại đều được bị có phải cần muốn theo về trên dưới ngoài sau trước giữa \
+        các những một mỗi mọi này đó hơn gần khoảng ở vào ra";
+    let long = |from: usize, to: usize| {
+        words[from..to].iter().map(|word| word.chars().count() + 1).sum::<usize>() - 1
+    };
+    let capital = |word: &str| word.chars().next().is_some_and(char::is_uppercase);
+    let number = |word: &str| word.starts_with(|c: char| c.is_ascii_digit());
+    // What it costs to begin a line at `at`.
+    let cut = |at: usize| -> f64 {
+        if at == words.len() {
+            return 0.0;
+        }
+        let (before, after) = (words[at - 1], words[at]);
+        let opens = |word: &str| OPENS.split_whitespace().any(|one| one == word.to_lowercase());
+        // "Of" does not end a line, nor a number go without what it counts.
+        if capital(before) && capital(after) || number(before) || opens(before) {
+            60.0
+        } else if opens(after) {
+            0.0
+        } else {
+            25.0
+        }
+    };
+    let whole = long(0, words.len());
+    let even = whole as f64 / whole.div_ceil(most) as f64;
+    // The cheapest way to each word from the first.
+    let mut best: Vec<(f64, usize)> = vec![(f64::MAX, 0); words.len() + 1];
+    best[0] = (0.0, 0);
+    for to in 1..=words.len() {
+        for from in 0..to {
+            let length = long(from, to);
+            if best[from].0 == f64::MAX || length > most + 6 && to - from > 1 {
+                continue;
+            }
+            let over = length.saturating_sub(most) as f64 * 3.0;
+            let uneven = (length as f64 - even).abs().powi(2) * 0.06;
+            let cost = best[from].0 + cut(to) + over + uneven + 6.0;
+            if cost < best[to].0 {
+                best[to] = (cost, from);
+            }
+        }
+    }
+    let mut lines = Vec::new();
+    let mut to = words.len();
+    while to > 0 {
+        let from = best[to].1;
+        lines.push(words[from..to].join(" "));
+        to = from;
+    }
+    lines.reverse();
+    lines
+}
+
 /// How long `text` takes to be read.
 fn read(text: &str) -> f64 {
     FIND + text.split_whitespace().count() as f64 / READ
@@ -188,11 +247,7 @@ impl Card {
             if words.is_empty() {
                 continue;
             }
-            // As even as they come.
-            let count = clause.chars().count().div_ceil(MOST);
-            let each = words.len().div_ceil(count);
-            for part in words.chunks(each) {
-                let part = part.join(" ");
+            for part in parted(&words, MOST) {
                 match lines.last_mut() {
                     // A word or two do not stand alone.
                     Some(last) if last.chars().count() + part.chars().count() < MOST / 2 => {
@@ -203,6 +258,11 @@ impl Card {
                 }
             }
         }
+        Card::lined(lines)
+    }
+
+    /// Lines of what is said, one after another.
+    pub fn lined(lines: Vec<String>) -> Option<Card> {
         let fine = !lines.is_empty() && lines.len() <= 8;
         let fine = fine && lines.iter().all(|line| line.chars().count() <= LARGE);
         fine.then(|| Card::Lines {
@@ -325,7 +385,7 @@ pub fn numbers(text: &str) -> Vec<String> {
 }
 
 /// Those in figures.
-fn figures(text: &str) -> Vec<String> {
+pub(crate) fn figures(text: &str) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let mut add = |one: String| {
         if !found.contains(&one) {

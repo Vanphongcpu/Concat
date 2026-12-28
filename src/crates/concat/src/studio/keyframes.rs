@@ -2507,9 +2507,15 @@ impl Studio {
         let range = |range| Command::SetMediaColorRange { media, range };
         match action {
             "add" => self.place_at_playhead(&format!("media:{row}")),
-            "remove" => self.handle(crate::panes::Msg::Media(
-                crate::panes::media_bin::MediaMsg::Remove(row),
-            )),
+            // One of several selected takes them all with it, as a clip does.
+            "remove" => {
+                let whole = self.media.selected.len() > 1 && self.media.selected.contains(id);
+                self.handle(crate::panes::Msg::Media(if whole {
+                    crate::panes::media_bin::MediaMsg::RemoveSelected
+                } else {
+                    crate::panes::media_bin::MediaMsg::Remove(row)
+                }));
+            }
             "range-auto" => {
                 self.apply(range(None));
             }

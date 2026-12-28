@@ -326,11 +326,21 @@ pub enum Service {
     Gemini,
     Pexels,
     Pixabay,
+    /// Google's own keys to Gemini that are paid for.
+    GeminiPaid,
+    /// Keys to a server that passes questions on to it.
+    GeminiRelay,
 }
 
 impl Service {
     /// As the Footage page numbers them.
-    pub const ALL: [Service; 3] = [Service::Gemini, Service::Pexels, Service::Pixabay];
+    pub const ALL: [Service; 5] = [
+        Service::Gemini,
+        Service::Pexels,
+        Service::Pixabay,
+        Service::GeminiPaid,
+        Service::GeminiRelay,
+    ];
 }
 
 /// Remembered preferences.
@@ -480,6 +490,19 @@ pub struct Preferences {
     /// the Footage page. Kept here and nowhere else; never logged.
     pub gemini_key: Option<String>,
     pub gemini_more: Vec<String>,
+    /// Those that are paid for, the same way.
+    pub gemini_paid_key: Option<String>,
+    pub gemini_paid_more: Vec<String>,
+    /// Those bought of somebody who passes questions on, and their server's
+    /// address, which is the only place these go.
+    pub gemini_relay_key: Option<String>,
+    pub gemini_relay_more: Vec<String>,
+    pub gemini_relay_base: Option<String>,
+    /// The kinds that are not to be used, of the free ones, those paid for
+    /// and those of a shop, and in what order the rest are, a place in
+    /// `Order::ALL`.
+    pub gemini_off: [bool; 3],
+    pub gemini_order: u8,
     /// What a script's pictures are looked for in on YouTube: `vi`, `en`
     /// or `both`. `None` is Vietnamese.
     pub footage_tongue: Option<String>,
@@ -928,6 +951,14 @@ impl Preferences {
             pixabay_more: self.pixabay_more.clone(),
             gemini_key: self.gemini_key.clone(),
             gemini_more: self.gemini_more.clone(),
+            gemini_paid_key: self.gemini_paid_key.clone(),
+            gemini_paid_more: self.gemini_paid_more.clone(),
+            gemini_relay_key: self.gemini_relay_key.clone(),
+            gemini_relay_more: self.gemini_relay_more.clone(),
+            gemini_relay_base: self.gemini_relay_base.clone(),
+            // What may be paid for is not changed behind anyone's back.
+            gemini_off: self.gemini_off,
+            gemini_order: self.gemini_order,
             footage_channels: self.footage_channels.clone(),
             footage_avoided: self.footage_avoided.clone(),
             last_project_location: self.last_project_location.clone(),
@@ -954,10 +985,32 @@ impl Preferences {
             Service::Gemini => (&self.gemini_key, &self.gemini_more),
             Service::Pexels => (&self.pexels_key, &self.pexels_more),
             Service::Pixabay => (&self.pixabay_key, &self.pixabay_more),
+            Service::GeminiPaid => (&self.gemini_paid_key, &self.gemini_paid_more),
+            Service::GeminiRelay => (&self.gemini_relay_key, &self.gemini_relay_more),
         };
         (first.iter().chain(more))
             .filter(|key| !key.is_empty())
             .cloned()
+            .collect()
+    }
+
+    /// Every key that opens Gemini, whichever way it does. One to a server
+    /// that passes questions on is of no use without its address.
+    pub fn gemini(&self) -> Vec<concat_host::gemini::Key> {
+        use concat_host::gemini::{Key, Order};
+        let base = self.gemini_relay_base.as_deref().unwrap_or_default();
+        let [free, paid, relay] = self.gemini_off.map(|off| !off);
+        let order = (Order::ALL.get(usize::from(self.gemini_order)))
+            .copied()
+            .unwrap_or_default();
+        let held = |used: bool, service| used.then(|| self.keys(service)).unwrap_or_default();
+        (held(free, Service::Gemini).into_iter().map(Key::free))
+            .chain(held(paid, Service::GeminiPaid).into_iter().map(Key::paid))
+            .chain(
+                (held(relay, Service::GeminiRelay).into_iter())
+                    .filter_map(|key| Key::relay(key, base)),
+            )
+            .map(|key| key.ordered(order))
             .collect()
     }
 
@@ -971,6 +1024,8 @@ impl Preferences {
             Service::Gemini => "gemini",
             Service::Pexels => "pexels",
             Service::Pixabay => "pixabay",
+            Service::GeminiPaid => "geminiPaid",
+            Service::GeminiRelay => "geminiRelay",
         };
         let path = dirs.config.join(BEFORE);
         let held = std::fs::read(&path)
@@ -988,6 +1043,8 @@ impl Preferences {
             Service::Gemini => (&mut self.gemini_key, &mut self.gemini_more),
             Service::Pexels => (&mut self.pexels_key, &mut self.pexels_more),
             Service::Pixabay => (&mut self.pixabay_key, &mut self.pixabay_more),
+            Service::GeminiPaid => (&mut self.gemini_paid_key, &mut self.gemini_paid_more),
+            Service::GeminiRelay => (&mut self.gemini_relay_key, &mut self.gemini_relay_more),
         };
         (*held, *rest) = (first, more);
         self.save(dirs);
@@ -1807,6 +1864,9 @@ mod tests {
             pexels_key: Some("mine".into()),
             gemini_key: Some("mine too".into()),
             gemini_more: vec!["another".into()],
+            gemini_paid_key: Some("paid".into()),
+            gemini_relay_key: Some("passed on".into()),
+            gemini_relay_base: Some("https://a.example/v1".into()),
             footage_channels: vec!["@mine".into()],
             footage_avoided: vec!["VTV24".into()],
             magnetic: true,
@@ -1821,6 +1881,7 @@ mod tests {
         assert_eq!(after.locale.as_deref(), Some("vi"));
         assert_eq!(after.pexels_key.as_deref(), Some("mine"));
         assert_eq!(after.keys(Service::Gemini), ["mine too", "another"]);
+        assert_eq!(after.gemini().len(), 4, "paid for and passed on as well");
         assert_eq!(after.footage_avoided, ["VTV24"]);
         assert_eq!(after.footage_channels, ["@mine"]);
         assert!(!after.magnetic);
@@ -1836,6 +1897,16 @@ mod tests {
             ["another"],
             "gone for good"
         );
+        let fewer = Preferences {
+            gemini_off: [true, false, true],
+            ..after.clone()
+        };
+        assert_eq!(fewer.gemini().len(), 1, "only what was paid for");
+        let addressless = Preferences {
+            gemini_relay_key: Some("k".into()),
+            ..Preferences::default()
+        };
+        assert!(addressless.gemini().is_empty());
         assert!(!Preferences::can_give_back(&dirs));
         let _ = std::fs::remove_dir_all(&root);
     }

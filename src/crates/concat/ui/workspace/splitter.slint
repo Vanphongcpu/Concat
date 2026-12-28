@@ -5,10 +5,9 @@ import { Theme } from "../theme/theme.slint";
 
 // The drag handles between panes.
 //
-// Nothing is drawn until the pointer is on one. The panes either side already
-// have their own edges; a third line permanently between them is just noise.
-// What appears is the full length of the gutter, not a short grip in the
-// middle of it — a nub says "grab me here", and the whole edge is draggable.
+// A short grip in the middle is all that is drawn until the pointer is on one:
+// with nothing there at all, people took the edge for one that does not move.
+// What appears then is the full length of the gutter, all of it draggable.
 // Lime, like the active tools and the selection: grabbing a divider is an
 // action, and actions read lime everywhere else in the app.
 //
@@ -42,11 +41,22 @@ export component ColSplitter inherits Rectangle {
         animate opacity { duration: 100ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
     }
 
-    // A little wider than the gutter it sits in. Two more pixels a side costs
-    // the panes nothing they use and turns an 8px target into a 12px one.
+    // A short grip that is always there, for the edge to be found by.
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: 32px;
+        border-radius: 1.5px;
+        background: Theme.fg-dim;
+        opacity: (touch.has-hover || touch.pressed) ? 0 : 0.55;
+    }
+
+    // A little wider than the gutter it sits in. Three more pixels a side cost
+    // the panes nothing they use and turn an 8px target into a 14px one.
     touch := TouchArea {
-        x: -2px;
-        width: root.width + 4px;
+        x: -3px;
+        width: root.width + 6px;
         mouse-cursor: ew-resize;
 
         pointer-event(event) => {
@@ -79,9 +89,20 @@ export component RowSplitter inherits Rectangle {
         animate opacity { duration: 100ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
     }
 
+    // A short grip that is always there, for the edge to be found by.
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 32px;
+        height: 3px;
+        border-radius: 1.5px;
+        background: Theme.fg-dim;
+        opacity: (touch.has-hover || touch.pressed) ? 0 : 0.55;
+    }
+
     touch := TouchArea {
-        y: -2px;
-        height: root.height + 4px;
+        y: -3px;
+        height: root.height + 6px;
         mouse-cursor: ns-resize;
 
         pointer-event(event) => {

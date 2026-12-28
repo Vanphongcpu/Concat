@@ -107,6 +107,9 @@ const AVOIDED: usize = 200;
 /// which it is until someone picks.
 const STILLS: [f64; 4] = [0.0, 0.2, 0.34, 0.5];
 const STILLS_AT_FIRST: usize = 2;
+/// How many passages the whole is judged by: whoever does not stay past them
+/// sees nothing else.
+const EARLY: usize = 10;
 /// How many of YouTube's are offered for a passage in one language.
 const OFFERED: usize = 10;
 
@@ -143,6 +146,9 @@ struct Passage {
     nation: String,
     /// What else would stand for it, in English, a comma between two.
     signs: String,
+    /// What is not to be seen in it, and how easily one is wrong about it.
+    never: String,
+    level: script::Level,
     seconds: f64,
     /// None until it has been looked for.
     finds: Option<Vec<Find>>,
@@ -548,6 +554,8 @@ impl FootagePane {
                             who: passage.who.clone(),
                             nation: passage.nation.clone(),
                             signs: passage.signs.clone(),
+                            never: passage.never.clone(),
+                            level: passage.level,
                             seconds: passage.seconds,
                         },
                         scenes: (first.into_iter())
@@ -611,6 +619,8 @@ impl FootagePane {
                 who: written.who,
                 nation: written.nation,
                 signs: written.signs,
+                never: written.never,
+                level: written.level,
                 seconds: written.seconds,
                 finds: None,
                 busy: false,
@@ -947,14 +957,21 @@ impl FootagePane {
     /// does not say itself what to look for.
     fn split(&mut self, studio: &mut Studio) {
         self.stop_cutting();
+        gemini::begin();
         let text = self.script.text.clone();
         if script::written(&text) {
             self.cut_as(script::passages(&text), String::new(), studio);
             return;
         }
-        let keys = studio.prefs.keys(Service::Gemini);
+        let keys = studio.prefs.gemini();
         if keys.is_empty() || text.trim().is_empty() {
-            let note = tf("footage.geminiDidNot", &[&t("footage.geminiNoKey")]);
+            let none = studio.prefs.keys(Service::Gemini).is_empty();
+            let why = if none {
+                "footage.geminiNoKey"
+            } else {
+                "footage.keysOff"
+            };
+            let note = tf("footage.geminiDidNot", &[&t(why)]);
             self.cut_as(script::passages(&text), note, studio);
             return;
         }
@@ -1020,7 +1037,7 @@ impl FootagePane {
         );
         let mut used: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
         let mut tasks = Vec::new();
-        for passage in &mut self.script.passages {
+        for (nth, passage) in self.script.passages.iter_mut().enumerate() {
             for (video, span) in passage.used() {
                 used.entry(video).or_default().push(span);
             }
@@ -1050,6 +1067,9 @@ impl FootagePane {
                 who: passage.who.clone(),
                 nation: passage.nation.clone(),
                 signs: passage.signs.clone(),
+                never: passage.never.clone(),
+                level: passage.level,
+                early: nth < EARLY,
                 shots: shots(passage.seconds),
                 sought,
                 videos,
@@ -1381,7 +1401,7 @@ impl FootagePane {
             dirs,
             lines: self.most(),
             keys: [Source::Pexels, Source::Pixabay].map(|source| (source, keys_of(studio, source))),
-            gemini: studio.prefs.keys(Service::Gemini),
+            gemini: studio.prefs.gemini(),
             avoided: studio.prefs.footage_avoided.clone(),
             commons: studio.prefs.footage_commons,
             only: studio.prefs.keeps_to_channels(),
@@ -1895,7 +1915,7 @@ pub(super) struct Asker {
     /// How large a scene is cut at the most.
     pub(super) lines: u32,
     keys: [(Source, Vec<String>); 2],
-    pub(super) gemini: Vec<String>,
+    pub(super) gemini: Vec<gemini::Key>,
     /// The channels nothing is taken from.
     avoided: Vec<String>,
     /// Only what its maker lets others use, but for the favourite channels.

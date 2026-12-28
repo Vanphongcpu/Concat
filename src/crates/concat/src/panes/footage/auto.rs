@@ -40,7 +40,7 @@ use concat_host::footage::{self, Crop, Details, Tongue, Transcript, Trouble, Vid
 use concat_host::gemini::{self, Near};
 use concat_host::look::{self, Sheet};
 use concat_host::press;
-use concat_host::script::{self, Sort};
+use concat_host::script::{self, Level, Sort};
 use concat_host::stock::Item;
 
 use super::script::{Asker, Find, ScriptMsg, Sought};
@@ -66,7 +66,7 @@ const PLANNED: usize = 45;
 const PAPERED: usize = 9;
 /// How long a page of a paper is up at the least and at the most, and how long
 /// a few words are.
-const PAGES: (f64, f64) = (5.0, 13.0);
+const PAGES: (f64, f64) = (5.0, 16.0);
 const CARDS: f64 = 14.0;
 /// How many searches of channels are made for them at the most.
 const ASKED: usize = 40;
@@ -142,6 +142,11 @@ pub(super) struct Task {
     pub nation: String,
     /// What else would stand for it, in English, a comma between two.
     pub signs: String,
+    /// What is not to be seen in it, how easily one is wrong about it, and
+    /// whether it is among the first.
+    pub never: String,
+    pub level: Level,
+    pub early: bool,
     /// How many scenes it is to be shown in.
     pub shots: usize,
     pub sought: Sought,
@@ -934,12 +939,23 @@ impl Sieve<'_> {
         open: Vec<Open>,
         first: bool,
     ) -> Result<Vec<Open>, Failed> {
+        let why_not = |one: &Open, why: &str| {
+            log::info!("footage: passage {}: no paper: {why}", one.task.id);
+        };
         let fits = |one: &Open| {
             let seconds = one.task.sought.seconds;
-            !one.plan.paper.is_empty()
-                && (!first || one.plan.first)
-                && (PAGES.0..=PAGES.1).contains(&seconds)
-                && self.room_to_draw(one.task.id)
+            if one.plan.paper.is_empty() || first && !one.plan.first {
+                return false;
+            }
+            if !(PAGES.0..=PAGES.1).contains(&seconds) {
+                why_not(one, &format!("{seconds:.1} s is no time for it"));
+                return false;
+            }
+            if !self.room_to_draw(one.task.id) {
+                why_not(one, "two are drawn beside it");
+                return false;
+            }
+            true
         };
         let (scenes, mut lacking): (Vec<Open>, Vec<Open>) = open.into_iter().partition(fits);
         if scenes.is_empty() || concat_host::drawn::browser().is_none() {
@@ -952,33 +968,69 @@ impl Sieve<'_> {
         let stop = &*asker.stop;
         while !scenes.is_empty() {
             let few: Vec<Open> = scenes.drain(..scenes.len().min(PAPERED)).collect();
-            let mut asked: Vec<gemini::Borne> = Vec::new();
+            // The headlines first, for whoever reads them to say which may
+            // have it; then those alone are opened.
+            let mut heads: Vec<Vec<press::Head>> = Vec::new();
             for part in few.chunks(3) {
                 let found: Vec<_> = std::thread::scope(|scope| {
                     let hands: Vec<_> = (part.iter())
-                        .map(|one| {
-                            let (plan, nation) = (&one.plan, &one.task.nation);
-                            scope.spawn(move || press::pieces(&plan.paper, nation, 3, stop))
-                        })
+                        .map(|one| scope.spawn(|| press::heads(&one.plan.paper, stop)))
                         .collect();
                     hands.into_iter().map(|hand| hand.join()).collect()
                 });
                 halted(asker)?;
                 for (one, found) in part.iter().zip(found) {
-                    let pieces = match found {
-                        Ok(Ok(pieces)) => pieces,
+                    heads.push(match found {
+                        Ok(Ok(heads)) => heads,
                         Ok(Err(why)) => {
                             log::info!("footage: no papers for {:?}: {why:?}", one.plan.paper);
                             Vec::new()
                         }
                         Err(_) => Vec::new(),
-                    };
-                    asked.push(gemini::Borne {
-                        text: one.task.text.clone(),
-                        want: one.plan.want.clone(),
-                        pieces,
                     });
                 }
+            }
+            let titles: Vec<(String, String, Vec<String>)> = (few.iter().zip(&heads))
+                .map(|(one, heads)| {
+                    let titles = (heads.iter())
+                        .map(|head| format!("{} {}", head.title, head.day))
+                        .collect();
+                    (one.task.text.clone(), one.plan.want.clone(), titles)
+                })
+                .collect();
+            let likely = if heads.iter().all(Vec::is_empty) {
+                vec![Vec::new(); few.len()]
+            } else {
+                match gemini::headed(&asker.gemini, self.about, &titles, stop) {
+                    Ok(likely) => likely,
+                    Err(why) => {
+                        halted(asker)?;
+                        log::warn!("footage: the headlines were not read: {why:?}");
+                        // The nearest by their words, then.
+                        (heads.iter())
+                            .map(|heads| (0..heads.len().min(3)).collect())
+                            .collect()
+                    }
+                }
+            };
+            let mut asked: Vec<gemini::Borne> = Vec::new();
+            for ((one, heads), likely) in few.iter().zip(&heads).zip(&likely) {
+                let likely: Vec<press::Head> = (likely.iter())
+                    .filter_map(|at| heads.get(*at).cloned())
+                    .collect();
+                log::info!(
+                    "footage: passage {}: {:?}: {} headlines, {} opened",
+                    one.task.id,
+                    one.plan.paper,
+                    heads.len(),
+                    likely.len()
+                );
+                asked.push(gemini::Borne {
+                    text: one.task.text.clone(),
+                    want: one.plan.want.clone(),
+                    pieces: press::read_all(&likely, stop),
+                });
+                halted(asker)?;
             }
             let quotes = if asked.iter().all(|one| one.pieces.is_empty()) {
                 vec![None; few.len()]
@@ -1017,25 +1069,44 @@ impl Sieve<'_> {
             }
             let mut held: HashSet<String> = HashSet::new();
             for ((one, asked), quote) in few.into_iter().zip(asked).zip(quotes) {
-                let shown = quote.and_then(|(at, quote)| {
+                let shown = (|| {
+                    let Some((at, quote)) = quote else {
+                        why_not(
+                            &one,
+                            if asked.pieces.is_empty() {
+                                "none was found"
+                            } else {
+                                "none that was read bears it out"
+                            },
+                        );
+                        return None;
+                    };
                     let piece = asked.pieces.get(at)?;
                     let card = Card::Page {
                         link: piece.link.clone(),
                         quote: quote.clone(),
                     }
-                    .fitted(one.task.sought.seconds)?;
+                    .fitted(one.task.sought.seconds);
+                    let Some(card) = card else {
+                        why_not(&one, "more words than there is time to read");
+                        return None;
+                    };
                     // The same words are not marked twice.
-                    let new = held.insert(quote.clone());
-                    let may = new && self.room_to_draw(one.task.id);
-                    let there = may
-                        && concat_host::drawn::can_be_shown(
-                            self.reader.dirs,
-                            &piece.link,
-                            &quote,
-                            stop,
-                        );
-                    there.then(|| (card, piece.clone(), quote))
-                });
+                    if !held.insert(quote.clone()) {
+                        why_not(&one, "the same words are up already");
+                        return None;
+                    }
+                    if !self.room_to_draw(one.task.id) {
+                        why_not(&one, "two are drawn beside it");
+                        return None;
+                    }
+                    let dirs = self.reader.dirs;
+                    if !concat_host::drawn::can_be_shown(dirs, &piece.link, &quote, stop) {
+                        why_not(&one, "its page would not be photographed");
+                        return None;
+                    }
+                    Some((card, piece.clone(), quote))
+                })();
                 halted(asker)?;
                 let Some((card, piece, quote)) = shown else {
                     lacking.push(one);
@@ -1079,7 +1150,10 @@ impl Sieve<'_> {
                     && self.room_to_draw(one.task.id);
             let own = one.plan.card.clone().filter(|_| may);
             // Sooner than nothing at all, what is said itself.
-            let spoken = || Card::spoken(&one.task.text).filter(|_| last);
+            let spoken = || {
+                (Card::lined(one.plan.say.clone()).or_else(|| Card::spoken(&one.task.text)))
+                    .filter(|_| last)
+            };
             let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
             let mut new = |card: &Card| written.insert(card.told().to_lowercase());
             let card = own.filter(&mut new).or_else(|| spoken().filter(&mut new));
@@ -1135,21 +1209,60 @@ impl Sieve<'_> {
                 return Ok(found);
             }
         };
-        let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
-        for ((one, fits), found) in few.iter().zip(fits).zip(&mut found) {
+        let mut held = Vec::new();
+        for (nth, (one, fits)) in few.iter().zip(fits).enumerate() {
             let mut offered: Vec<Offered> = (fits.iter())
                 .filter(|fit| fit.fit >= FITS + 15)
                 .filter_map(|fit| weigh(one, fit, sources.get(fit.sheet)?, None))
                 .collect();
             offered.sort_by_key(|one| -one.worth);
-            *found = offered.into_iter().find_map(|one| match one.shot {
+            let photo = offered.into_iter().find_map(|one| match one.shot {
                 Shot::Tube(chosen) => {
                     let video = &chosen.details.video;
                     let url = video.still.as_ref()?.url.clone();
-                    written.insert(url).then(|| video.clone())
+                    let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
+                    written.insert(url.clone()).then(|| (url, video.clone()))
                 }
                 Shot::Film(..) => None,
             });
+            if let Some((url, video)) = photo
+                && let Ok(frame) = concat_host::stock::picture(self.reader.dirs, &url, 960)
+                && let Some(sheet) = look::strip(&[(0.0, frame)])
+            {
+                let scene = gemini::Needed {
+                    from: video.title.clone(),
+                    ..needed(&one.task)
+                };
+                held.push((nth, video, (scene, sheet)));
+            }
+        }
+        halted(asker)?;
+        if held.is_empty() {
+            return Ok(found);
+        }
+        // Seen large before it stands under words: of another country, or
+        // with writing of its own, it is worse than paper.
+        let scenes: Vec<_> = held.iter().map(|(_, _, scene)| scene.clone()).collect();
+        let said = gemini::checked(&asker.gemini, self.about, &scenes, &asker.stop);
+        halted(asker)?;
+        match said {
+            Ok(said) => {
+                for ((nth, video, _), said) in held.into_iter().zip(said) {
+                    let right = said.as_ref().is_some_and(|said| {
+                        said.ok && said.band.is_none() && said.reads.chars().count() < 12
+                    });
+                    if right {
+                        found[nth] = Some(video);
+                    } else {
+                        log::info!(
+                            "footage: passage {}: not under words: {:?}",
+                            few[nth].task.id,
+                            said.map(|said| said.seen)
+                        );
+                    }
+                }
+            }
+            Err(why) => log::warn!("footage: the photographs were not looked at: {why:?}"),
         }
         Ok(found)
     }
@@ -2171,6 +2284,8 @@ impl Sieve<'_> {
                         ok: like.is_some_and(|like| like >= eye::LIKE),
                         logo: None,
                         band: None,
+                        cuts: false,
+                        doubt: true,
                         seen: format!("{like:?} by this machine"),
                         reads: String::new(),
                         sure: false,
@@ -2202,6 +2317,9 @@ impl Sieve<'_> {
             framed: HashSet<usize>,
             /// One of them is to be.
             again: bool,
+            /// A video that was right but for the words over it there:
+            /// another moment of it first.
+            same: Option<String>,
             /// Looked at and passed, or not to be looked at.
             done: bool,
         }
@@ -2224,11 +2342,14 @@ impl Sieve<'_> {
                 taken,
                 framed: HashSet::new(),
                 again: false,
+                same: None,
                 done: false,
             })
             .collect();
         while !all.is_empty() {
             let mut few: Vec<Cutting> = all.drain(..all.len().min(CUT)).collect();
+            // Those whose words were seen to, by their places among these.
+            let mut bands: HashSet<(i32, usize)> = HashSet::new();
             self.doing(tf("footage.doCut", &[&few.len()]));
             for turn in 0..TRIES {
                 // Of a library's film a small one does to look at: it is
@@ -2327,24 +2448,43 @@ impl Sieve<'_> {
                                 Shot::Film(_, sure) => *sure = false,
                             }
                         }
-                        // Words somebody put along its side are cut away, once;
-                        // where they cannot be, it gives way to another.
+                        // Words somebody put along its side are cut away. Where
+                        // a head would go with them another moment of the video
+                        // may be free of them; else they are put out of focus.
                         if let Some((edge, size)) = said.band
                             && said.ok
                             && asker.reframe
+                            && bands.insert((one.open.task.id, place.1))
                         {
-                            let may = turn + 1 < TRIES && one.framed.insert(place.1);
-                            let crop = match &mut one.offered[place.1].shot {
-                                Shot::Tube(chosen) if may => {
+                            let id = one.offered[place.1].place().0.to_owned();
+                            let other = turn + 1 < TRIES
+                                && (one.offered.iter().enumerate()).any(|(at, other)| {
+                                    !one.tried.contains(&at) && other.place().0 == id
+                                });
+                            let done = match &mut one.offered[place.1].shot {
+                                Shot::Tube(chosen) => {
                                     let held = chosen.details.video.crop;
-                                    let crop = Crop::less(held, edge, size + 0.02);
-                                    crop.map(|crop| (chosen, crop))
+                                    let less =
+                                        Crop::less(held, edge, size + 0.02, Crop::LEAST_WORDS);
+                                    let video = &mut Arc::make_mut(&mut chosen.details).video;
+                                    match less.filter(|_| !said.cuts) {
+                                        Some(crop) => {
+                                            video.crop = Some(crop);
+                                            Some("its words are cut away")
+                                        }
+                                        None if other => None,
+                                        None => {
+                                            video.soft = Some((edge, size + 0.02));
+                                            Some("its words are out of focus")
+                                        }
+                                    }
                                 }
-                                _ => None,
+                                Shot::Film(..) => None,
                             };
-                            match crop {
-                                Some((chosen, crop)) => {
-                                    Arc::make_mut(&mut chosen.details).video.crop = Some(crop);
+                            match done {
+                                Some(done) => {
+                                    said.seen.push_str(", ");
+                                    said.seen.push_str(done);
                                     if *fresh {
                                         super::forget_cut(path);
                                     }
@@ -2352,6 +2492,7 @@ impl Sieve<'_> {
                                 }
                                 None => {
                                     said.ok = false;
+                                    one.same = Some(id);
                                     said.seen.push_str(", its words cannot be cut away");
                                 }
                             }
@@ -2427,7 +2568,12 @@ impl Sieve<'_> {
                                 let place = one.offered[*at].place();
                                 free(&used, place, each) && !often(&used, place.0, self.most())
                             })
-                            .max_by_key(|at| one.offered[*at].worth_for(each));
+                            .max_by_key(|at| {
+                                let offered = &one.offered[*at];
+                                let same = one.same.as_deref() == Some(offered.place().0);
+                                (same, offered.worth_for(each))
+                            });
+                        one.same = None;
                         match next {
                             Some(next) => {
                                 let (id, at) = one.offered[next].place();
@@ -3141,6 +3287,9 @@ fn needed(task: &Task) -> gemini::Needed {
         seconds: task.sought.seconds,
         from: String::new(),
         event: task.sort == Sort::Event,
+        never: task.never.clone(),
+        level: task.level,
+        early: task.early,
     }
 }
 

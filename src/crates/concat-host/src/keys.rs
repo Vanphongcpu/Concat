@@ -71,10 +71,10 @@ fn refuse(key: &str) {
 /// `ask` with the first of `keys` that is not turned away, as `wrong` tells
 /// an answer; those turned away before are only asked when all were. None
 /// without a key.
-pub fn each<T, E>(
-    keys: &[String],
+pub fn each<K: AsRef<str>, T, E>(
+    keys: &[K],
     wrong: impl Fn(&E) -> bool,
-    ask: impl FnMut(&str) -> Result<T, E>,
+    mut ask: impl FnMut(&str) -> Result<T, E>,
 ) -> Option<Result<T, E>> {
     let told = |why: &E| {
         if wrong(why) {
@@ -83,18 +83,17 @@ pub fn each<T, E>(
             Told::Stands
         }
     };
-    each_told(keys, told, ask)
+    each_told(keys, told, |key| ask(key.as_ref()))
 }
 
 /// [`each`] for a service that tells a key used up from one that is broken.
-pub fn each_told<T, E>(
-    keys: &[String],
+pub fn each_told<K: AsRef<str>, T, E>(
+    keys: &[K],
     told: impl Fn(&E) -> Told,
-    mut ask: impl FnMut(&str) -> Result<T, E>,
+    mut ask: impl FnMut(&K) -> Result<T, E>,
 ) -> Option<Result<T, E>> {
-    let fresh: Vec<&String> = keys
-        .iter()
-        .filter(|key| !refused(key) && !drained(key))
+    let fresh: Vec<&K> = (keys.iter())
+        .filter(|key| !refused((*key).as_ref()) && !drained((*key).as_ref()))
         .collect();
     let turn = if fresh.is_empty() {
         keys.iter().collect()
@@ -107,11 +106,11 @@ pub fn each_told<T, E>(
         match answer.as_ref().err().map(&told) {
             Some(Told::Broken) => {
                 log::warn!("keys: one was turned away; the next is asked, if there is one");
-                refuse(key);
+                refuse(key.as_ref());
             }
             Some(Told::Drained) => {
                 log::warn!("keys: what was paid for one is used up; the next is asked");
-                drain(key);
+                drain(key.as_ref());
             }
             _ => return Some(answer),
         }
@@ -147,7 +146,7 @@ mod tests {
             each(&one, wrong, |_| Err::<(), _>("wrong")),
             Some(Err("wrong"))
         );
-        assert_eq!(each(&[], wrong, |_| Ok(())), None);
+        assert_eq!(each(&[] as &[String], wrong, |_| Ok(())), None);
     }
 
     #[test]
@@ -158,9 +157,9 @@ mod tests {
             _ => Told::Stands,
         };
         let mut asked = Vec::new();
-        let mut ask = |key: &str| {
-            asked.push(key.to_owned());
-            match key {
+        let mut ask = |key: &String| {
+            asked.push(key.clone());
+            match key.as_str() {
                 "p-one" => Err("drained"),
                 "p-two" => Ok(()),
                 _ => Err("spent"),

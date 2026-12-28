@@ -7,6 +7,8 @@
 use crate::ui::{DockDivider, DockSide, PaneKind, SeatBox};
 
 pub const SEAT_MIN_W: f32 = 240.0;
+/// The same for the inspector.
+pub const SEAT_MIN_DETAIL: f32 = 170.0;
 pub const SEAT_MIN_H: f32 = 140.0;
 /// The floor that holds where the one above cannot: enough of a seat left to
 /// find its corner button with, which is the only way back from a layout that

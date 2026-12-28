@@ -106,6 +106,16 @@ pub enum FootageMsg {
     KeysAdded(i32, String),
     KeyRemoved(i32, i32),
     KeyPage(i32),
+    /// Where the keys bought of a shop go.
+    RelayBase(String),
+    /// Whether the keys to a place in `Service::ALL` open anything, and what
+    /// came of asking.
+    KeysTried(i32),
+    KeysAnswered(String),
+    /// Whether the free keys to Gemini, those paid for or a shop's are used.
+    KeysUsed(i32, bool),
+    /// In what order they are, a place in `Order::ALL`.
+    KeysOrder(i32),
     ChannelEdited(String),
     FormPicked(i32),
     AgePicked(i32),
@@ -249,6 +259,9 @@ pub struct FootagePane {
     /// How many bytes the library takes, as it was last weighed.
     weight: u64,
     script: script::Script,
+    /// The keys that were paid for are being tried, and what came of it.
+    trying: bool,
+    tried: String,
     /// The small pictures here, and those asked for. Behind a cell, since
     /// a picture is asked for by the row that shows it.
     pictures: RefCell<HashMap<String, slint::Image>>,
@@ -259,6 +272,25 @@ pub struct FootagePane {
     /// Something changed since the rows were last made: they are made on
     /// every publish otherwise, and a publish is every frame of playback.
     dirty: Cell<bool>,
+}
+
+/// What the keys to Gemini were used for since the narration was cut, a line
+/// for each kind; nothing before that.
+fn spent() -> String {
+    let [free, paid, relay] = concat_host::gemini::used();
+    let mut lines = Vec::new();
+    if free.questions > 0 {
+        lines.push(tf("footage.usedFree", &[&free.questions]));
+    }
+    if paid.questions > 0 {
+        let cost = format!("{:.2}", paid.cost);
+        lines.push(tf("footage.usedBought", &[&paid.questions, &cost]));
+    }
+    if relay.questions > 0 {
+        let tokens = format!("{:.1}", relay.tokens as f64 / 1e6);
+        lines.push(tf("footage.usedRelay", &[&relay.questions, &tokens]));
+    }
+    lines.join("\n")
 }
 
 fn marked(path: &Path) -> u64 {
@@ -381,14 +413,85 @@ impl FootagePane {
             }
             FootageMsg::KeyPage(service) => {
                 let page = match Service::ALL.get(service.max(0) as usize) {
-                    Some(Service::Gemini) => Some(concat_host::gemini::KEY_PAGE),
+                    Some(Service::Gemini | Service::GeminiPaid) => {
+                        Some(concat_host::gemini::KEY_PAGE)
+                    }
                     Some(Service::Pexels) => Source::Pexels.key_page(),
                     Some(Service::Pixabay) => Source::Pixabay.key_page(),
-                    None => None,
+                    Some(Service::GeminiRelay) | None => None,
                 };
                 if let Some(page) = page {
                     visit(page, studio);
                 }
+            }
+            FootageMsg::RelayBase(text) => {
+                let text = text.trim();
+                if !text.is_empty() && concat_host::gemini::relay_at(text).is_none() {
+                    studio.notify(&t("footage.relayBad"), true);
+                    return;
+                }
+                self.tried.clear();
+                studio.prefs.gemini_relay_base = (!text.is_empty()).then(|| text.to_owned());
+                studio.prefs.save(&studio.host.dirs);
+            }
+            FootageMsg::KeysTried(service) => {
+                if self.trying {
+                    return;
+                }
+                let relay = Service::ALL.get(service.max(0) as usize) == Some(&Service::GeminiRelay);
+                // Whether they are used or not.
+                let mut held = studio.prefs.clone();
+                held.gemini_off = [false; 3];
+                let keys: Vec<_> = (held.gemini().into_iter())
+                    .filter(|key| {
+                        if relay {
+                            key.is_relayed()
+                        } else {
+                            key.is_paid()
+                        }
+                    })
+                    .collect();
+                if keys.is_empty() {
+                    self.tried = t("footage.relayMissing");
+                    return;
+                }
+                self.trying = true;
+                self.tried.clear();
+                std::thread::spawn(move || {
+                    let said: Vec<String> = (keys.iter())
+                        .map(|key| match concat_host::gemini::tried(key) {
+                            Ok(tried) if tried.sees => tf("footage.keyWorks", &[&tried.model]),
+                            Ok(tried) => tf("footage.keyWorksBlind", &[&tried.model]),
+                            Err(why) => script::gemini_words(&why),
+                        })
+                        .enumerate()
+                        .map(|(nth, said)| {
+                            if keys.len() > 1 {
+                                format!("{}. {said}", nth + 1)
+                            } else {
+                                said
+                            }
+                        })
+                        .collect();
+                    crate::host::on_ui(move |studio, _, _| {
+                        let msg = FootageMsg::KeysAnswered(said.join("\n"));
+                        studio.handle(Msg::Footage(msg));
+                    });
+                });
+            }
+            FootageMsg::KeysUsed(kind, on) => {
+                if let Some(off) = studio.prefs.gemini_off.get_mut(kind.max(0) as usize) {
+                    *off = !on;
+                    studio.prefs.save(&studio.host.dirs);
+                }
+            }
+            FootageMsg::KeysOrder(order) => {
+                studio.prefs.gemini_order = order.clamp(0, 2) as u8;
+                studio.prefs.save(&studio.host.dirs);
+            }
+            FootageMsg::KeysAnswered(said) => {
+                self.trying = false;
+                self.tried = said;
             }
             FootageMsg::ChannelEdited(channel) => self.channel = channel,
             FootageMsg::FormPicked(form) => {
@@ -1326,6 +1429,27 @@ impl FootagePane {
         let source = self.source();
         page.set_keyless(self.keyless);
         page.set_gemini_keys(key_rows(studio, Service::Gemini));
+        page.set_bought_keys(key_rows(studio, Service::GeminiPaid));
+        page.set_relay_keys(key_rows(studio, Service::GeminiRelay));
+        page.set_relay_base(
+            (studio.prefs.gemini_relay_base.clone())
+                .unwrap_or_default()
+                .into(),
+        );
+        let [free, paid, relay] = studio.prefs.gemini_off.map(|off| !off);
+        page.set_uses_free(free);
+        page.set_uses_bought(paid);
+        page.set_uses_relay(relay);
+        page.set_keys_order(i32::from(studio.prefs.gemini_order.min(2)));
+        page.set_keys_off(
+            studio.prefs.gemini().is_empty()
+                && [Service::Gemini, Service::GeminiPaid, Service::GeminiRelay]
+                    .iter()
+                    .any(|service| !studio.prefs.keys(*service).is_empty()),
+        );
+        page.set_keys_spent(spent().into());
+        page.set_trying(self.trying);
+        page.set_tried(self.tried.as_str().into());
         page.set_pexels_keys(key_rows(studio, Service::Pexels));
         page.set_pixabay_keys(key_rows(studio, Service::Pixabay));
         page.set_room_taken(format!("{:.1}", self.weight as f64 / 1e9).into());
