@@ -93,6 +93,8 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 - Nhiều luồng ghi cùng một tệp ảnh trên Windows thì có luồng bị từ chối.
 - `Can't write packet with unknown timestamp` khi chép nguyên luồng H.264: đã thêm `-fflags +genpts`, bản 17
   **vẫn còn gặp 8 lần**; app nén lại nên cảnh vẫn ra, chỉ chậm hơn. Chưa sửa xong.
+- Kéo thanh thời gian lúc đang phát: mỗi lần chuột nhích là nhảy chỗ, mẩu tiếng 10 mili giây nối gắt thành tiếng rè. Mọi
+  chỗ nhảy phải qua `Deck` trong `playback.rs`.
 - Tiêu đề, mô tả, ảnh bìa của phim trước dính sang phim sau: bật tự đăng là lên kênh sai tên. Đã gửi rồi thì phim khác bỏ đi.
 - Xóa ở "Phương tiện" chỉ bỏ khỏi dự án, kho vẫn đầy: người dùng coi đó là lỗi.
 

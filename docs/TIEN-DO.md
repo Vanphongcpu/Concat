@@ -31,6 +31,8 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
   thì gửi tiếp chỗ dở; xuất phim nữa khi đang đăng thì xếp hàng.
 - Bớt chờ: model nhỏ báo bận thì cho nghỉ 45 giây và hỏi model kia ngay; câu bị treo chờ 50–75 giây thay vì 100; YouTube
   chặn 4 lần liền thì để yên 4 phút, dùng nguồn khác.
+- Hết tiếng rè khi kéo thanh thời gian lúc đang phát: đang kéo thì im, dừng tay thì phát lại; phát, dừng, nhảy chỗ đều có
+  mép êm 5 mili giây.
 - **Chưa thử thật**: đăng bằng tài khoản Google thật, khóa thật của shop, số phút bớt được trên một bài thật.
 
 ## Thời gian đi đâu (đo từ nhật ký, phút, ước tính)

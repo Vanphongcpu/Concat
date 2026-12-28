@@ -1677,6 +1677,166 @@ fn build_stream(
     }
 }
 
+/// What is heard of the clips from one sample to the next: where it is, and
+/// how a jump is made without being heard as one. Dragged, the playhead jumps
+/// with every move of the mouse, and slices of a hundredth of a second set
+/// end to end are a harsh buzz whatever is in them.
+struct Deck {
+    clips: Vec<ActiveClip>,
+    playing: bool,
+    position: f64,
+    /// Where the last Play or seek put the playhead: the clock holds there
+    /// until the sound from it reaches the speakers.
+    floor: f64,
+    /// Seconds a sample of the device's.
+    step: f64,
+    /// How much of the sound is let through, up from nothing after a jump.
+    level: f32,
+    /// What was playing before the jump, on its way out.
+    tail: Option<(f64, f32)>,
+    /// Seconds still to be silent.
+    hush: f64,
+    /// Seconds since the last seek, and since a Play last started.
+    settled: f64,
+    held: f64,
+    /// Where a Play is to go once what plays has been heard for a moment.
+    next: Option<f64>,
+}
+
+impl Deck {
+    /// How long a sound takes to come and go.
+    const EDGE: f64 = 0.005;
+    /// Seeks closer together than this are a drag, silent until it rests.
+    const DRAG: f64 = 0.25;
+    const REST: f64 = 0.15;
+    /// The least that is played of a place before going to another.
+    const HEARD: f64 = 0.08;
+
+    fn new(clips: Vec<ActiveClip>, playing: bool, position: f64, step: f64) -> Self {
+        Deck {
+            clips,
+            playing,
+            position,
+            floor: position,
+            step,
+            level: 0.0,
+            tail: None,
+            hush: 0.0,
+            settled: f64::MAX,
+            held: 0.0,
+            next: None,
+        }
+    }
+
+    /// Leaves what plays to fade, and is at `at`.
+    fn jump(&mut self, at: f64) {
+        self.leave();
+        self.position = at;
+        self.floor = at;
+        self.next = None;
+    }
+
+    fn leave(&mut self) {
+        if self.playing && self.tail.is_none_or(|(_, level)| level < self.level) {
+            self.tail = Some((self.position, self.level));
+        }
+        self.level = 0.0;
+    }
+
+    fn told(&mut self, message: Msg) {
+        match message {
+            Msg::SetClips(next) => self.clips = next,
+            Msg::Play(at) if self.playing && self.held < Self::HEARD => self.next = Some(at),
+            Msg::Play(at) => {
+                self.jump(at);
+                self.playing = true;
+                self.held = 0.0;
+                self.hush = 0.0;
+            }
+            Msg::Pause => {
+                self.leave();
+                self.playing = false;
+                self.next = None;
+            }
+            Msg::Seek(at) => {
+                self.jump(at);
+                if self.settled < Self::DRAG {
+                    self.hush = Self::REST;
+                }
+                self.settled = 0.0;
+            }
+        }
+    }
+
+    /// Nothing is to be heard, now or on its way out.
+    fn is_still(&self) -> bool {
+        !self.playing && self.tail.is_none()
+    }
+
+    /// The next sample, left and right.
+    fn sample(&mut self) -> (f32, f32) {
+        let edge = (self.step / Self::EDGE) as f32;
+        self.settled += self.step;
+        if self.held >= Self::HEARD
+            && let Some(at) = self.next
+        {
+            self.jump(at);
+            self.held = 0.0;
+        }
+        let (mut left, mut right) = (0.0, 0.0);
+        if self.playing {
+            self.held += self.step;
+            if self.hush > 0.0 {
+                self.hush -= self.step;
+            } else {
+                self.level = (self.level + edge).min(1.0);
+            }
+            if self.level > 0.0 {
+                let mixed = mixed(&self.clips, self.position);
+                left = mixed.0 * self.level;
+                right = mixed.1 * self.level;
+            }
+            self.position += self.step;
+        }
+        if let Some((at, level)) = self.tail {
+            let mixed = mixed(&self.clips, at);
+            left += mixed.0 * level;
+            right += mixed.1 * level;
+            let level = level - edge;
+            self.tail = (level > 0.0).then_some((at + self.step, level));
+        }
+        (left, right)
+    }
+}
+
+/// All of `clips` at `position`, left and right.
+fn mixed(clips: &[ActiveClip], position: f64) -> (f32, f32) {
+    let mut left = 0.0f32;
+    let mut right = 0.0f32;
+    for clip in clips {
+        let local = position - clip.start;
+        if local < 0.0 || local >= clip.duration {
+            continue;
+        }
+        let gain = gain_at(clip, local);
+        if gain <= 0.0 {
+            continue;
+        }
+
+        // Linear interpolation across the 48k source grid - exact when the
+        // device runs at 48k, inaudibly close when it does not.
+        let read = local * f64::from(PCM_RATE);
+        let index = read.floor() as i64 + clip.lead;
+        let fraction = (read - read.floor()) as f32;
+        let pcm = &clip.pcm;
+        left += gain
+            * (pcm.sample(index, 0) * (1.0 - fraction) + pcm.sample(index + 1, 0) * fraction);
+        right += gain
+            * (pcm.sample(index, 1) * (1.0 - fraction) + pcm.sample(index + 1, 1) * fraction);
+    }
+    (left, right)
+}
+
 fn stream_for<T>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
@@ -1695,12 +1855,12 @@ where
 
     // Seed from the world as it is, not from zero: a stream rebuilt mid-
     // playback resumes the same clips at the shared clock's position.
-    let mut clips: Vec<ActiveClip> = locked(last_active).clone();
-    let mut playing = shared.playing.load(Ordering::Relaxed);
-    let mut position = shared.position();
-    // Where the last Play or seek put the playhead: the clock holds there
-    // until the sound from it reaches the speakers.
-    let mut floor = position;
+    let mut deck = Deck::new(
+        locked(last_active).clone(),
+        shared.playing.load(Ordering::Relaxed),
+        shared.position(),
+        step,
+    );
 
     let failed = Arc::new(AtomicBool::new(false));
     let rx = Arc::clone(rx);
@@ -1719,67 +1879,28 @@ where
                 // and then this callback is on its way out anyway.
                 if let Ok(receiver) = rx.try_lock() {
                     while let Ok(message) = receiver.try_recv() {
-                        match message {
-                            Msg::SetClips(next) => clips = next,
-                            Msg::Play(at) => {
-                                position = at;
-                                floor = at;
-                                playing = true;
-                            }
-                            Msg::Pause => playing = false,
-                            Msg::Seek(at) => {
-                                position = at;
-                                floor = at;
-                                sought = true;
-                            }
-                        }
+                        sought |= matches!(message, Msg::Seek(_));
+                        deck.told(message);
                     }
                 }
 
-                if !playing {
+                if deck.is_still() {
                     // A paused seek must reach the shared clock - the playing
                     // store below never runs. Only on an actual seek, so this
                     // silent branch cannot overwrite a fresher play() store
                     // with its own stale idea of the position.
                     if sought {
-                        shared.stamp(position);
+                        shared.stamp(deck.position);
                     }
                     data.fill(T::from_sample(0.0));
                     return;
                 }
 
                 let silent = shared.muted.load(Ordering::Relaxed);
-                let begun = position;
+                let begun = deck.position;
                 let (mut loudest_left, mut loudest_right) = (0.0f32, 0.0f32);
                 for frame in data.chunks_mut(channels) {
-                    let mut left = 0.0f32;
-                    let mut right = 0.0f32;
-
-                    for clip in &clips {
-                        let local = position - clip.start;
-                        if local < 0.0 || local >= clip.duration {
-                            continue;
-                        }
-                        let gain = gain_at(clip, local);
-                        if gain <= 0.0 {
-                            continue;
-                        }
-
-                        // Linear interpolation across the 48k source grid -
-                        // exact when the device runs at 48k, inaudibly close
-                        // when it does not.
-                        let read = local * f64::from(PCM_RATE);
-                        let index = read.floor() as i64 + clip.lead;
-                        let fraction = (read - read.floor()) as f32;
-                        let pcm = &clip.pcm;
-                        left += gain
-                            * (pcm.sample(index, 0) * (1.0 - fraction)
-                                + pcm.sample(index + 1, 0) * fraction);
-                        right += gain
-                            * (pcm.sample(index, 1) * (1.0 - fraction)
-                                + pcm.sample(index + 1, 1) * fraction);
-                    }
-
+                    let (mut left, mut right) = deck.sample();
                     if silent {
                         left = 0.0;
                         right = 0.0;
@@ -1795,8 +1916,6 @@ where
                     for extra in frame.iter_mut().skip(2) {
                         *extra = T::from_sample(0.0);
                     }
-
-                    position += step;
                 }
 
                 // One writer, so a load and a store keep the larger without
@@ -1811,6 +1930,15 @@ where
                     }
                 }
 
+                // Paused, with the last of the sound going out: the clock is
+                // where the window put it.
+                if !deck.playing {
+                    if sought {
+                        shared.stamp(deck.position);
+                    }
+                    return;
+                }
+
                 // The clock is what the speakers are saying: this buffer's
                 // first sample reaches them when the device says, so what
                 // is heard now is that far before it.
@@ -1819,7 +1947,7 @@ where
                     .playback
                     .duration_since(stamp.callback)
                     .min(MOST_AHEAD);
-                shared.stamp_heard(begun - ahead.as_secs_f64(), floor);
+                shared.stamp_heard(begun - ahead.as_secs_f64(), deck.floor);
             },
             {
                 let events = Arc::clone(events);
@@ -2173,6 +2301,84 @@ mod tests {
         assert_eq!(super::gain_at(&clip, 0.5), 1.0);
         assert_eq!(super::gain_at(&clip, 1.5), 0.0, "the stretch plays here");
         assert_eq!(super::gain_at(&clip, 2.0), 1.0);
+    }
+
+    /// A deck ten seconds into a minute of an even tone, playing.
+    fn deck(name: &str) -> super::Deck {
+        let path = std::env::temp_dir().join(format!("concat-{name}-{}.wav", std::process::id()));
+        let mut file = std::fs::File::create(&path).expect("a file");
+        let mut wav = super::WavWriter::start(&mut file).expect("a header");
+        let tone: Vec<u8> = (0..48_000 * 60)
+            .flat_map(|at| {
+                let turn = f64::from(at) * 200.0 / 48_000.0 * std::f64::consts::TAU;
+                let [low, high] = ((turn.sin() * 16_000.0) as i16).to_le_bytes();
+                [low, high, low, high]
+            })
+            .collect();
+        wav.write(&mut file, &tone).expect("writes");
+        wav.finish(&mut file).expect("finishes");
+        let clip = super::ActiveClip {
+            start: 0.0,
+            duration: 60.0,
+            volume: 1.0,
+            volume_curve: super::Track::default(),
+            fade_in: 0.0,
+            fade_out: 0.0,
+            pcm: std::sync::Arc::new(super::Pcm::open(&path).expect("the tone")),
+            lead: 0,
+            covered: std::sync::Arc::from(Vec::new()),
+        };
+        super::Deck::new(vec![clip], true, 10.0, 1.0 / 48_000.0)
+    }
+
+    /// The loudest of the next `seconds`, and the largest step in them.
+    fn heard(deck: &mut super::Deck, last: &mut f32, seconds: f64) -> (f32, f32) {
+        let (mut loudest, mut step) = (0.0f32, 0.0f32);
+        for _ in 0..(seconds * 48_000.0) as usize {
+            let (left, _) = deck.sample();
+            step = step.max((left - *last).abs());
+            loudest = loudest.max(left.abs());
+            *last = left;
+        }
+        (loudest, step)
+    }
+
+    /// The playhead dragged while it plays: a hundred jumps a second, each a
+    /// slice of sound cut short, were a harsh buzz.
+    #[test]
+    fn dragged_the_playhead_is_silent_and_never_clicks() {
+        let (mut deck, mut last) = (deck("drag"), 0.0);
+        assert!(heard(&mut deck, &mut last, 0.5).0 > 0.4, "it plays");
+        let mut most = 0.0f32;
+        for nth in 0..100 {
+            deck.told(super::Msg::Seek(20.0 + f64::from(nth) * 0.1337));
+            let (loudest, step) = heard(&mut deck, &mut last, 0.01);
+            most = most.max(step);
+            assert!(nth < 3 || loudest == 0.0, "{nth}: {loudest}");
+        }
+        let (loudest, step) = heard(&mut deck, &mut last, 0.5);
+        assert!(loudest > 0.4, "and is heard again at rest");
+        deck.told(super::Msg::Pause);
+        let (_, stop) = heard(&mut deck, &mut last, 0.05);
+        assert!(deck.is_still() && last == 0.0);
+        assert!(most.max(step).max(stop) < 0.04, "{most} {step} {stop}");
+    }
+
+    /// The sound under the pointer, asked for anew with every move of it:
+    /// long enough of each place to be told, and no edge between them.
+    #[test]
+    fn under_the_pointer_each_place_is_heard_for_a_moment() {
+        let (mut deck, mut last) = (deck("hover"), 0.0);
+        deck.playing = false;
+        let (mut places, mut most) = (0, 0.0f32);
+        for nth in 0..100 {
+            deck.told(super::Msg::Play(20.0 + f64::from(nth) * 0.1337));
+            let before = deck.floor;
+            most = most.max(heard(&mut deck, &mut last, 0.01).1);
+            places += usize::from(deck.floor != before);
+        }
+        assert!((8..=13).contains(&places), "{places} in a second");
+        assert!(most < 0.04, "{most}");
     }
 
     /// A cache holding `spec` decoded, as the decode workers leave it.
