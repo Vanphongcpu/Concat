@@ -112,6 +112,10 @@ Chỗ phải sửa trong mã: bảng `THINGS` trong `script.rs` đang đổi "m�
 
 ## Việc sau
 
+- Cách giao bản mới: bản cài dựng xong thì đưa người dùng tải ngay từ trang chạy của GitHub (ghi rõ là bản dùng sớm, chưa thử trên
+  Windows), máy vẫn chạy thử tiếp; đạt hết mới đưa link chính thức. Lỗi thì sửa rồi báo phải cài lại.
+- Dựng bản cài nhanh hơn: người dùng đã cho thử ở nhánh riêng sau khi có bản 24, chạy ổn mới đưa vào `main`.
+
 - Đưa "Hướng dẫn chọn hình" ở trên vào app.
 - **Chỉ làm khi chủ app bảo:** đổi tên app thành **HBHStudio** (đã chốt) và đổi biểu tượng (`TRADEMARK.md` của Concat gốc yêu cầu bản sửa đổi phát cho người khác phải có tên và biểu tượng
   riêng), thêm công tắc bật tắt cập nhật. Đổi tên phải giữ nguyên thư mục dữ liệu và khóa, mở được dự án cũ, bản cũ cập nhật lên được, và vẫn
