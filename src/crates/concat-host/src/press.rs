@@ -93,7 +93,15 @@ fn stories(words: &str, nation: &str, stop: &AtomicBool) -> Result<Vec<Story>, T
         // Nothing is called by all of a long phrase: whoever is named in it,
         // one after another.
         if hits < 3 {
-            for name in names(phrase).into_iter().take(2) {
+            let named = names(phrase);
+            // Of nobody by name, and nothing is called so: with less of it.
+            if let Some(less) = shorter(phrase).filter(|_| hits == 0 && named.is_empty()) {
+                match searched(&less, stop) {
+                    Ok(stories) => add(stories, NEAR * 0.7),
+                    Err(trouble) => why = Some(trouble),
+                }
+            }
+            for name in named.into_iter().take(2) {
                 if name == phrase || stop.load(Ordering::Relaxed) {
                     continue;
                 }
@@ -254,6 +262,23 @@ fn found_by(found: &mut Vec<(f64, Story)>, phrase: &str, name: &str, stories: Ve
             found.push((0.3 + 0.6 * nearness(phrase, &story.title), story));
         }
     }
+}
+
+/// A phrase without the country everything is of here, or without its last
+/// words where it does not name that; none where too little is left.
+fn shorter(phrase: &str) -> Option<String> {
+    let mut words: Vec<&str> = phrase.split_whitespace().collect();
+    let at = (words.windows(2)).position(|two| two[0] == "Việt" && two[1] == "Nam");
+    match at {
+        Some(at) => {
+            words.drain(at..at + 2);
+            if at > 0 && ["tại", "ở", "của", "vào", "với", "đến"].contains(&words[at - 1]) {
+                words.remove(at - 1);
+            }
+        }
+        None => words.truncate(words.len().saturating_sub(2)),
+    }
+    (words.len() >= 3).then(|| words.join(" "))
 }
 
 /// The names in a phrase: words with capitals beside one another, and one
@@ -752,6 +777,14 @@ mod tests {
     }
 
     /// The papers themselves: `cargo test … papers_answer -- --ignored`.
+    #[test]
+    fn less_of_a_phrase_is_asked_for() {
+        let less = |phrase| shorter(phrase).unwrap_or_default();
+        assert_eq!(less("vốn đầu tư Nhật Bản tại Việt Nam"), "vốn đầu tư Nhật Bản");
+        assert_eq!(less("tàu tuần tra Nhật Bản Cảnh sát biển"), "tàu tuần tra Nhật Bản Cảnh");
+        assert_eq!(less("gạo Việt Nam"), "");
+    }
+
     /// A whole narration's worth, as fast as the app asks for it.
     #[test]
     #[ignore = "asks the papers over the network, for some minutes"]
@@ -759,6 +792,7 @@ mod tests {
         let stop = AtomicBool::new(false);
         let begun = Instant::now();
         let all = [
+            "đầu tư Nhật Bản vào Việt Nam",
             "đối thoại quốc phòng Việt Nam Nhật Bản",
             "bộ trưởng quốc phòng Nhật Bản thăm Việt Nam",
             "vốn đầu tư Nhật Bản tại Việt Nam",
