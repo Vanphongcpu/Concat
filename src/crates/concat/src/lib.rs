@@ -1903,7 +1903,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     {
         use concat_host::footage::Tongue;
 
-        use crate::panes::footage::{FootageMsg, ScriptMsg};
+        use crate::panes::footage::{FootageMsg, ScriptMsg, ShareMsg};
         let page = app.global::<ui::Footage>();
         page.on_script_edited(on_window!(|state, text: SharedString| {
             let msg = ScriptMsg::TextEdited(text.to_string());
@@ -2033,6 +2033,109 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         page.on_relay_base_set(on_window!(|state, text: SharedString| {
             state.handle(Msg::Footage(FootageMsg::RelayBase(text.to_string())));
         }));
+        page.on_mark(on_window!(|state, card: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::Mark(card.to_string())));
+        }));
+        page.on_mark_all(on_window!(|state, on: bool| {
+            state.handle(Msg::Footage(FootageMsg::MarkAll(on)));
+        }));
+        page.on_remove_marked(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::RemoveMarked));
+        }));
+        page.on_drop_both_set(on_window!(|state, on: bool| {
+            state.handle(Msg::Footage(FootageMsg::DropBoth(on)));
+        }));
+        page.on_share_titled(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::Share(ShareMsg::Title(
+                text.to_string(),
+            ))));
+        }));
+        page.on_share_described(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::Share(ShareMsg::Description(
+                text.to_string(),
+            ))));
+        }));
+        page.on_share_tagged(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::Share(ShareMsg::Tags(
+                text.to_string(),
+            ))));
+        }));
+        page.on_share_foldered(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::Share(ShareMsg::Folder(
+                text.to_string(),
+            ))));
+        }));
+        page.on_share_client_typed(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::Share(ShareMsg::Client(
+                text.to_string(),
+            ))));
+        }));
+        page.on_share_page(on_window!(|state, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::Share(ShareMsg::Page(index))));
+        }));
+        page.on_share_connect(on_window!(|state, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::Share(ShareMsg::Connect(index))));
+        }));
+        page.on_share_disconnect(on_window!(|state, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::Share(ShareMsg::Disconnect(index))));
+        }));
+        page.on_share_privacy_picked(on_window!(|state, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::Share(ShareMsg::Privacy(index))));
+        }));
+        page.on_share_send(on_window!(|state, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::Share(ShareMsg::Send(index))));
+        }));
+        page.on_share_stop(on_window!(|state, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::Share(ShareMsg::Stop(index))));
+        }));
+        page.on_share_visit(on_window!(|state, index: i32| {
+            state.handle(Msg::Footage(FootageMsg::Share(ShareMsg::Visit(index))));
+        }));
+        page.on_share_auto_set(on_window!(|state, place: i32, on: bool| {
+            state.handle(Msg::Footage(FootageMsg::Share(ShareMsg::Auto(place, on))));
+        }));
+        page.on_share_client_forget(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::Share(ShareMsg::ClientForgotten)));
+        }));
+        page.on_share_picture_forget(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::Share(ShareMsg::Picture(None))));
+        }));
+        page.on_share_client_pick(|| {
+            host::pick_files_then(
+                i18n::t("share.clientFile"),
+                Some((i18n::t("share.clientFile"), &["json"])),
+                |studio, _, _, paths| {
+                    if let Some(path) = paths.into_iter().next() {
+                        let msg = ShareMsg::ClientFile(path);
+                        studio.handle(Msg::Footage(FootageMsg::Share(msg)));
+                    }
+                },
+            );
+        });
+        page.on_share_film_pick(|| {
+            host::pick_files_then(
+                i18n::t("share.pickFilm"),
+                Some((i18n::t("share.pickFilm"), &panes::footage::FILMS)),
+                |studio, _, _, paths| {
+                    if let Some(path) = paths.into_iter().next() {
+                        let msg = ShareMsg::Film(path);
+                        studio.handle(Msg::Footage(FootageMsg::Share(msg)));
+                    }
+                },
+            );
+        });
+        page.on_share_picture_pick(|| {
+            host::pick_files_then(
+                i18n::t("share.pickPicture"),
+                Some((i18n::t("share.pickPicture"), &panes::footage::PICTURES)),
+                |studio, _, _, paths| {
+                    if let Some(path) = paths.into_iter().next() {
+                        let msg = ShareMsg::Picture(Some(path));
+                        studio.handle(Msg::Footage(FootageMsg::Share(msg)));
+                    }
+                },
+            );
+        });
         page.on_relay_models_set(on_window!(|state, text: SharedString| {
             state.handle(Msg::Footage(FootageMsg::RelayModels(text.to_string())));
         }));

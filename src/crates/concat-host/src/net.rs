@@ -233,6 +233,21 @@ fn agent(route: Option<&Route>, connect: Duration, read: Duration, trust: Trust)
     builder.build()
 }
 
+/// An agent for a long talk with the server of `url`: by the proxy named for
+/// it, and taking every answer as it is, a way elsewhere too.
+pub(crate) fn steady(url: &str, connect: Duration, wait: Duration) -> ureq::Agent {
+    let mut builder = ureq::AgentBuilder::new()
+        .timeout_connect(connect)
+        .timeout_read(wait)
+        .timeout_write(wait)
+        .redirects(0)
+        .tls_config(Arc::clone(tls()));
+    if let Some(route) = crate::route::for_url(url) {
+        builder = builder.proxy(route.proxy);
+    }
+    builder.build()
+}
+
 /// The class `error` falls in. `proxied` because a connection refused or a
 /// name not found is the proxy's when there is one: it is the only host
 /// the machine connects to.

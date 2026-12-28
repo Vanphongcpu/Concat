@@ -919,6 +919,17 @@ fn answered_by<T>(
         if spare && rests(&key.secret, name) {
             continue;
         }
+        // One of these that was busy a moment ago is left alone as long as
+        // the other is there, or somebody else after them.
+        let other = || {
+            (models.iter()).any(|model| *model != name && !rests(&key.secret, model))
+        };
+        if !spare && rests(&key.secret, name) && (other() || waits.len() < 4) {
+            if matches!(why, Trouble::Gone) {
+                why = Trouble::Busy;
+            }
+            continue;
+        }
         for wait in waits.iter().copied() {
             if stop.load(Ordering::Relaxed) {
                 return Err(Trouble::Cancelled);
@@ -945,10 +956,13 @@ fn answered_by<T>(
             };
             log::warn!("gemini: {name}{whose} gave nothing: {trouble:?}");
             // One that took its time over saying nothing would again.
-            let slow = begun.elapsed() > Duration::from_secs(60);
+            let slow = begun.elapsed() > Duration::from_secs(45);
             // What the other model would say too.
             if matches!(trouble, Trouble::Key | Trouble::Offline(_)) {
                 return Err(trouble);
+            }
+            if !spare && trouble == Trouble::Busy {
+                rest(&key.secret, name, if slow { 180 } else { 45 });
             }
             if spare {
                 match trouble {
@@ -965,6 +979,7 @@ fn answered_by<T>(
             }
             let worth = match trouble {
                 Trouble::Busy if slow => None,
+                Trouble::Busy if !spare && other() => None,
                 Trouble::Busy if spare && !relayed && wait != Some(3) => None,
                 Trouble::Busy => wait,
                 Trouble::Wrong => wait.filter(|wait| *wait == 3).map(|_| 0),
@@ -3477,8 +3492,10 @@ fn send(server: &str, from: &Key, model: &str, body: &Value) -> Result<String, T
     // To watch takes long; anything else that does is not being answered.
     let patience = if body.contains("\"fileData\"") {
         180
+    } else if MODELS.contains(&model) {
+        50
     } else {
-        100
+        75
     };
     let answer = crate::net::post_json(
         &url,
@@ -3650,6 +3667,22 @@ mod tests {
 
     fn asked_of(server: &str) -> Split {
         split_at(server, &["the-key".into()], SCRIPT, &AtomicBool::new(false))
+    }
+
+    #[test]
+    fn a_light_model_that_is_busy_is_left_alone_for_a_while() {
+        let (at, asked) = server(vec![(503, "{}".into()), good(), good()]);
+        let keys = [Key::free("busy-light")];
+        let stop = AtomicBool::new(false);
+        let ask = || {
+            let mind = &mut Mind::of(Weight::Light);
+            answered(&at, &keys, &told("x"), &json!({}), mind, &stop, |text| Some(text.len()))
+        };
+        assert!(ask().is_ok() && ask().is_ok());
+        let asked = asked.lock().expect("held");
+        let of = |nth: usize, model: &str| asked[nth].starts_with(&format!("POST /v1beta/models/{model}:"));
+        // The other at once, and the other alone the next time.
+        assert!(of(0, MODELS[0]) && of(1, MODELS[1]) && of(2, MODELS[1]));
     }
 
     #[test]

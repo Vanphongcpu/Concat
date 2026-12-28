@@ -38,7 +38,9 @@ use crate::prefs::Service;
 use crate::studio::Studio;
 mod auto;
 mod script;
+mod share;
 pub use script::ScriptMsg;
+pub use share::{FILMS, PICTURES, ShareMsg};
 
 use crate::ui::{FootageCardData, FootageSceneData, FootageVideoData, HeatMarkData, KeyData};
 
@@ -49,6 +51,12 @@ const STILL: f64 = 3.0;
 const KEPT: usize = Source::ALL.len() + 1;
 /// The narration's.
 const SCRIPT: usize = KEPT + 1;
+/// The user's keys, all of them.
+const KEYS: usize = SCRIPT + 1;
+/// Where a finished film is sent from.
+const SHARE: usize = KEYS + 1;
+/// How many of what was fetched before are shown.
+const KEPT_SHOWN: usize = 300;
 /// How many videos a search brings, and how many more each time.
 const VIDEOS: usize = 20;
 
@@ -93,6 +101,8 @@ type Failed = Option<String>;
 pub enum FootageMsg {
     /// To the narration's shelf.
     Script(ScriptMsg),
+    /// To the shelf that sends a finished film.
+    Share(ShareMsg),
     /// A library is showing the page.
     Shown(bool),
     Shelf(i32),
@@ -113,7 +123,7 @@ pub enum FootageMsg {
     /// Whether the keys to a place in `Service::ALL` open anything, and what
     /// came of asking.
     KeysTried(i32),
-    KeysAnswered(String),
+    KeysAnswered(i32, String),
     /// Whether the free keys to Gemini, those paid for or a shop's are used.
     KeysUsed(i32, bool),
     /// In what order they are, a place in `Order::ALL`.
@@ -153,6 +163,15 @@ pub enum FootageMsg {
     Bin(String),
     Page(String),
     Remove(String),
+    /// One of the kept ones marked, or no longer; all shown or none; and the
+    /// marked ones gone.
+    Mark(String),
+    MarkAll(bool),
+    RemoveMarked,
+    /// Files of these names were taken out of the project: out of the library
+    /// with them, where that is wanted.
+    Dropped(Vec<std::ffi::OsString>),
+    DropBoth(bool),
     /// How much room the library may take: a place in [`ROOMS`].
     Room(i32),
     /// Another place for the library: asked for, picked, and all of it there.
@@ -168,7 +187,7 @@ pub enum FootageMsg {
     Progress(String, f32),
     Fetched(String, Result<PathBuf, Failed>),
     /// The kept shelf read off the disk.
-    Kept(Vec<Kept>),
+    Kept(Vec<Kept>, usize),
     /// A small picture, by its key.
     Picture(String, Option<Frame>),
     /// A file copied into the project and read, and what to do with it.
@@ -258,12 +277,16 @@ pub struct FootagePane {
     hover: Option<f64>,
     jobs: HashMap<String, Job>,
     kept: Vec<Kept>,
+    /// How many there are, shown or not, and the cards of those marked.
+    kept_whole: usize,
+    marked: HashSet<String>,
+    share: share::Share,
     /// How many bytes the library takes, as it was last weighed.
     weight: u64,
     script: script::Script,
     /// The keys that were paid for are being tried, and what came of it.
     trying: bool,
-    tried: String,
+    tried: (i32, String),
     /// The small pictures here, and those asked for. Behind a cell, since
     /// a picture is asked for by the row that shows it.
     pictures: RefCell<HashMap<String, slint::Image>>,
@@ -340,6 +363,12 @@ impl FootagePane {
         self.come_home(studio);
         match msg {
             FootageMsg::Script(msg) => self.update_script(msg, studio),
+            FootageMsg::Share(msg) => {
+                self.update_share(msg, studio);
+                if self.shelf == SHARE {
+                    self.look_at_share(studio);
+                }
+            }
             FootageMsg::Shown(on) => {
                 if on && !self.tidied {
                     self.tidied = true;
@@ -351,7 +380,7 @@ impl FootagePane {
                 }
             }
             FootageMsg::Shelf(shelf) => {
-                self.shelf = (shelf.max(0) as usize).min(SCRIPT);
+                self.shelf = (shelf.max(0) as usize).min(SHARE);
                 self.forget_results();
                 self.keyless = false;
                 if let Some(source) = self.source() {
@@ -361,7 +390,9 @@ impl FootagePane {
                 if self.shelf == KEPT {
                     self.read_kept();
                     self.tidy(studio);
-                } else if self.shelf != SCRIPT && !self.words.trim().is_empty() && !self.keyless {
+                } else if self.shelf == SHARE {
+                    self.look_at_share(studio);
+                } else if self.shelf < KEPT && !self.words.trim().is_empty() && !self.keyless {
                     self.search(studio, false);
                 }
             }
@@ -432,12 +463,12 @@ impl FootagePane {
                     studio.notify(&t("footage.relayBad"), true);
                     return;
                 }
-                self.tried.clear();
+                self.tried.1.clear();
                 studio.prefs.gemini_relay_base = (!text.is_empty()).then(|| text.to_owned());
                 studio.prefs.save(&studio.host.dirs);
             }
             FootageMsg::RelayModels(text) => {
-                self.tried.clear();
+                self.tried.1.clear();
                 text.trim()
                     .clone_into(&mut studio.prefs.gemini_relay_models);
                 studio.prefs.save(&studio.host.dirs);
@@ -446,26 +477,34 @@ impl FootagePane {
                 if self.trying {
                     return;
                 }
-                let relay =
-                    Service::ALL.get(service.max(0) as usize) == Some(&Service::GeminiRelay);
+                let Some(of) = Service::ALL.get(service.max(0) as usize).copied() else {
+                    return;
+                };
+                if let Some(source) = match of {
+                    Service::Pexels => Some(Source::Pexels),
+                    Service::Pixabay => Some(Source::Pixabay),
+                    _ => None,
+                } {
+                    self.try_library(service, source, studio.prefs.keys(of));
+                    return;
+                }
+                let relay = of == Service::GeminiRelay;
                 // Whether they are used or not.
                 let mut held = studio.prefs.clone();
                 held.gemini_off = [false; 3];
                 let keys: Vec<_> = (held.gemini().into_iter())
-                    .filter(|key| {
-                        if relay {
-                            key.is_relayed()
-                        } else {
-                            key.is_paid()
-                        }
+                    .filter(|key| match of {
+                        Service::GeminiRelay => key.is_relayed(),
+                        Service::GeminiPaid => key.is_paid(),
+                        _ => !key.is_relayed() && !key.is_paid(),
                     })
                     .collect();
                 if keys.is_empty() {
-                    self.tried = t("footage.relayMissing");
+                    self.tried = (service, t("footage.relayMissing"));
                     return;
                 }
                 self.trying = true;
-                self.tried.clear();
+                self.tried = (service, String::new());
                 std::thread::spawn(move || {
                     let said: Vec<String> = (keys.iter())
                         .map(|key| match concat_host::gemini::tried(key) {
@@ -484,7 +523,7 @@ impl FootagePane {
                         })
                         .collect();
                     crate::host::on_ui(move |studio, _, _| {
-                        let msg = FootageMsg::KeysAnswered(said.join("\n"));
+                        let msg = FootageMsg::KeysAnswered(service, said.join("\n"));
                         studio.handle(Msg::Footage(msg));
                     });
                 });
@@ -499,9 +538,9 @@ impl FootagePane {
                 studio.prefs.gemini_order = order.clamp(0, 2) as u8;
                 studio.prefs.save(&studio.host.dirs);
             }
-            FootageMsg::KeysAnswered(said) => {
+            FootageMsg::KeysAnswered(service, said) => {
                 self.trying = false;
-                self.tried = said;
+                self.tried = (service, said);
             }
             FootageMsg::ChannelEdited(channel) => self.channel = channel,
             FootageMsg::FormPicked(form) => {
@@ -724,7 +763,47 @@ impl FootagePane {
                     }
                 }
             }
-            FootageMsg::Kept(kept) => self.kept = kept,
+            FootageMsg::Kept(kept, whole) => {
+                let here: HashSet<String> = kept.iter().map(Kept::card).collect();
+                self.marked.retain(|card| here.contains(card));
+                (self.kept, self.kept_whole) = (kept, whole);
+            }
+            FootageMsg::Mark(card) => {
+                if !self.marked.remove(&card) {
+                    self.marked.insert(card);
+                }
+            }
+            FootageMsg::MarkAll(on) => {
+                self.marked.clear();
+                if on {
+                    self.marked = self.kept.iter().map(Kept::card).collect();
+                }
+            }
+            FootageMsg::RemoveMarked => {
+                let marked = std::mem::take(&mut self.marked);
+                let paths: Vec<PathBuf> = (self.kept.iter())
+                    .filter(|kept| marked.contains(&kept.card()))
+                    .map(|kept| kept.path.clone())
+                    .collect();
+                self.throw_out(paths, true, studio);
+            }
+            FootageMsg::Dropped(names) => {
+                let Some(dirs) = self.dirs.as_ref() else {
+                    return;
+                };
+                if studio.prefs.footage_keep_dropped {
+                    return;
+                }
+                let folder = stock::folder(dirs);
+                let paths = (names.iter())
+                    .flat_map(|name| ["files", "youtube"].map(|part| folder.join(part).join(name)))
+                    .collect();
+                self.throw_out(paths, false, studio);
+            }
+            FootageMsg::DropBoth(on) => {
+                studio.prefs.footage_keep_dropped = !on;
+                studio.prefs.save(&studio.host.dirs);
+            }
             FootageMsg::Room(nth) => {
                 studio.prefs.footage_room = Some(nth.clamp(0, ROOMS.len() as i32 - 1) as u8);
                 studio.prefs.save(&studio.host.dirs);
@@ -1214,6 +1293,8 @@ impl FootagePane {
         };
         studio.close_source();
         self.kept.clear();
+        self.kept_whole = 0;
+        self.marked.clear();
         if let Some(session) = studio.session.as_ref() {
             // What nothing in the project names but the list of its media.
             let written = concat_doc::file::write(&session.document());
@@ -1259,7 +1340,76 @@ impl FootagePane {
         };
         apart(
             move || kept_in(&dirs),
-            |studio, kept| studio.handle(Msg::Footage(FootageMsg::Kept(kept))),
+            |studio, (kept, whole)| studio.handle(Msg::Footage(FootageMsg::Kept(kept, whole))),
+        );
+    }
+
+    /// Takes `paths` out of the library, those of them that are there. A
+    /// project keeps its own, so nothing goes from one.
+    fn throw_out(&mut self, paths: Vec<PathBuf>, told: bool, studio: &mut Studio) {
+        let (mut gone, mut stuck) = (0, None);
+        for path in paths.iter().filter(|path| path.is_file()) {
+            let card = format!("kept-{:016x}", marked(path));
+            if (studio.source.as_ref()).is_some_and(|source| source.card == card) {
+                studio.close_source();
+            }
+            match std::fs::remove_file(path) {
+                Ok(()) => {
+                    let _ = std::fs::remove_file(credit_of(path));
+                    gone += 1;
+                }
+                Err(error) => stuck = Some(error.to_string()),
+            }
+        }
+        if let Some(why) = stuck {
+            studio.notify(&why, true);
+        } else if told && gone > 0 {
+            studio.notify(&tf("footage.markedGone", &[&gone]), false);
+        }
+        if gone > 0 {
+            self.kept.retain(|kept| !paths.contains(&kept.path));
+            self.read_kept();
+            self.tidy(studio);
+        }
+    }
+
+    /// Asks a free library for one picture with each of `keys`.
+    fn try_library(&mut self, service: i32, source: Source, keys: Vec<String>) {
+        if keys.is_empty() {
+            self.tried = (service, t("footage.relayMissing"));
+            return;
+        }
+        self.trying = true;
+        self.tried = (service, String::new());
+        apart(
+            move || {
+                let many = keys.len() > 1;
+                let said = (keys.into_iter().enumerate()).map(|(nth, key)| {
+                    let asked = stock::search(&Query {
+                        source,
+                        kind: Kind::Photo,
+                        words: "tree".into(),
+                        shape: Shape::default(),
+                        page: 1,
+                        key,
+                    });
+                    let said = match asked {
+                        Ok(_) => t("footage.libraryKeyWorks"),
+                        Err(why) => {
+                            stock_words(source, &why).unwrap_or_else(|| t("footage.keyRefused"))
+                        }
+                    };
+                    if many {
+                        format!("{}. {said}", nth + 1)
+                    } else {
+                        said
+                    }
+                });
+                said.collect::<Vec<_>>().join("\n")
+            },
+            move |studio, said| {
+                studio.handle(Msg::Footage(FootageMsg::KeysAnswered(service, said)));
+            },
         );
     }
 
@@ -1333,7 +1483,7 @@ impl FootagePane {
                         video: kept.video,
                         ready: true,
                         kept: true,
-                        chosen: false,
+                        chosen: self.marked.contains(&kept.card()),
                         tube: false,
                         progress: -1.0,
                     }
@@ -1342,6 +1492,9 @@ impl FootagePane {
         }
         if self.shelf == SCRIPT {
             return self.script_cards();
+        }
+        if self.shelf > KEPT {
+            return Vec::new();
         }
         self.items.iter().map(|item| self.item_card(item)).collect()
     }
@@ -1422,7 +1575,10 @@ impl FootagePane {
     pub fn publish(&self, page: &crate::ui::Footage<'_>, studio: &Studio) {
         page.set_shelf(self.shelf as i32);
         self.publish_script(page, studio);
-        page.set_kept_count(self.kept.len() as i32);
+        page.set_kept_count(self.kept_whole as i32);
+        page.set_marked(self.marked.len() as i32);
+        page.set_drop_both(!studio.prefs.footage_keep_dropped);
+        self.publish_share(page, studio);
         page.set_busy(self.busy);
         page.set_asked(self.asked);
         page.set_note(self.note.as_str().into());
@@ -1460,7 +1616,8 @@ impl FootagePane {
         );
         page.set_keys_spent(spent().into());
         page.set_trying(self.trying);
-        page.set_tried(self.tried.as_str().into());
+        page.set_tried(self.tried.1.as_str().into());
+        page.set_tried_service(self.tried.0);
         page.set_pexels_keys(key_rows(studio, Service::Pexels));
         page.set_pixabay_keys(key_rows(studio, Service::Pixabay));
         page.set_room_taken(format!("{:.1}", self.weight as f64 / 1e9).into());
@@ -1872,8 +2029,8 @@ fn note_credit(path: &Path, author: &str, license: &str, page: &str) {
     }
 }
 
-/// What was fetched before, newest first.
-fn kept_in(dirs: &AppDirs) -> Vec<Kept> {
+/// What was fetched before, newest first, and how many there are of it.
+fn kept_in(dirs: &AppDirs) -> (Vec<Kept>, usize) {
     let folder = stock::folder(dirs);
     let mut files: Vec<(std::time::SystemTime, PathBuf)> = ["files", "youtube"]
         .iter()
@@ -1886,8 +2043,9 @@ fn kept_in(dirs: &AppDirs) -> Vec<Kept> {
         .filter_map(|path| Some((path.metadata().ok()?.modified().ok()?, path)))
         .collect();
     files.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
-    files.truncate(300);
-    (files.into_iter())
+    let whole = files.len();
+    files.truncate(KEPT_SHOWN);
+    let shown = (files.into_iter())
         .filter_map(|(_, path)| {
             let summary = concat_host::media::probe(&path.to_string_lossy()).ok()?;
             let video = summary.to_new_media().kind == concat_doc::model::MediaKind::Video;
@@ -1898,7 +2056,8 @@ fn kept_in(dirs: &AppDirs) -> Vec<Kept> {
                 path,
             })
         })
-        .collect()
+        .collect();
+    (shown, whole)
 }
 
 /// Draws what waits in `queue`, on threads of its own: a page of pictures is

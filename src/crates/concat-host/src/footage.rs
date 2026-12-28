@@ -671,7 +671,64 @@ fn stop(child: &mut Child) {
 }
 
 /// Runs yt-dlp with `args` and reads the JSON it writes.
+/// Refused so many times on end, YouTube is let be for a while: asking on
+/// gets nothing, takes time, and has it refuse for longer.
+#[derive(Default)]
+struct Shut {
+    times: u32,
+    until: Option<Instant>,
+}
+
+impl Shut {
+    const TIMES: u32 = 4;
+    const WHILE: Duration = Duration::from_secs(240);
+
+    fn is(&self, now: Instant) -> bool {
+        self.until.is_some_and(|until| now < until)
+    }
+
+    /// Told what came of asking; whether it is let be from now.
+    fn told(&mut self, refused: bool, now: Instant) -> bool {
+        if !refused {
+            *self = Shut::default();
+            return false;
+        }
+        self.times += 1;
+        let shut = self.times >= Shut::TIMES && !self.is(now);
+        if shut {
+            self.until = Some(now + Shut::WHILE);
+        }
+        shut
+    }
+}
+
+static SHUT: std::sync::Mutex<Shut> = std::sync::Mutex::new(Shut {
+    times: 0,
+    until: None,
+});
+
 fn ask(kit: &Kit, args: &[String], cancel: &AtomicBool) -> Result<Value, Trouble> {
+    let shut = || {
+        SHUT.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    if shut().is(Instant::now()) {
+        return Err(Trouble::Verify);
+    }
+    let answer = ask_now(kit, args, cancel);
+    let refused = match &answer {
+        Ok(_) => false,
+        Err(Trouble::Verify) => true,
+        // Says nothing either way.
+        Err(_) => return answer,
+    };
+    if shut().told(refused, Instant::now()) {
+        log::warn!("footage: YouTube takes this for a robot, and is let be for a while");
+    }
+    answer
+}
+
+fn ask_now(kit: &Kit, args: &[String], cancel: &AtomicBool) -> Result<Value, Trouble> {
     let mut runtime = std::ffi::OsString::from("deno:");
     runtime.push(&kit.deno);
     let mut program = command(&kit.finder);
@@ -2451,6 +2508,18 @@ fn run_cutter(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn youtube_is_let_be_once_it_has_refused_time_and_again() {
+        let (mut shut, now) = (Shut::default(), Instant::now());
+        assert!(!(1..Shut::TIMES).any(|_| shut.told(true, now)));
+        assert!(!shut.is(now) && shut.told(true, now) && shut.is(now));
+        let after = now + Shut::WHILE;
+        assert!(!shut.is(after), "asked again");
+        assert!(shut.told(true, after), "one more no is enough");
+        shut.told(false, after);
+        assert!(!shut.is(after) && !shut.told(true, after));
+    }
 
     #[test]
     fn a_photograph_is_covered_or_stands_on_itself() {

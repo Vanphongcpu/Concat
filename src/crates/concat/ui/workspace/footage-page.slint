@@ -41,6 +41,21 @@ export struct FootageCardData {
     progress: float,
 }
 
+// Where a finished film can be sent.
+export struct PlaceData {
+    name: string,
+    /// Signed in to.
+    ready: bool,
+    /// The browser is waited for.
+    joining: bool,
+    /// How far a film is, below nought when none is on its way.
+    progress: float,
+    note: string,
+    link: string,
+    /// A film goes there as soon as it is exported.
+    auto: bool,
+}
+
 export struct FootageVideoData {
     id: string,
     title: string,
@@ -271,6 +286,46 @@ export global Footage {
 
     callback shown(on: bool);
     callback shelf-picked(shelf: int);
+
+    /// How many of the kept ones are marked.
+    in property <int> marked;
+    callback mark(card: string);
+    callback mark-all(on: bool);
+    callback remove-marked();
+    /// What is taken out of the project goes from the library too.
+    in property <bool> drop-both;
+    callback drop-both-set(on: bool);
+    /// Whose keys `tried` is about.
+    in property <int> tried-service;
+
+    in property <bool> share-client;
+    in property <[PlaceData]> share-places;
+    in property <string> share-film;
+    in property <string> share-stem;
+    in property <string> share-picture;
+    in property <string> share-title;
+    in-out property <string> share-description;
+    in property <string> share-tags;
+    in property <string> share-folder;
+    in property <int> share-privacy;
+    callback share-client-pick();
+    callback share-client-typed(text: string);
+    callback share-client-forget();
+    callback share-page(page: int);
+    callback share-connect(place: int);
+    callback share-disconnect(place: int);
+    callback share-film-pick();
+    callback share-picture-pick();
+    callback share-picture-forget();
+    callback share-titled(text: string);
+    callback share-described(text: string);
+    callback share-tagged(text: string);
+    callback share-foldered(text: string);
+    callback share-privacy-picked(index: int);
+    callback share-auto-set(place: int, on: bool);
+    callback share-send(place: int);
+    callback share-stop(place: int);
+    callback share-visit(place: int);
     callback words-edited(text: string);
     callback search();
     callback load-more();
@@ -463,6 +518,27 @@ component FootageCard inherits Rectangle {
                     x: parent.width - self.width - 4px;
                     y: parent.height - self.height - 5px;
                     text: Fmt.short-duration(root.item.duration);
+                }
+                if root.item.kept && (card.has-hover || root.item.chosen || Footage.marked > 0): Rectangle {
+                    x: 4px;
+                    y: 4px;
+                    width: 20px;
+                    height: 20px;
+                    border-radius: Theme.r-xs;
+                    background: root.item.chosen ? Theme.accent : Theme.scrim;
+                    border-width: 1px;
+                    border-color: root.item.chosen ? Theme.accent : Theme.on-scrim;
+                    if root.item.chosen: Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        glyph: Glyph.check;
+                        size: 12px;
+                        tint: Theme.on-accent;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Footage.mark(root.item.id); }
+                    }
                 }
                 if root.item.ready && !root.item.kept: Rectangle {
                     x: 4px;
@@ -1217,6 +1293,20 @@ component Listed inherits Rectangle {
     }
 }
 
+// Asks whether the keys to a service open anything, and says what came of it.
+component Tries inherits VerticalLayout {
+    in property <int> service;
+    spacing: 6px;
+    Button {
+        block: true;
+        label: Footage.trying && Footage.tried-service == root.service
+            ? I18n.t("footage.keyTrying") : I18n.t("footage.keyTry");
+        enabled: !Footage.trying;
+        clicked => { Footage.keys-tried(root.service); }
+    }
+    if Footage.tried != "" && Footage.tried-service == root.service: Note { text: Footage.tried; }
+}
+
 // The user's own keys to a service: those held, and room for one more.
 component Keys inherits VerticalLayout {
     in property <int> service;
@@ -1245,8 +1335,9 @@ component Keys inherits VerticalLayout {
             }
         }
     }
+    if root.keys.length > 0: Tries { service: root.service; }
     Words {
-        text: I18n.t("footage.keysHint");
+        text: root.service == 0 ? I18n.t("footage.keysHint") : I18n.t("footage.libraryKeysHint");
         color: Theme.fg-dim;
     }
 }
@@ -1276,12 +1367,7 @@ component Bought inherits VerticalLayout {
             }
         }
     }
-    if root.keys.length > 0: Button {
-        block: true;
-        label: Footage.trying ? I18n.t("footage.keyTrying") : I18n.t("footage.keyTry");
-        enabled: !Footage.trying;
-        clicked => { Footage.keys-tried(root.service); }
-    }
+    if root.keys.length > 0: Tries { service: root.service; }
     if root.service == 3: Button {
         label: I18n.t("footage.boughtPage");
         glyph: Glyph.link;
@@ -1542,7 +1628,6 @@ component GeminiPanel inherits VerticalLayout {
             hint: I18n.t("footage.relayHint");
         }
     }
-    if Footage.tried != "": Words { text: Footage.tried; }
     Words { text: I18n.t("footage.keysMix"); }
     Choice {
         text: I18n.t1("footage.useFree", Footage.gemini-keys.length);
@@ -1870,7 +1955,26 @@ component ScriptShelf inherits VerticalLayout {
             enabled: Footage.script != "" && !Footage.cutting;
             clicked => { Footage.script-split(); }
         }
-        GeminiPanel { }
+        Button {
+            block: true;
+            label: I18n.t1("footage.keysHere", Footage.gemini-keys.length + Footage.bought-keys.length
+                + Footage.relay-keys.length + Footage.pixabay-keys.length + Footage.pexels-keys.length);
+            glyph: Glyph.chevron-right;
+            clicked => { Footage.shelf-picked(8); }
+        }
+        if Footage.gemini-keys.length + Footage.bought-keys.length + Footage.relay-keys.length == 0: Words {
+            text: I18n.t("footage.geminiNone");
+            color: Theme.danger;
+        }
+        if Footage.keys-off: Words {
+            text: I18n.t("footage.keysOff");
+            color: Theme.danger;
+        }
+        if Footage.keys-spent != "": Words { text: Footage.keys-spent; }
+        Words {
+            text: I18n.t("footage.geminiWarning");
+            color: Theme.fg-dim;
+        }
         Words { text: I18n.t("footage.requestHint"); }
         Copies {
             label: I18n.t("footage.requestCopy");
@@ -2010,6 +2114,11 @@ component KeptRoom inherits VerticalLayout {
         current: Footage.room-most;
         changed(index) => { Footage.room-picked(index); }
     }
+    Choice {
+        text: I18n.t("footage.dropBoth");
+        on: Footage.drop-both;
+        toggled(on) => { Footage.drop-both-set(on); }
+    }
     if !root.sure: Button {
         block: true;
         label: I18n.t("footage.clearKept");
@@ -2037,6 +2146,236 @@ component KeptRoom inherits VerticalLayout {
     }
 }
 
+// A line over a part of a shelf.
+component Part inherits Text {
+    color: Theme.fg;
+    font-size: Theme.fs;
+    font-weight: 600;
+}
+
+// All the keys in one place.
+component KeysShelf inherits VerticalLayout {
+    spacing: 8px;
+    Part { text: "Gemini"; }
+    GeminiPanel { }
+    Part { text: "Pixabay"; }
+    Keys { service: 2; name: "Pixabay"; keys: Footage.pixabay-keys; }
+    Part { text: "Pexels"; }
+    Keys { service: 1; name: "Pexels"; keys: Footage.pexels-keys; }
+}
+
+// The program the user makes at Google, once, for this to be let in.
+component ShareClient inherits VerticalLayout {
+    spacing: 6px;
+    Words { text: I18n.t("share.steps"); }
+    Button {
+        block: true;
+        label: I18n.t1("share.turnOn", "Drive");
+        glyph: Glyph.link;
+        clicked => { Footage.share-page(1); }
+    }
+    Button {
+        block: true;
+        label: I18n.t1("share.turnOn", "YouTube");
+        glyph: Glyph.link;
+        clicked => { Footage.share-page(2); }
+    }
+    Button {
+        block: true;
+        label: I18n.t("share.makeClient");
+        glyph: Glyph.link;
+        clicked => { Footage.share-page(0); }
+    }
+    Button {
+        block: true;
+        primary: !Footage.share-client;
+        label: I18n.t("share.clientFile");
+        glyph: Glyph.folder;
+        clicked => { Footage.share-client-pick(); }
+    }
+    Field {
+        technical: true;
+        secret: true;
+        placeholder: I18n.t("share.clientTyped");
+        commits: true;
+        committed(text) => {
+            if (text != "") {
+                Footage.share-client-typed(text);
+            }
+        }
+    }
+    if Footage.share-client: Button {
+        block: true;
+        label: I18n.t("share.clientForget");
+        glyph: Glyph.trash;
+        clicked => { Footage.share-client-forget(); }
+    }
+}
+
+// One place a film can go: signed in to or not, and the film on its way.
+component PlaceRow inherits Rectangle {
+    in property <PlaceData> item;
+    in property <int> nth;
+    border-radius: Theme.r;
+    background: Theme.raised;
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 6px;
+            Part {
+                horizontal-stretch: 1;
+                text: root.item.name;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.item.ready ? I18n.t("share.connected") : I18n.t("share.notConnected");
+                color: root.item.ready ? Theme.accent : Theme.fg-dim;
+                font-size: Theme.fs-sm;
+                vertical-alignment: center;
+            }
+        }
+        if !root.item.ready: Button {
+            block: true;
+            enabled: Footage.share-client || root.item.joining;
+            label: root.item.joining ? I18n.t("footage.stop") : I18n.t("share.connect");
+            clicked => {
+                if (root.item.joining) {
+                    Footage.share-stop(root.nth);
+                } else {
+                    Footage.share-connect(root.nth);
+                }
+            }
+        }
+        if root.nth == 0: Field {
+            value: Footage.share-folder;
+            placeholder: I18n.t("share.folder");
+            commits: true;
+            committed(text) => { Footage.share-foldered(text); }
+        }
+        if root.nth == 1: SegmentedControl {
+            options: [I18n.t("share.private"), I18n.t("share.unlisted"), I18n.t("share.public")];
+            current: Footage.share-privacy;
+            changed(index) => { Footage.share-privacy-picked(index); }
+        }
+        if root.nth == 1: Words {
+            text: Footage.share-privacy == 0 ? I18n.t("share.privateHint")
+                : Footage.share-privacy == 1 ? I18n.t("share.unlistedHint") : I18n.t("share.publicHint");
+            color: Footage.share-privacy == 2 ? Theme.danger : Theme.fg-dim;
+        }
+        if root.item.ready: Button {
+            block: true;
+            primary: root.item.progress < 0;
+            enabled: Footage.share-film != "";
+            label: root.item.progress >= 0
+                ? I18n.t1("share.sending", Math.floor(root.item.progress * 100))
+                : I18n.t1("share.send", root.item.name);
+            clicked => {
+                if (root.item.progress >= 0) {
+                    Footage.share-stop(root.nth);
+                } else {
+                    Footage.share-send(root.nth);
+                }
+            }
+        }
+        if root.item.progress >= 0: Fetching { progress: root.item.progress; }
+        if root.item.note != "": Words { text: root.item.note; color: Theme.fg; }
+        if root.item.link != "": Button {
+            block: true;
+            label: I18n.t("share.open");
+            glyph: Glyph.link;
+            clicked => { Footage.share-visit(root.nth); }
+        }
+        if root.item.ready: Choice {
+            text: I18n.t("share.auto");
+            on: root.item.auto;
+            toggled(on) => { Footage.share-auto-set(root.nth, on); }
+        }
+        if root.item.ready: Button {
+            label: I18n.t("share.disconnect");
+            ghost: true;
+            clicked => { Footage.share-disconnect(root.nth); }
+        }
+    }
+}
+
+component ShareShelf inherits VerticalLayout {
+    spacing: 8px;
+    Words { text: I18n.t("share.hint"); }
+    Button {
+        block: true;
+        label: Footage.share-film != "" ? Footage.share-film : I18n.t("share.pickFilm");
+        glyph: Glyph.film;
+        clicked => { Footage.share-film-pick(); }
+    }
+    Field {
+        value: Footage.share-title;
+        placeholder: Footage.share-stem != "" ? Footage.share-stem : I18n.t("share.title");
+        commits: true;
+        committed(text) => { Footage.share-titled(text); }
+    }
+    box := ResizeBox {
+        box-height: 90px;
+        content-height: words.preferred-height;
+        focused: words.has-focus;
+        words := TextInput {
+            x: 0;
+            y: box.pad-y;
+            width: box.width - 2 * box.pad-x - 4px;
+            height: Math.max(self.preferred-height, box.view-height);
+            cursor-position-changed(at) => { box.reveal(at.y, self.font-size * 1.4); }
+            text <=> Footage.share-description;
+            color: Theme.fg;
+            font-size: Theme.fs;
+            single-line: false;
+            wrap: word-wrap;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.on-accent;
+            edited => { Footage.share-described(self.text); }
+        }
+        if Footage.share-description == "" && !words.has-focus: Text {
+            x: 0;
+            y: box.pad-y;
+            width: parent.width;
+            text: I18n.t("share.description");
+            color: Theme.fg-dim;
+            font-size: Theme.fs;
+        }
+    }
+    Field {
+        value: Footage.share-tags;
+        placeholder: I18n.t("share.tags");
+        commits: true;
+        committed(text) => { Footage.share-tagged(text); }
+    }
+    HorizontalLayout {
+        spacing: 6px;
+        Button {
+            block: true;
+            label: Footage.share-picture != "" ? Footage.share-picture : I18n.t("share.pickPicture");
+            glyph: Glyph.image;
+            clicked => { Footage.share-picture-pick(); }
+        }
+        if Footage.share-picture != "": Button {
+            square: true;
+            label: I18n.t("share.noPicture");
+            glyph: Glyph.close;
+            clicked => { Footage.share-picture-forget(); }
+        }
+    }
+    for item[i] in Footage.share-places: PlaceRow { item: item; nth: i; }
+    if !Footage.share-client: Part { text: I18n.t("share.once"); }
+    if !Footage.share-client: ShareClient { }
+    if Footage.share-client: Folded {
+        label: I18n.t("share.once");
+        ShareClient { }
+    }
+    Words {
+        text: I18n.t("share.safe");
+        color: Theme.fg-dim;
+    }
+}
+
 export component FootagePage inherits VerticalLayout {
     /// The width it is given: what the cards are laid out in.
     in property <length> room;
@@ -2047,12 +2386,37 @@ export component FootagePage inherits VerticalLayout {
     if Footage.shelf == 0 && Footage.opened: VideoOpen { }
     if Footage.shelf >= 1 && Footage.shelf <= 5: StockSearch { room: root.room - 16px; }
     if Footage.shelf == 7: ScriptShelf { room: root.room - 16px; }
+    if Footage.shelf == 8: KeysShelf { }
+    if Footage.shelf == 9: ShareShelf { }
     if Footage.shelf == 6: VerticalLayout {
         spacing: 8px;
         Words {
             text: Footage.cards.length > 0 ? I18n.t("footage.keptHint") : I18n.t("footage.nothingKept");
         }
-        KeptRoom { }
+        Folded {
+            label: I18n.t("footage.keptRoom");
+            KeptRoom { }
+        }
+        if Footage.cards.length > 0: HorizontalLayout {
+            spacing: 6px;
+            Button {
+                block: true;
+                label: Footage.marked == Footage.cards.length ? I18n.t("footage.markNone") : I18n.t("footage.markAll");
+                clicked => { Footage.mark-all(Footage.marked != Footage.cards.length); }
+            }
+            Button {
+                block: true;
+                danger: Footage.marked > 0;
+                enabled: Footage.marked > 0;
+                glyph: Glyph.trash;
+                label: I18n.t1("footage.removeMarked", Footage.marked);
+                clicked => { Footage.remove-marked(); }
+            }
+        }
+        if Footage.kept-count > Footage.cards.length: Words {
+            text: I18n.t2("footage.keptShown", Footage.cards.length, Footage.kept-count);
+            color: Theme.fg-dim;
+        }
         CardGrid { room: root.room - 16px; }
     }
 }

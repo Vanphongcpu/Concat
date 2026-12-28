@@ -172,7 +172,9 @@ impl MediaBin {
                     .map(|item| (item.id.clone(), item.media))
                 {
                     self.selected.remove(&id);
+                    let names = studio.footage_names(&[media]);
                     studio.apply(Command::RemoveMedia { media });
+                    studio.footage_dropped(names);
                 }
             }
             MediaMsg::RemoveSelected => {
@@ -180,13 +182,16 @@ impl MediaBin {
                 if doomed.is_empty() {
                     return;
                 }
+                let doomed: Vec<MediaId> = (doomed.iter())
+                    .filter_map(|id| doc_view::parse::<MediaId>(id))
+                    .collect();
+                let names = studio.footage_names(&doomed);
                 studio.apply(Command::Batch {
-                    commands: doomed
-                        .iter()
-                        .filter_map(|id| doc_view::parse::<MediaId>(id))
+                    commands: (doomed.into_iter())
                         .map(|media| Command::RemoveMedia { media })
                         .collect(),
                 });
+                studio.footage_dropped(names);
             }
             MediaMsg::Import(paths) => {
                 if paths.is_empty() || studio.session.is_none() {

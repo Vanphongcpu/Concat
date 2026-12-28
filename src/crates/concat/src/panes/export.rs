@@ -35,6 +35,7 @@ use crate::format::{bytes, eta};
 use crate::host::{on_ui, spawn_export};
 use crate::i18n::{self, t, tf};
 use crate::panes::Msg;
+use crate::panes::footage::{FootageMsg, ShareMsg};
 use crate::platform;
 use crate::studio::{AUDIO_BPS, EXPORT_CRF, EXPORT_SHORT_SIDES, RATES, Studio, home_folder};
 use crate::ui::{ExportData, ExportPhase};
@@ -260,6 +261,8 @@ impl ExportPane {
                 self.written_bytes = std::fs::metadata(&written).map_or(0, |meta| meta.len());
                 self.written = written;
                 studio.notify(&t("export.exportFinished"), false);
+                let made = ShareMsg::Exported(std::path::PathBuf::from(&self.written));
+                studio.handle(Msg::Footage(FootageMsg::Share(made)));
             }
             // Cancelled: nothing to say. Asked for through the sheet, it
             // already went back to idle; stopped any other way, it does

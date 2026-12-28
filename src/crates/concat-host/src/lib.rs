@@ -61,6 +61,7 @@ pub mod reverse;
 mod route;
 pub mod script;
 pub mod session;
+pub mod share;
 pub mod sounds;
 pub mod srt;
 pub mod stabilize;

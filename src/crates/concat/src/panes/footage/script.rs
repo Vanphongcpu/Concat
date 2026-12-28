@@ -2535,6 +2535,25 @@ impl Studio {
             .collect()
     }
 
+    /// What those of `media` that came through this page are called on the
+    /// disk, which is what the library calls them too.
+    pub(crate) fn footage_names(&self, media: &[MediaId]) -> Vec<std::ffi::OsString> {
+        (self.footage_media().into_iter())
+            .filter(|(id, _)| media.contains(id))
+            .filter_map(|(_, path)| path.file_name().map(ToOwned::to_owned))
+            .collect()
+    }
+
+    /// Those of `names` that nothing left in the project is go from the
+    /// library too, unless the user keeps them.
+    pub(crate) fn footage_dropped(&mut self, mut names: Vec<std::ffi::OsString>) {
+        let left = self.footage_media();
+        names.retain(|name| !left.iter().any(|(_, path)| path.file_name() == Some(name)));
+        if !names.is_empty() {
+            self.handle(Msg::Footage(FootageMsg::Dropped(names)));
+        }
+    }
+
     /// Takes `media` out of the project, and every clip cut from them with
     /// them. One step to undo.
     pub(super) fn drop_media(&mut self, media: impl Iterator<Item = MediaId>) {

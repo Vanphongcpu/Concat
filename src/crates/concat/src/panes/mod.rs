@@ -105,7 +105,9 @@ pub fn activity(msg: &Msg) -> Option<Activity> {
             | footage::FootageMsg::Found(..)
             | footage::FootageMsg::Videos(..)
             | footage::FootageMsg::Opened(..)
-            | footage::FootageMsg::Kept(_)
+            | footage::FootageMsg::Kept(..)
+            // Has the secret of the user's own client in it.
+            | footage::FootageMsg::Share(_)
             | footage::FootageMsg::Script(_),
         )
         | Msg::Export(ExportMsg::Progress { .. })

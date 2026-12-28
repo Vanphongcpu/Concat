@@ -519,6 +519,16 @@ pub struct Preferences {
     /// How much room the library of footage may take, a place in the page's
     /// list; none for what it is at first.
     pub footage_room: Option<u8>,
+    /// What is taken out of a project stays in the library of footage.
+    pub footage_keep_dropped: bool,
+    /// The tags of the user's videos, a comma between two; the folder on
+    /// Drive they go to; who may see them on YouTube, a place in
+    /// `Privacy::ALL`; and whether one goes to Drive and to YouTube as soon
+    /// as it is exported.
+    pub share_tags: String,
+    pub share_folder: Option<String>,
+    pub share_privacy: u8,
+    pub share_auto: [bool; 2],
     /// Of YouTube's only the favourite channels', for a script.
     pub footage_only_channels: bool,
     /// A script's scenes keep the whole of the picture, a channel's mark
@@ -962,6 +972,8 @@ impl Preferences {
             // What may be paid for is not changed behind anyone's back.
             gemini_off: self.gemini_off,
             gemini_order: self.gemini_order,
+            share_tags: self.share_tags.clone(),
+            share_folder: self.share_folder.clone(),
             footage_channels: self.footage_channels.clone(),
             footage_avoided: self.footage_avoided.clone(),
             last_project_location: self.last_project_location.clone(),
