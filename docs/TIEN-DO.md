@@ -59,8 +59,32 @@ Bản 22: Gemini bận 98 lần (76 của `3.5-flash-lite`); YouTube đòi "not 
 - Hình tĩnh (ảnh, tấm chữ, trang báo) chiếm 45% thời lượng, có lúc 4 cảnh liền.
 - Pixabay 7 trên 8 đúng; YouTube 25 trên 44; ảnh 10 trên 25.
 
+## Hướng dẫn chọn hình: mở đầu và nhân vật chính
+
+Chủ app yêu cầu, **chưa có trong mã**. Áp dụng cho mọi chủ đề, không ghi cứng tên hay từ nào vào mã.
+Ý chính: xem vài hình đầu là người xem biết ngay bài nói về **cái gì, tên gì, hình thù ra sao**.
+
+1. **Tìm nhân vật chính trước khi tìm hình.** Đọc cả bài một lần, ghi ra: tên, các tên gọi khác, là loại gì, của nước nào, trông thế nào.
+   Có thể là đồ vật, người, nơi chốn hay sự kiện.
+2. **Mở đầu ưu tiên báo.** Tìm báo Việt Nam có tên nhân vật chính trong tít, chỉ cần nói về nó, không cần đúng từng ý của câu đang đọc.
+   Có báo nước ngoài thì tốt, không có thì thôi. Trang báo vẫn là trang thật, bôi vàng nguyên văn, hiện tên báo.
+3. **Thứ tự ở mở đầu:** trang báo có tên nó, rồi video quay đúng nó, rồi ảnh báo chụp đúng nó, rồi tấm chữ ghi tên nó.
+   Trong 3 hình đầu phải có ít nhất một hình thấy rõ toàn bộ hình dáng.
+4. **Câu không có hình riêng thì quay về nhân vật chính.** Ví dụ "cộng đồng mạng xôn xao", "nhiều người đặt câu hỏi", lời chào, câu
+   chuyển ý: không tìm cảnh lướt điện thoại hay đám đông. Ngoại lệ: câu nói về một bài đăng cụ thể, hoặc cả bài nói về mạng xã hội.
+5. **Mỗi hình một góc.** Toàn thân, cận cảnh, đang hoạt động, người dùng nó, trang báo. Không lặp một hình, không quá 2 hình tĩnh liền nhau.
+6. **Nhân vật mới giữa bài cũng phải giới thiệu.** Lần đầu nhắc tới một thứ quan trọng khác thì có hình rõ của chính nó.
+7. **Không lấy thứ na ná thay cho nó.** Khác tên, khác loại hay khác nước thì bỏ. Không có hình thật thì dùng trang báo hoặc tấm chữ.
+
+Ví dụ: bài về một tên lửa mới, câu mở "Cộng đồng mạng đang xôn xao". Đúng: trang báo có tên tên lửa đó, hoặc video, ảnh của chính nó.
+Sai: người lướt điện thoại, hoặc một tên lửa khác.
+
+Chỗ phải sửa trong mã: bảng `THINGS` trong `script.rs` đang đổi "mạng xã hội" thành "smartphone social media"; lời nhờ AI chia câu
+(`script::request`) mới dặn chung chung; lượt tìm báo cần có tên nhân vật chính cho các đoạn mở đầu.
+
 ## Việc sau
 
+- Đưa "Hướng dẫn chọn hình" ở trên vào app.
 - **Chỉ làm khi chủ app bảo:** đổi tên app thành **HBHStudio** (đã chốt) và đổi biểu tượng (`TRADEMARK.md` của Concat gốc yêu cầu bản sửa đổi phát cho người khác phải có tên và biểu tượng
   riêng), thêm công tắc bật tắt cập nhật. Đổi tên phải giữ nguyên thư mục dữ liệu và khóa, mở được dự án cũ, bản cũ cập nhật lên được, và vẫn
   ghi rõ là dựa trên Concat, giữ giấy phép AGPL.
