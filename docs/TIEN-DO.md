@@ -23,8 +23,10 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 
 - Xóa hết cảnh rồi mà "Kho cảnh → Đã tải" vẫn còn đầy (hiện 300, là mức tối đa danh sách cho hiện). Xóa ở "Phương tiện"
   chỉ bỏ khỏi dự án, tệp vẫn nằm trong kho dùng chung. Còn phải hỏi rõ đã xóa bằng nút nào. "Đã tải" cần chọn được nhiều mục để xóa.
-- Ô dán khóa nằm sâu trong "Theo kịch bản" nên khó tìm. Đề xuất: gom mọi khóa (Gemini, trung gian, Pixabay, Pexels) về
-  một chỗ riêng tên "Khóa API". Đang trao đổi.
+- Ô dán khóa nằm sâu trong "Theo kịch bản" nên khó tìm. **Đã chốt**: "Kho cảnh", cột trái, thêm một mục riêng "API" ngay
+  dưới "Trên máy này", ngang hàng với nó. Gom hết khóa về đó: Gemini miễn phí, Google trả tiền, trung gian, Pixabay, Pexels.
+  Đề xuất thêm, chưa chốt: đưa cả phần chọn loại khóa, thứ tự dùng, nút "Thử khóa" từng loại sang đó; "Theo kịch bản" chỉ
+  còn một dòng bấm sang.
 
 ## Bản 18
 
