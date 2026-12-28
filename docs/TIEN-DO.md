@@ -64,6 +64,13 @@ Bản 22: Gemini bận 98 lần (76 của `3.5-flash-lite`); YouTube đòi "not 
 Chủ app yêu cầu, **chưa có trong mã**. Áp dụng cho mọi chủ đề, không ghi cứng tên hay từ nào vào mã.
 Ý chính: xem vài hình đầu là người xem biết ngay bài nói về **cái gì, tên gì, hình thù ra sao**.
 
+**Đây là cách nghĩ, không phải khuôn.** AI làm như đạo diễn: đọc cả bài, hiểu người xem đang cần thấy gì ở câu này, tự nghĩ ra vài ý hình
+khác nhau, đi tìm, rồi chọn ý hay nhất trong những thứ **tìm được thật**. Thứ tự và con số bên dưới là gợi ý, AI được làm khác khi có
+lý do tốt hơn; không viết thành một dãy điều kiện trong mã. Mỗi bài nên mở một kiểu.
+
+Chỉ bốn điều là cứng, do mã giữ: không nhầm người, nước hay vật; trang báo và câu trích phải thật; không dùng kênh cần tránh;
+không dùng một video quá 3 đến 4 lần.
+
 1. **Tìm nhân vật chính trước khi tìm hình.** Đọc cả bài một lần, ghi ra: tên, các tên gọi khác, là loại gì, của nước nào, trông thế nào.
    Có thể là đồ vật, người, nơi chốn hay sự kiện.
 2. **Mở đầu ưu tiên báo.** Tìm báo Việt Nam có tên nhân vật chính trong tít, chỉ cần nói về nó, không cần đúng từng ý của câu đang đọc.
