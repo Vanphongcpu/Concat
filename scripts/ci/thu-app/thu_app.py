@@ -458,6 +458,7 @@ def main():
             check(re.search(r"passage \d+: drawn here, Said", text) and re.search(r"s of Said", text), "có tấm chữ ghi con số")
             check(re.search(r"drawn here, Said.*over Some", text), "tấm chữ nằm trên một tấm ảnh")
             check(re.search(r"trung gian gemini-3\.8-flash: \d+ questions", text), "khóa trung gian được dùng, đếm riêng")
+            check("questions are passed on as OpenAi has them" in text, "khóa trung gian được hỏi đúng kiểu shop hướng dẫn")
             check(re.search(r" gemini-3\.8-flash: \d+ questions, \d+ tokens read", text) and "in all $" in text, "có đếm token và tiền Gemini")
             check(re.search(r"passage \d+: a paper, ", text) and re.search(r"s of Page", text), "có trang báo bôi vàng")
             for kind, at in (("Tấm chữ", 3), ("127.0.0.1", 5)):

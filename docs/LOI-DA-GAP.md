@@ -80,6 +80,8 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
   - Hai cảnh đúng người đúng việc bị bỏ chỉ vì có dải chữ. Bỏ hình đúng là cách cuối cùng.
   - Tấm chữ ngắt giữa từ ("cơ | chế"), ảnh nền lạc nước. Tiếng Việt viết rời từng tiếng, đếm ký tự rồi ngắt là hỏng.
   - Gemini đưa vào tên một người mà lời đọc không nhắc, app đi tìm ảnh người ấy.
+- Địa chỉ máy chủ của người bán khóa: dùng đúng như họ đưa rồi nối `/chat/completions`. Bản 21 tự cắt đuôi rồi ghép `/v1`,
+  địa chỉ có đường riêng là hỏng.
 - Chọn nhiều tệp rồi bấm Delete chỉ xóa một cảnh trên dòng thời gian: phím Delete hỏi `media_focused` trước.
 - Thêm phông thì để cuối `BASE_FONTS`: phông đầu tiên phải là Inter. Nhớ ghi vào `THIRD_PARTY_NOTICES.md`.
 - `concat_text` tự xuống dòng ở mép khung, chữ canh trái chỉ có nửa khung: vẽ một dòng dài thì canh giữa trên khung rộng.

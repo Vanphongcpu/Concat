@@ -2033,6 +2033,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         page.on_relay_base_set(on_window!(|state, text: SharedString| {
             state.handle(Msg::Footage(FootageMsg::RelayBase(text.to_string())));
         }));
+        page.on_relay_models_set(on_window!(|state, text: SharedString| {
+            state.handle(Msg::Footage(FootageMsg::RelayModels(text.to_string())));
+        }));
         page.on_keys_used(on_window!(|state, kind: i32, on: bool| {
             state.handle(Msg::Footage(FootageMsg::KeysUsed(kind, on)));
         }));

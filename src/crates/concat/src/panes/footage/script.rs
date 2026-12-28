@@ -1891,6 +1891,19 @@ impl FootagePane {
     }
 }
 
+/// The same of one asked by way of a shop, whose fault is mended elsewhere.
+pub(super) fn relay_words(trouble: &gemini::Trouble) -> String {
+    use gemini::Trouble;
+    match trouble {
+        Trouble::Key => t("footage.relayKey"),
+        Trouble::Gone | Trouble::Wrong => t("footage.relayGone"),
+        Trouble::Drained | Trouble::Spent => t("footage.relayDrained"),
+        Trouble::Busy => t("footage.relayBusy"),
+        Trouble::Offline(why) => tf("footage.relayOffline", &[why]),
+        other => gemini_words(other),
+    }
+}
+
 /// Why Gemini gave nothing, in the page's words.
 pub(super) fn gemini_words(trouble: &gemini::Trouble) -> String {
     use gemini::Trouble;

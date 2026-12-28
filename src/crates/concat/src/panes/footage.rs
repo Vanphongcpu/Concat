@@ -108,6 +108,8 @@ pub enum FootageMsg {
     KeyPage(i32),
     /// Where the keys bought of a shop go.
     RelayBase(String),
+    /// What they call their models.
+    RelayModels(String),
     /// Whether the keys to a place in `Service::ALL` open anything, and what
     /// came of asking.
     KeysTried(i32),
@@ -434,6 +436,12 @@ impl FootagePane {
                 studio.prefs.gemini_relay_base = (!text.is_empty()).then(|| text.to_owned());
                 studio.prefs.save(&studio.host.dirs);
             }
+            FootageMsg::RelayModels(text) => {
+                self.tried.clear();
+                text.trim()
+                    .clone_into(&mut studio.prefs.gemini_relay_models);
+                studio.prefs.save(&studio.host.dirs);
+            }
             FootageMsg::KeysTried(service) => {
                 if self.trying {
                     return;
@@ -463,6 +471,7 @@ impl FootagePane {
                         .map(|key| match concat_host::gemini::tried(key) {
                             Ok(tried) if tried.sees => tf("footage.keyWorks", &[&tried.model]),
                             Ok(tried) => tf("footage.keyWorksBlind", &[&tried.model]),
+                            Err(why) if relay => script::relay_words(&why),
                             Err(why) => script::gemini_words(&why),
                         })
                         .enumerate()
@@ -1437,6 +1446,7 @@ impl FootagePane {
                 .unwrap_or_default()
                 .into(),
         );
+        page.set_relay_models(studio.prefs.gemini_relay_models.as_str().into());
         let [free, paid, relay] = studio.prefs.gemini_off.map(|off| !off);
         page.set_uses_free(free);
         page.set_uses_bought(paid);

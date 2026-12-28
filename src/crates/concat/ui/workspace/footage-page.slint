@@ -146,6 +146,9 @@ export global Footage {
     /// Where the last of those go.
     in property <string> relay-base;
     callback relay-base-set(text: string);
+    /// What they call their models; empty for what is known.
+    in property <string> relay-models;
+    callback relay-models-set(text: string);
     /// Whether they open anything is being asked, and what came of it.
     in property <bool> trying;
     in property <string> tried;
@@ -1524,6 +1527,13 @@ component GeminiPanel inherits VerticalLayout {
             placeholder: I18n.t("footage.relayBase");
             commits: true;
             committed(text) => { Footage.relay-base-set(text); }
+        }
+        Field {
+            technical: true;
+            value: Footage.relay-models;
+            placeholder: I18n.t("footage.relayModels");
+            commits: true;
+            committed(text) => { Footage.relay-models-set(text); }
         }
         Bought {
             service: 4;

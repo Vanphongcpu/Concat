@@ -86,6 +86,8 @@ pub struct Key {
     way: Way,
     /// How all of them are to be used: the same for each of a list.
     order: Order,
+    /// What a shop calls its models, those the user wrote down first.
+    named: &'static [&'static str],
 }
 
 impl Key {
@@ -107,6 +109,17 @@ impl Key {
             secret,
             way,
             order: Order::Auto,
+            named: &RELAYED,
+        }
+    }
+
+    /// Asked for `names`, a comma between two, before those that are known:
+    /// a shop calls its models what it likes.
+    #[must_use]
+    pub fn named(self, names: &str) -> Key {
+        Key {
+            named: names_of(names),
+            ..self
         }
     }
 
@@ -143,33 +156,64 @@ impl From<&str> for Key {
     }
 }
 
-/// The root of a server that passes questions on, however its address was
-/// written: with what is asked of it at the end, or without.
-pub fn relay_at(address: &str) -> Option<String> {
-    let mut root = address.trim();
-    if root.contains(char::is_whitespace) {
-        return None;
+/// `names` and after them those that are known, kept for good: a narration
+/// or a hundred are asked with the same few.
+fn names_of(names: &str) -> &'static [&'static str] {
+    static HELD: std::sync::Mutex<Vec<(String, &'static [&'static str])>> =
+        std::sync::Mutex::new(Vec::new());
+    let fits = |name: &&str| {
+        !name.is_empty()
+            && name.len() <= 80
+            && (name.chars()).all(|c| c.is_ascii_alphanumeric() || "-._:/".contains(c))
+    };
+    let own: Vec<&str> = (names.split([',', ';', ' ', '\n']).map(str::trim))
+        .filter(fits)
+        .take(4)
+        .collect();
+    if own.is_empty() {
+        return &RELAYED;
     }
-    loop {
-        let less = [
-            "/",
-            "/chat/completions",
-            "/completions",
-            "/models",
-            "/openai",
-            "/v1beta",
-            "/v1",
-        ]
-        .iter()
-        .find_map(|end| root.strip_suffix(end));
-        match less {
-            Some(less) => root = less,
-            None => break,
+    let mut held = HELD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let of = own.join(",");
+    if let Some((_, names)) = held.iter().find(|(held, _)| *held == of) {
+        return names;
+    }
+    let mut all: Vec<&'static str> = Vec::new();
+    for name in own {
+        all.push(Box::leak(name.to_owned().into_boxed_str()));
+    }
+    for name in RELAYED {
+        if !all.contains(&name) {
+            all.push(name);
         }
     }
-    let host = root.strip_prefix("https://").or_else(|| {
+    let all: &'static [&'static str] = Box::leak(all.into_boxed_slice());
+    held.push((of, all));
+    all
+}
+
+/// `address` without what is asked of it at the end.
+fn less(address: &str, ends: &[&str]) -> String {
+    let mut left = address;
+    while let Some(less) = ends.iter().find_map(|end| left.strip_suffix(end)) {
+        left = less;
+    }
+    left.to_owned()
+}
+
+/// The address of a server that passes questions on, as whoever sells the
+/// keys gives it: what is asked goes after it, whatever it ends in.
+pub fn relay_at(address: &str) -> Option<String> {
+    let address = address.trim().trim_matches(['"', '\'']);
+    if address.contains(char::is_whitespace) {
+        return None;
+    }
+    let base = less(address, &["/", "/chat/completions", "/models"]);
+    let host = base.strip_prefix("https://").or_else(|| {
         // Only for a test on this machine: a key does not go in the open.
-        root.strip_prefix("http://")
+        base.strip_prefix("http://")
             .filter(|host| host.starts_with("127.0.0.1:"))
     })?;
     let named = host.split('/').next().unwrap_or_default();
@@ -178,7 +222,7 @@ pub fn relay_at(address: &str) -> Option<String> {
         && host
             .chars()
             .all(|c| c.is_ascii_graphic() && !"?#\\\"<>".contains(c));
-    fits.then(|| root.to_owned())
+    fits.then(|| base.clone())
 }
 
 /// How much hangs on a question, which is who is asked it.
@@ -213,6 +257,7 @@ fn asked_in_turn(weight: Weight, keys: &[Key], films: bool) -> Vec<Group<'_>> {
         of(|way| matches!(way, Way::Relay(_)))
     };
     let order = keys.first().map(|key| key.order).unwrap_or_default();
+    let shops = relay.first().map_or(&RELAYED[..], |key| key.named);
     let strong: &'static [&'static str] = if weight == Weight::Chosen {
         &CHOOSERS
     } else {
@@ -228,19 +273,19 @@ fn asked_in_turn(weight: Weight, keys: &[Key], films: bool) -> Vec<Group<'_>> {
         (Weight::Light, Order::Auto) => vec![
             (free.clone(), &MODELS),
             (paid, &MODELS),
-            (relay, &RELAYED),
+            (relay, shops),
             (free, strong),
         ],
         (Weight::Rather, Order::Auto) => vec![
             (paid.clone(), strong),
-            (relay, &RELAYED),
+            (relay, shops),
             (free, &MODELS),
             (paid, &MODELS),
         ],
         (Weight::Heavy, Order::Auto | Order::Thrift) | (Weight::Chosen, Order::Auto) => vec![
             (free.clone(), strong),
             (paid.clone(), strong),
-            (relay, &RELAYED),
+            (relay, shops),
             (free, &MODELS),
             (paid, &MODELS),
         ],
@@ -249,11 +294,11 @@ fn asked_in_turn(weight: Weight, keys: &[Key], films: bool) -> Vec<Group<'_>> {
             (free.clone(), &MODELS),
             (free, strong),
             (paid, &MODELS),
-            (relay, &RELAYED),
+            (relay, shops),
         ],
         (_, Order::Best) => vec![
             (paid.clone(), strong),
-            (relay, &RELAYED),
+            (relay, shops),
             (if heavy { free.clone() } else { Vec::new() }, strong),
             (free.clone(), &MODELS),
             (paid, &MODELS),
@@ -1066,7 +1111,7 @@ fn tried_at(server: &str, key: &Key) -> Result<Tried, Trouble> {
         "properties": {"colour": {"type": "string"}},
         "required": ["colour"],
     });
-    let models: &[&str] = if key.is_relayed() { &RELAYED } else { &STRONG };
+    let models: &[&str] = if key.is_relayed() { key.named } else { &STRONG };
     let mut why = Trouble::Gone;
     for model in models {
         match ask(server, key, model, &question, &piece) {
@@ -3111,8 +3156,8 @@ fn ask(
         "required": ["passages"],
     });
     let contents = json!([{"role": "user", "parts": question}]);
-    if let Way::Relay(root) = &key.way {
-        return ask_relay(root, &key.secret, model, &contents, &schema);
+    if let Way::Relay(base) = &key.way {
+        return ask_relay(base, &key.secret, model, &contents, &schema);
     }
     // The ways a shape is asked for, which has changed before; the last is
     // none, the question asking for it in words as well. The one taken is
@@ -3160,89 +3205,99 @@ fn ask(
     Err(why)
 }
 
-/// Those who pass questions on speak as Google does, or as OpenAI does.
+/// The ways those who pass questions on are asked. What they all tell their
+/// buyers is the first; the others are for an address that was copied short,
+/// and for one that speaks as Google does alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tongue {
-    Google,
+enum Road {
+    /// As OpenAI does, right after the address.
     OpenAi,
+    /// The same where that ends in no version.
+    OpenAiV1,
+    Google,
 }
 
-/// How each is spoken to, by its root, once it has answered.
-static TONGUES: std::sync::Mutex<Vec<(String, Tongue)>> = std::sync::Mutex::new(Vec::new());
+impl Road {
+    const ALL: [Road; 3] = [Road::OpenAi, Road::OpenAiV1, Road::Google];
 
-/// A question put to a server that passes it on. As Google is asked first,
-/// which has a shape for the answer; as OpenAI is where that is not
-/// understood there.
+    /// Where a question to `model` goes; none where another way is the same.
+    fn url(self, base: &str, model: &str) -> Option<String> {
+        let first = format!("{base}/chat/completions");
+        let root = less(base, &["/", "/openai", "/v1beta", "/v1"]);
+        match self {
+            Road::OpenAi => Some(first),
+            Road::OpenAiV1 => {
+                Some(format!("{root}/v1/chat/completions")).filter(|url| *url != first)
+            }
+            Road::Google => Some(format!("{root}/v1beta/models/{model}:generateContent")),
+        }
+    }
+}
+
+/// How each is asked, by its address, once it has answered.
+static ROADS: std::sync::Mutex<Vec<(String, Road)>> = std::sync::Mutex::new(Vec::new());
+
 fn ask_relay(
-    root: &str,
+    base: &str,
     key: &str,
     model: &str,
     contents: &Value,
     schema: &Value,
 ) -> Result<String, Trouble> {
     let known = {
-        let held = TONGUES
+        let held = ROADS
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        (held.iter().find(|(of, _)| of == root)).map(|(_, tongue)| *tongue)
+        (held.iter().find(|(of, _)| of == base)).map(|(_, road)| *road)
     };
-    let learnt = |tongue: Tongue| {
-        if known.is_none() {
-            log::info!("gemini: questions are passed on as {tongue:?} has them");
-            TONGUES
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push((root.to_owned(), tongue));
+    let mut why: Option<Trouble> = None;
+    for road in Road::ALL {
+        if known.is_some_and(|known| known != road) {
+            continue;
         }
-    };
-    let mut why = Trouble::Wrong;
-    if known != Some(Tongue::OpenAi) {
-        let shaped = json!({"contents": contents, "generationConfig": {
-            "responseMimeType": "application/json", "responseJsonSchema": schema,
-        }});
-        for body in [shaped, json!({"contents": contents})] {
-            match send_relay(root, key, model, Tongue::Google, &body) {
+        let Some(url) = road.url(base, model) else {
+            continue;
+        };
+        let bodies = if road == Road::Google {
+            vec![
+                json!({"contents": contents, "generationConfig": {
+                    "responseMimeType": "application/json", "responseJsonSchema": schema,
+                }}),
+                json!({"contents": contents}),
+            ]
+        } else {
+            vec![as_openai(model, contents)]
+        };
+        for body in bodies {
+            let trouble = match send_relay(&url, key, model, road, &body) {
                 Ok(text) => {
-                    learnt(Tongue::Google);
+                    if known.is_none() {
+                        log::info!("gemini: questions are passed on as {road:?} has them");
+                        ROADS
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push((base.to_owned(), road));
+                    }
                     return Ok(text);
                 }
-                // It is there and has had enough: another way is no answer.
-                Err(trouble @ (Trouble::Busy | Trouble::Drained | Trouble::Offline(_))) => {
-                    return Err(trouble);
-                }
-                Err(trouble) => {
-                    let shape =
-                        matches!(&trouble, Trouble::Other(said) if said.starts_with("HTTP 400"));
-                    why = trouble;
-                    if !shape {
-                        break;
-                    }
-                }
+                Err(trouble) => trouble,
+            };
+            let odd = matches!(&trouble, Trouble::Other(said) if said.starts_with("HTTP 400"));
+            // Nobody there on one way is nobody on the others; and one that
+            // has nothing left says so on the right one.
+            if matches!(trouble, Trouble::Offline(_) | Trouble::Drained) {
+                return Err(trouble);
+            }
+            // That there is nothing on a way says the least.
+            if matches!(why, None | Some(Trouble::Gone | Trouble::Wrong)) {
+                why = Some(trouble);
+            }
+            if !odd {
+                break;
             }
         }
-        if known == Some(Tongue::Google) {
-            return Err(why);
-        }
     }
-    let answer = send_relay(
-        root,
-        key,
-        model,
-        Tongue::OpenAi,
-        &as_openai(model, contents),
-    );
-    match answer {
-        Ok(text) => {
-            learnt(Tongue::OpenAi);
-            Ok(text)
-        }
-        Err(trouble) => {
-            if known.is_none() {
-                log::info!("gemini: not passed on as Google has it either: {why:?}");
-            }
-            Err(trouble)
-        }
-    }
+    Err(why.unwrap_or(Trouble::Wrong))
 }
 
 /// A question to Google written as OpenAI has them.
@@ -3262,27 +3317,23 @@ fn as_openai(model: &str, contents: &Value) -> Value {
 }
 
 fn send_relay(
-    root: &str,
+    url: &str,
     key: &str,
     model: &str,
-    tongue: Tongue,
+    road: Road,
     body: &Value,
 ) -> Result<String, Trouble> {
-    let url = match tongue {
-        Tongue::Google => format!("{root}/v1beta/models/{model}:generateContent"),
-        Tongue::OpenAi => format!("{root}/v1/chat/completions"),
-    };
     let key = key.trim();
     let answer = crate::net::post_json(
-        &url,
+        url,
         Duration::from_secs(15),
         Duration::from_secs(150),
         crate::net::Trust::System,
         &|request| {
             let request = request.set("Authorization", &format!("Bearer {key}"));
-            match tongue {
-                Tongue::Google => request.set("x-goog-api-key", key),
-                Tongue::OpenAi => request,
+            match road {
+                Road::Google => request.set("x-goog-api-key", key),
+                Road::OpenAi | Road::OpenAiV1 => request,
             }
         },
         &body.to_string(),
@@ -3296,7 +3347,7 @@ fn send_relay(
                     let said = response.into_string().unwrap_or_default().replace(key, "…");
                     let trouble = refusal_relayed(code, &said);
                     let said: String = said.chars().take(200).collect();
-                    log::info!("gemini: passed on as {tongue:?}, HTTP {code}: {said}");
+                    log::info!("gemini: passed on as {road:?}, HTTP {code}: {said}");
                     trouble
                 }
                 ureq::Error::Transport(_) if cause == crate::net::Cause::Timeout => Trouble::Busy,
@@ -3309,8 +3360,8 @@ fn send_relay(
         .map_err(|error| Trouble::Offline(error.to_string()))?;
     let whole: Value = serde_json::from_str(&whole).map_err(|_| Trouble::Gone)?;
     let name = format!("{RELAY}{model}");
-    let text = match tongue {
-        Tongue::Google => {
+    let text = match road {
+        Road::Google => {
             count(&name, &whole["usageMetadata"]);
             (whole["candidates"][0]["content"]["parts"]
                 .as_array()
@@ -3320,7 +3371,7 @@ fn send_relay(
             .filter_map(|part| part["text"].as_str())
             .collect::<String>()
         }
-        Tongue::OpenAi => {
+        Road::OpenAi | Road::OpenAiV1 => {
             let used = &whole["usage"];
             count(
                 &name,
@@ -4211,17 +4262,44 @@ mod tests {
 
     #[test]
     fn a_shops_address_is_read_however_it_is_written() {
-        for told in [
-            "https://api.shop.vn",
-            " https://api.shop.vn/v1/ ",
-            "https://api.shop.vn/v1beta/openai/chat/completions",
+        for (told, asked) in [
+            ("https://api.shop.vn/v1", "https://api.shop.vn/v1"),
+            (" https://api.shop.vn/v1/ ", "https://api.shop.vn/v1"),
+            (
+                "https://a.vn/gemini/v1/chat/completions",
+                "https://a.vn/gemini/v1",
+            ),
+            ("https://a.vn/v1beta/openai/", "https://a.vn/v1beta/openai"),
+            ("https://api.shop.vn", "https://api.shop.vn"),
         ] {
+            let base = relay_at(told).expect("an address");
+            assert_eq!(base, asked);
+            let first = Road::OpenAi.url(&base, "m");
             assert_eq!(
-                relay_at(told).as_deref(),
-                Some("https://api.shop.vn"),
-                "{told}"
+                first,
+                Some(format!("{asked}/chat/completions")),
+                "to the letter"
             );
         }
+        let url = |road: Road, base: &str| road.url(base, "m");
+        assert_eq!(
+            url(Road::OpenAiV1, "https://a.vn/v1"),
+            None,
+            "asked already"
+        );
+        assert_eq!(
+            url(Road::OpenAiV1, "https://a.vn").as_deref(),
+            Some("https://a.vn/v1/chat/completions")
+        );
+        assert_eq!(
+            url(Road::Google, "https://a.vn/v1").as_deref(),
+            Some("https://a.vn/v1beta/models/m:generateContent")
+        );
+        assert_eq!(names_of(" "), RELAYED);
+        assert_eq!(
+            names_of("gemini-4-pro, gemini-3.1-pro"),
+            ["gemini-4-pro", "gemini-3.1-pro", "gemini-3.8-flash"]
+        );
         for told in [
             "",
             "http://api.shop.vn",
@@ -4273,24 +4351,37 @@ mod tests {
 
     #[test]
     fn a_shop_is_asked_as_it_understands_and_gives_way_when_empty() {
-        // One that speaks as OpenAI does alone.
         let text = json!({"passages": [{"colour": "red"}]}).to_string();
         let openai = json!({"choices": [{"message": {"content": text}}], "usage": {"prompt_tokens": 5, "completion_tokens": 2}});
-        let (at, asked) = server(vec![(404, "{}".into()), (200, openai.to_string())]);
+        let (at, asked) = server(vec![(200, openai.to_string()), (200, openai.to_string())]);
         let key = Key::relay("shop-key", &format!("{at}/v1")).expect("an address");
-        assert_eq!(
-            tried_at("http://127.0.0.1:9", &key),
-            Ok(Tried {
-                model: RELAYED[0].to_owned(),
-                sees: true
-            })
-        );
+        let works = Tried {
+            model: RELAYED[0].to_owned(),
+            sees: true,
+        };
+        assert_eq!(tried_at("http://127.0.0.1:9", &key), Ok(works.clone()));
+        let named = key.clone().named("their-flash");
+        let theirs = tried_at("http://127.0.0.1:9", &named).expect("an answer");
+        assert_eq!(theirs.model, "their-flash");
         let asked = asked.lock().expect("held");
-        assert!(asked[1].starts_with("POST /v1/chat/completions"));
-        assert!(
-            asked[1].contains("Bearer shop-key") && asked[1].contains("data:image/jpeg;base64,")
-        );
+        assert!(asked[0].starts_with("POST /v1/chat/completions"));
+        assert!(asked[0].contains("Bearer shop-key"));
+        assert!(asked[0].contains("data:image/jpeg;base64,"));
+        assert!(asked[1].contains("\"model\":\"their-flash\""));
         assert!(!format!("{key:?}").contains("shop-key"));
+        // An address copied without its end.
+        let (at, asked) = server(vec![(404, "{}".into()), (200, openai.to_string())]);
+        let key = Key::relay("shop-key", &at).expect("an address");
+        assert_eq!(tried_at("http://127.0.0.1:9", &key), Ok(works.clone()));
+        assert!(asked.lock().expect("held")[1].starts_with("POST /v1/chat/completions"));
+        // One that speaks as Google does alone, and one not yet let in.
+        let google = json!({"candidates": [{"content": {"parts": [{"text": text}]}}]});
+        let (at, _) = server(vec![(404, "{}".into()), (200, google.to_string())]);
+        let key = Key::relay("shop-key", &format!("{at}/v1")).expect("an address");
+        assert_eq!(tried_at("http://127.0.0.1:9", &key), Ok(works));
+        let (at, _) = server(vec![(401, "{}".into()), (404, "{}".into())]);
+        let key = Key::relay("shop-key", &format!("{at}/v1")).expect("an address");
+        assert_eq!(tried_at("http://127.0.0.1:9", &key), Err(Trouble::Key));
         // Nothing left on it: Google's own is asked.
         let (shop, _) = server(vec![(402, "{}".into())]);
         let (at, asked) = server(vec![topics(), good()]);

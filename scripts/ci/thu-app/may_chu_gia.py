@@ -268,7 +268,16 @@ def gemini(port, log):
     class Gemini(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            parts = body["contents"][0]["parts"]
+            # Shop bán khóa được hỏi theo kiểu OpenAI, đúng địa chỉ nó cho.
+            shop = self.path == "/v1/chat/completions"
+            if shop:
+                assert self.headers["Authorization"] == "Bearer khoa-trung-gian-gia" and body["model"].startswith("gemini-")
+                parts = [
+                    {"text": part["text"]} if part["type"] == "text" else {"inlineData": part["image_url"]["url"]}
+                    for part in body["messages"][0]["content"]
+                ]
+            else:
+                parts = body["contents"][0]["parts"]
             kind, passages = answer(parts[0]["text"], parts)
             with lock:
                 asked.append(kind)
@@ -287,6 +296,10 @@ def gemini(port, log):
                 self.reply(403, {"error": {"message": "The caller does not have permission"}})
                 return
             text = json.dumps({"passages": passages}, ensure_ascii=False)
+            if shop:
+                self.reply(200, {"choices": [{"message": {"role": "assistant", "content": text}}],
+                                 "usage": {"prompt_tokens": 1000, "completion_tokens": 300}})
+                return
             self.reply(200, {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": text}]}}],
                              "usageMetadata": {"promptTokenCount": 1000, "candidatesTokenCount": 200, "thoughtsTokenCount": 100}})
 

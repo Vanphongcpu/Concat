@@ -498,6 +498,8 @@ pub struct Preferences {
     pub gemini_relay_key: Option<String>,
     pub gemini_relay_more: Vec<String>,
     pub gemini_relay_base: Option<String>,
+    /// What the shop calls its models, where it is not what is known here.
+    pub gemini_relay_models: String,
     /// The kinds that are not to be used, of the free ones, those paid for
     /// and those of a shop, and in what order the rest are, a place in
     /// `Order::ALL`.
@@ -956,6 +958,7 @@ impl Preferences {
             gemini_relay_key: self.gemini_relay_key.clone(),
             gemini_relay_more: self.gemini_relay_more.clone(),
             gemini_relay_base: self.gemini_relay_base.clone(),
+            gemini_relay_models: self.gemini_relay_models.clone(),
             // What may be paid for is not changed behind anyone's back.
             gemini_off: self.gemini_off,
             gemini_order: self.gemini_order,
@@ -1008,7 +1011,8 @@ impl Preferences {
             .chain(held(paid, Service::GeminiPaid).into_iter().map(Key::paid))
             .chain(
                 (held(relay, Service::GeminiRelay).into_iter())
-                    .filter_map(|key| Key::relay(key, base)),
+                    .filter_map(|key| Key::relay(key, base))
+                    .map(|key| key.named(&self.gemini_relay_models)),
             )
             .map(|key| key.ordered(order))
             .collect()

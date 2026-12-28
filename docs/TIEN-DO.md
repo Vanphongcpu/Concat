@@ -17,6 +17,7 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 19 | Trang báo bôi vàng, tấm chữ, bản tin đúng sự kiện trước (xem dưới) | 81 đoạn, 36 phút: đúng 44 (13 là tấm chữ), tạm 27, lệch 8, trống 2; 10 đoạn đầu đúng 7. **Khá hơn, chưa đạt**: không có trang báo nào |
 | 20 | Hỏi báo chậm rãi, đúng lần của sự kiện, model lớn soát mọi cảnh, tấm chữ trên ảnh, cắt dải chữ (xem dưới) | 81 đoạn, 37,5 phút: đúng 48 (23 là tấm chữ), tạm 25, lệch 8, trống 0; 10 đoạn đầu đúng 7. **Khá hơn, chưa đạt**: 1 trang báo, 53 đoạn bị ghi "nên xem lại" |
 | 21 | Khóa Gemini trả tiền và khóa trung gian, chia việc dễ khó, soát bằng câu hỏi cụ thể, tìm báo qua tít, làm mờ dải chữ (xem dưới) | Chờ đo trên bài thật |
+| 22 | Khóa trung gian gọi đúng từng chữ theo địa chỉ shop đưa, có ô tên model, lỗi nói rõ phải làm gì | Chờ thử với khóa thật của shop |
 
 ## Bản 18
 
@@ -46,7 +47,8 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 - Khóa Gemini có ba loại: miễn phí, trả tiền chính gốc Google, và mua qua trung gian (có ô địa chỉ máy chủ). Mỗi loại
   gắn bao nhiêu khóa cũng được, tích để dùng riêng hay kết hợp; thứ tự dùng có Tự động, Tiết kiệm, Tốt nhất
   (`gemini::Order`, `asked_in_turn`). Có nút thử khóa, có dòng cho biết bài này mỗi loại đã dùng bao nhiêu.
-- Khóa trung gian: tự nhận ra máy chủ nói kiểu Gemini hay kiểu OpenAI; hỏi thử một tấm ảnh đỏ, máy chủ nào không chuyển
+- Khóa trung gian (bản 22): gọi `địa chỉ/chat/completions` trước, đúng như shop hướng dẫn; không được mới thử thêm `/v1`
+  rồi kiểu Gemini (`gemini::Road`); tên model điền tay được; hỏi thử một tấm ảnh đỏ, máy chủ nào không chuyển
   ảnh thì chỉ được hỏi việc đọc chữ; không gửi cả video qua đó.
 - Mỗi đoạn có mức dễ, vừa, khó (`script::Level`), nước phải đúng và thứ không được thấy. Mức do Gemini chấm, mã nâng lên
   nếu thấp quá. Lite soát đoạn dễ và vừa, còn ngờ thì hỏi model lớn; đoạn khó và 10 đoạn đầu hỏi model lớn. Đoạn dễ
