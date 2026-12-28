@@ -1769,8 +1769,8 @@ fn planned_at(
          trắng rất to trên một tấm ảnh). Với TỪNG đoạn dưới đây, nghĩ xem người xem cần thấy gì để hiểu và tin, rồi viết:\n\
          - \"paper\": hai câu tìm báo tiếng Việt, cách nhau bằng dấu phẩy, nếu một bài báo làm rõ hay chứng minh \
          được đoạn này: việc có thật, số liệu, chính sách, phát biểu, xếp hạng. Viết như chữ trong TÍT báo, vì ô tìm của báo \
-         chỉ hiểu câu ngắn: câu đầu 3 đến 5 tiếng, đúng việc và tên riêng (\"vốn đầu tư Nhật Bản\", \"Sách trắng quốc phòng\"); \
-         câu sau 2 đến 4 tiếng, cách gọi khác hay rộng hơn (\"doanh nghiệp Nhật Bản\", \"kiều hối\"). Không ghi năm, không ghi \
+         chỉ hiểu câu ngắn: câu đầu 3 đến 5 tiếng, đúng việc và tên riêng (\"giá cà phê xuất khẩu\", \"cầu Rạch Miễu 2\"); \
+         câu sau 2 đến 4 tiếng, cách gọi khác hay rộng hơn (\"xuất khẩu nông sản\", \"kiều hối\"). Không ghi năm, không ghi \
          \"Việt Nam\" trừ khi thiếu nó thì sai nghĩa. Lời đọc KHÔNG cần nhắc tới báo. Đoạn nói số chung chung mà không có số cụ \
          thể thì tìm bài có số đó. Đoạn tả cảnh, nói đùa, chuyển ý thì để trống. Các đoạn cần cùng một bài thì viết GIỐNG HỆT \
          nhau.\n\
@@ -1782,15 +1782,15 @@ fn planned_at(
          - Với said, tấm chữ là MỘT CÂU đọc liền từ trên xuống: \"lead\" (dòng nhỏ dẫn vào: ai, cái gì, ở đâu; tối đa 40 ký \
          tự), \"main\" (dòng to: điều đáng nhớ nhất, thường là việc hay con số; tối đa 38 ký tự), \"tail\" (dòng nhỏ nói \
          nốt, thường để trống; tối đa 40 ký tự). Người chưa nghe lời đọc mà đọc ba dòng liền nhau phải hiểu trọn ý. Ví dụ: \
-         lead \"Nhật Bản ủng hộ Việt Nam\", main \"đăng cai APEC 2027\"; lead \"Nhật Bản rót vào Việt Nam\", main \"trên 81 tỷ \
-         USD\", tail \"gần 6.000 dự án\"; lead \"Cà phê Việt Nam\", main \"đứng thứ hai thế giới\". KHÔNG viết kiểu nhãn cụt như \
-         \"Năm Diễn đàn APEC\", \"Vốn đăng ký\", \"Đối tác chiến lược\".\n\
-         - Với lines: \"lead\" là tên chung của danh sách, ví dụ \"Bốn Không\", tối đa 30 ký tự; \"lines\": từng ý, mỗi ý là một câu \
+         lead \"Cây cầu dài nhất vùng\", main \"thông xe sớm ba tháng\"; lead \"Cả năm ngành thủy sản thu về\", main \"trên 10 tỷ \
+         USD\", tail \"cao nhất từ trước tới nay\"; lead \"Cà phê Việt Nam\", main \"đứng thứ hai thế giới\". KHÔNG viết kiểu nhãn cụt như \
+         \"Cây cầu mới\", \"Kim ngạch\", \"Kỷ lục ngành\".\n\
+         - Với lines: \"lead\" là tên chung của danh sách, ví dụ \"Ba việc phải làm\", tối đa 30 ký tự; \"lines\": từng ý, mỗi ý là một câu \
          ngắn trọn nghĩa, tối đa 38 ký tự, đủ hết các ý mà đoạn đó nói, mỗi ý sẽ lên riêng một màn hình.\n\
          - Với dates: từng mốc, \"day\" tối đa 14 ký tự (\"Tháng 7\", \"23/12\"), \"what\" là việc xảy ra, tối đa 38 ký tự.\n\
          - \"say\": NGUYÊN VĂN lời đọc của đoạn, đủ từng chữ, cắt thành các dòng để chạy chữ trên hình khi không có gì khác: mỗi \
          dòng một cụm trọn nghĩa, 3 đến 8 tiếng, tối đa 36 ký tự. Không bao giờ cắt giữa một từ hay một cụm đi liền: \"cơ chế\", \
-         \"gói hỗ trợ\", \"Đối thoại\", \"mô hình\", tên người, tên nước, con số với đơn vị.\n\
+         \"gói hỗ trợ\", \"mô hình\", tên người, tên nước, con số với đơn vị.\n\
          - \"strong\": true chỉ khi tấm chữ rõ hơn hẳn mọi phim ảnh: con số lớn, danh sách, các mốc thời gian.\n\
          Người xem nhìn bằng điện thoại, chỉ kịp đọc khoảng 3 tiếng một giây, nên mỗi tấm một ý, càng ít chữ càng tốt. Mọi chữ \
          và số phải lấy từ lời đọc của chính đoạn đó, viết số bằng chữ số kèm đơn vị; chỉ được thay đại từ bằng đúng tên người, tên \
