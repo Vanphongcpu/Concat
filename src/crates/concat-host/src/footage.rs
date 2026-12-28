@@ -164,13 +164,17 @@ impl Crop {
     /// What is left of `held` without what is at its `edge`; none where that
     /// is too little.
     pub fn without(held: Option<Crop>, edge: Edge) -> Option<Crop> {
-        const PART: f32 = 0.86;
+        Crop::less(held, edge, 0.14)
+    }
+
+    /// The same without `much` of it.
+    pub fn less(held: Option<Crop>, edge: Edge, much: f32) -> Option<Crop> {
         let held = held.unwrap_or(Crop {
             x: 0.0,
             y: 0.0,
             part: 1.0,
         });
-        let part = held.part * PART;
+        let part = held.part * (1.0 - much);
         if part < Crop::LEAST {
             return None;
         }
@@ -1899,7 +1903,7 @@ fn over(id: &str) -> (&'static str, &'static str) {
 ///
 /// The camera goes by whole points of what it goes over, so that is four
 /// times as large as what is seen: any less, and it is seen to stutter.
-fn moving(id: &str, size: (u32, u32), crop: Option<Crop>, lines: u32, frames: u64) -> String {
+pub(crate) fn moving(id: &str, size: (u32, u32), crop: Option<Crop>, lines: u32, frames: u64) -> String {
     let (width, height) = (lines * 16 / 9 / 2 * 2, lines);
     let (wide, high) = (width * 4, height * 4);
     let mut filters = String::new();
@@ -1949,7 +1953,7 @@ fn shown_moving(
 ) -> Result<(), Trouble> {
     let cutter = cutter().ok_or(Trouble::NoCutter)?;
     if let Some(card) = &still.card {
-        return drawn(dirs, (&cutter, card), length, lines, to, cancel, progress);
+        return drawn(dirs, (&cutter, card, &still.url), length, lines, to, cancel, progress);
     }
     let photo = crate::stock::kept(dirs, &still.url).map_err(Trouble::Other)?;
     let size = crate::stock::size_of(&photo).ok_or(Trouble::Unavailable)?;
@@ -1995,7 +1999,7 @@ fn shown_moving(
 /// A scene drawn here.
 fn drawn(
     dirs: &AppDirs,
-    (cutter, card): (&Path, &crate::drawn::Card),
+    (cutter, card, photo): (&Path, &crate::drawn::Card, &str),
     length: f64,
     lines: u32,
     to: &Path,
@@ -2006,8 +2010,16 @@ fn drawn(
         std::fs::create_dir_all(folder).map_err(|error| Trouble::Other(error.to_string()))?;
     }
     let frames = (length * f64::from(crate::drawn::RATE)).round().max(1.0);
+    // Without its photograph it is as true, on paper.
+    let photo = (!photo.is_empty())
+        .then(|| crate::stock::kept(dirs, photo))
+        .and_then(|photo| {
+            photo
+                .map_err(|why| log::info!("footage: no photograph under the words: {why}"))
+                .ok()
+        });
     // A frame more is drawn than is taken.
-    let film = crate::drawn::film(dirs, card, length + 0.1, lines, cancel).map_err(|why| {
+    let film = crate::drawn::film(dirs, card, photo.as_deref(), length + 0.1, lines, cancel).map_err(|why| {
         if cancel.load(Ordering::Relaxed) {
             Trouble::Cancelled
         } else {
@@ -3138,16 +3150,26 @@ mod tests {
             (
                 "so",
                 5.0,
-                Card::Figure {
-                    over: "Vốn đầu tư Nhật Bản tại Việt Nam".into(),
-                    figure: "81 tỷ USD".into(),
+                Card::Said {
+                    lead: "Nhật Bản rót vào Việt Nam".into(),
+                    main: "trên 81 tỷ USD".into(),
+                    tail: "gần 6.000 dự án".into(),
+                },
+            ),
+            (
+                "cau",
+                5.0,
+                Card::Said {
+                    lead: "Nhật Bản ủng hộ Việt Nam".into(),
+                    main: "đăng cai Hội nghị Cấp cao APEC 2027".into(),
+                    tail: String::new(),
                 },
             ),
             (
                 "chu",
                 10.0,
                 Card::Lines {
-                    head: "BỐN KHÔNG".into(),
+                    head: "Bốn Không".into(),
                     lines: vec![
                         "Không liên minh quân sự".into(),
                         "Không theo nước này chống nước kia".into(),
@@ -3176,13 +3198,26 @@ mod tests {
                 },
             ),
         ];
+        // Over `CONCAT_PHOTO` where there is one, and on paper as well.
+        let photo = std::env::var("CONCAT_PHOTO").unwrap_or_default();
+        let page = std::env::var("CONCAT_PAGE").is_ok();
+        let ways = (cards.iter()).flat_map(|(name, length, card)| {
+            let paper = (name.to_string(), *length, card, String::new());
+            let over = (format!("{name}-anh"), *length, card, photo.clone());
+            [paper, over]
+        });
+        let ways: Vec<_> = ways
+            .filter(|(name, _, _, photo)| !name.ends_with("-anh") || !photo.is_empty())
+            .filter(|(name, ..)| !name.starts_with("bao") || name == "bao" && page)
+            .collect();
         std::thread::scope(|scope| {
-            for (name, length, card) in &cards {
+            for (name, length, card, photo) in &ways {
                 let (dirs, folder) = (&dirs, &folder);
                 scope.spawn(move || {
                     let begun = Instant::now();
                     let still = Still {
-                        card: Some(card.clone()),
+                        card: Some((*card).clone()),
+                        url: photo.clone(),
                         ..Still::default()
                     };
                     let to = folder.join(format!("{name}.mp4"));

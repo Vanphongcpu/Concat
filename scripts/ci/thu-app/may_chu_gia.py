@@ -157,7 +157,7 @@ def gemini(port, log):
             for n, said in re.findall(r"^\[(\d+)\] \(\d+ giây\) (.*)$", question, re.M):
                 paper, number = "bốn mươi sáu" in said, "sáu mươi tỷ" in said
                 plans.append({"n": int(n), "paper": "kim ngạch Việt Nam Nhật Bản" if paper else "", "want": "46 tỷ USD", "first": paper,
-                              "card": "figure" if number else "none", "over": "Mục tiêu thương mại", "figure": "60 tỷ USD", "head": "",
+                              "card": "said" if number else "none", "lead": "Cả hai bên đều muốn đưa thương mại lên", "main": "60 tỷ đô la", "tail": "trong vài năm tới",
                               "lines": [], "dates": [], "strong": number})
             return "PLAN", plans
         if "ĐOẠN CẦN BÁO 1:" in question:
@@ -242,8 +242,12 @@ def gemini(port, log):
             ]
         if "duyệt lần cuối" in question:
             # One of them has a mark left on it: it is to be cut again.
+            # And one has somebody's words along its foot, the first time.
+            worded = "CHECK" not in asked and sheets > 1
             return "CHECK", [
-                {"n": n + 1, "as_seen": "hai đoàn", "fit": 80, "ok": True, "logo": "top-right" if n == 0 else "none"} for n in range(sheets)
+                {"n": n + 1, "as_seen": "hai đoàn", "reads": "", "fit": 80, "ok": True, "logo": "top-right" if n == 0 else "none",
+                 "band": "bottom" if worded and n == 1 else "none", "size": 14 if worded and n == 1 else 0, "cuts": False}
+                for n in range(sheets)
             ]
         if "CẢNH TÌM LẠI 1" in question:
             again = re.findall(r"^CẢNH TÌM LẠI (\d+)", question, re.M)
@@ -274,7 +278,8 @@ def gemini(port, log):
                 self.reply(403, {"error": {"message": "The caller does not have permission"}})
                 return
             text = json.dumps({"passages": passages}, ensure_ascii=False)
-            self.reply(200, {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": text}]}}]})
+            self.reply(200, {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": text}]}}],
+                             "usageMetadata": {"promptTokenCount": 1000, "candidatesTokenCount": 200, "thoughtsTokenCount": 100}})
 
         def reply(self, code, said):
             data = json.dumps(said).encode()

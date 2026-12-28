@@ -108,7 +108,7 @@ const LONGEST: f64 = 20.0;
 const UNWATCHED: f64 = 8.0;
 /// How many scenes are cut and looked at together: no more, so that the
 /// first are on the timeline soon.
-const CUT: usize = 6;
+const CUT: usize = 9;
 /// How often a scene that does not show what it was taken for is given
 /// another.
 const TRIES: usize = 3;
@@ -660,6 +660,8 @@ fn by_sight(
             }
         });
     }
+    // However it ends.
+    let _told = Told(asker.dirs.clone());
     let whole: f64 = tasks.iter().map(|task| task.sought.seconds).sum();
     // The same search is made once, whoever asks.
     let searched = Mutex::new(HashMap::new());
@@ -677,6 +679,7 @@ fn by_sight(
         busy: AtomicUsize::new(0),
         laid: Mutex::default(),
         drawn: Mutex::default(),
+        written: Mutex::default(),
         spare: Mutex::default(),
         most: AtomicUsize::new(OFTEN),
     };
@@ -711,7 +714,7 @@ fn by_sight(
     // is told so before anything like it is found.
     sieve.planned(asker, &mut open)?;
     open = sieve.papered(asker, open, true)?;
-    open = sieve.carded(open, true);
+    open = sieve.carded(asker, open, Cards::Strong)?;
     open = sieve.symbols(asker, open, false)?;
     open = sieve.pictured(asker, open, Sort::Place)?;
     sieve.most.store(RETOLD, Ordering::Relaxed);
@@ -726,7 +729,7 @@ fn by_sight(
             // A photograph of it past what they are allowed, then a few true
             // words, sooner than a film of something like it.
             open = sieve.pictured(asker, open, Sort::Event)?;
-            open = sieve.carded(open, false);
+            open = sieve.carded(asker, open, Cards::Any)?;
             if open.is_empty() {
                 break;
             }
@@ -749,12 +752,40 @@ fn by_sight(
     if !open.is_empty() {
         open = sieve.symbols(asker, open, true)?;
     }
+    if !open.is_empty() {
+        open = sieve.carded(asker, open, Cards::Last)?;
+    }
     halted(asker)?;
     for one in open {
         log::info!("footage: passage {}: nothing will do", one.task.id);
         sieve.settle(one.task.id, Settled::Nothing);
     }
     Ok(())
+}
+
+/// Writes down what was asked of Gemini and what it would cost once it goes,
+/// and beside the log what two of its models said of the same scenes.
+struct Told(AppDirs);
+
+impl Drop for Told {
+    fn drop(&mut self) {
+        for line in gemini::tally() {
+            log::info!("gemini: {line}");
+        }
+        let compared = gemini::compared();
+        if compared.is_empty() {
+            return;
+        }
+        let file = concat_host::logs::folder(&self.0).join("so-sanh-gemini.txt");
+        let text = format!(
+            "Cùng một cảnh, cùng một câu hỏi: Gemini lớn và Gemini nhỏ nói gì.\n\n{}\n",
+            compared.join("\n\n")
+        );
+        match std::fs::write(&file, text) {
+            Ok(()) => log::info!("gemini: {} scenes compared, {}", compared.len(), file.display()),
+            Err(why) => log::warn!("gemini: the comparison was not written: {why}"),
+        }
+    }
 }
 
 /// What the user is told where Gemini answers no more.
@@ -793,10 +824,21 @@ struct Sieve<'a> {
     laid: Mutex<Vec<String>>,
     /// The passages shown by something drawn here.
     drawn: Mutex<HashSet<i32>>,
+    /// What is written on them, and the photographs under it: none twice.
+    written: Mutex<HashSet<String>>,
     /// What was good and not needed where it was found.
     spare: Mutex<Vec<Spare>>,
     /// How many scenes one video may give by now.
     most: AtomicUsize,
+}
+
+/// Which passages are shown by a few words: those best shown so, those
+/// nothing true was found for, or all that would else stay empty.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cards {
+    Strong,
+    Any,
+    Last,
 }
 
 /// A scene left over, and the countries it is of.
@@ -868,10 +910,11 @@ impl Sieve<'_> {
             why,
         };
         // A page that will not open again leaves the words it was to prove.
-        let press = (details.video.still.as_ref()).is_some_and(|still| still.press);
+        let page = |still: &footage::Still| matches!(still.card, Some(Card::Page { .. }));
+        let press = details.video.still.as_ref().is_some_and(page);
         let spares = (one.plan.card.clone().into_iter())
             .filter(|_| press)
-            .map(|card| chosen(carded(card), t("footage.autoCard")))
+            .map(|card| chosen(carded(card, None), t("footage.autoCard")))
             .collect();
         self.settle(
             one.task.id,
@@ -1013,23 +1056,98 @@ impl Sieve<'_> {
         Ok(lacking)
     }
 
-    /// Shows passages by a few large words: with `strong` those that are best
-    /// shown so, and else those nothing was found for.
-    fn carded(&self, open: Vec<Open>, strong: bool) -> Vec<Open> {
+    /// Shows passages by a few large words over a photograph of what they are
+    /// of, or on paper where there is none.
+    fn carded(
+        &self,
+        asker: &mut Asker,
+        open: Vec<Open>,
+        which: Cards,
+    ) -> Result<Vec<Open>, Failed> {
         let mut lacking = Vec::new();
+        let mut cards: Vec<(Open, Card)> = Vec::new();
         for one in open {
-            let may = (!strong || one.plan.strong) && self.room_to_draw(one.task.id);
-            // One is not looked at for longer than that.
-            let long = one.task.sought.seconds > CARDS;
-            let card = one.plan.card.clone().filter(|_| may && !long);
-            let Some(card) = card else {
-                lacking.push(one);
-                continue;
-            };
-            log::info!("footage: passage {}: drawn here, {card:?}", one.task.id);
-            self.drawn(&one, carded(card), t("footage.autoCard"));
+            let last = which == Cards::Last;
+            let may = last
+                || (which == Cards::Any || one.plan.strong)
+                    // One is not looked at for longer than that.
+                    && one.task.sought.seconds <= CARDS
+                    && self.room_to_draw(one.task.id);
+            let own = one.plan.card.clone().filter(|_| may);
+            // Sooner than nothing at all, what is said itself.
+            let spoken = || Card::spoken(&one.task.text).filter(|_| last);
+            let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut new = |card: &Card| written.insert(card.told().to_lowercase());
+            let card = own.filter(&mut new).or_else(|| spoken().filter(&mut new));
+            drop(written);
+            match card {
+                Some(card) => {
+                    // Known at once, for there to be room beside it or not.
+                    let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
+                    drawn.insert(one.task.id);
+                    drop(drawn);
+                    cards.push((one, card));
+                }
+                None => lacking.push(one),
+            }
         }
-        lacking
+        while !cards.is_empty() {
+            let few: Vec<(Open, Card)> = cards.drain(..cards.len().min(PICTURED)).collect();
+            let scenes: Vec<&Open> = few.iter().map(|(one, _)| one).collect();
+            let photos = self.under(asker, &scenes)?;
+            for ((one, card), photo) in few.into_iter().zip(photos) {
+                log::info!(
+                    "footage: passage {}: drawn here, {card:?}, over {:?}",
+                    one.task.id,
+                    photo.as_ref().map(|photo| &photo.title)
+                );
+                self.drawn(&one, carded(card, photo.as_ref()), t("footage.autoCard"));
+            }
+        }
+        Ok(lacking)
+    }
+
+    /// A photograph for each of `few` to stand under words, of what they are
+    /// of; none where none is right. That Gemini does not answer is no trouble
+    /// here.
+    fn under(&self, asker: &mut Asker, few: &[&Open]) -> Result<Vec<Option<Video>>, Failed> {
+        let mut found: Vec<Option<Video>> = vec![None; few.len()];
+        // Nothing is taken of what photographs by themselves may have.
+        let left = std::mem::replace(&mut *self.left(), f64::MAX);
+        let sheets = self.sheets(asker, few, false, true);
+        *self.left() = left;
+        let (shown, sources) = sheets?;
+        if shown.is_empty() {
+            return Ok(found);
+        }
+        self.doing(tf("footage.doLook", &[&few.len(), &shown.len()]));
+        let needed: Vec<gemini::Needed> = few.iter().map(|one| needed(&one.task)).collect();
+        let fits = gemini::seen(&asker.gemini, self.about, &needed, &shown, &asker.stop);
+        halted(asker)?;
+        let fits = match fits {
+            Ok(fits) => fits,
+            Err(why) => {
+                log::warn!("footage: no photographs for the words: {why:?}");
+                return Ok(found);
+            }
+        };
+        let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
+        for ((one, fits), found) in few.iter().zip(fits).zip(&mut found) {
+            let mut offered: Vec<Offered> = (fits.iter())
+                .filter(|fit| fit.fit >= FITS + 15)
+                .filter_map(|fit| weigh(one, fit, sources.get(fit.sheet)?, None))
+                .collect();
+            offered.sort_by_key(|one| -one.worth);
+            *found = offered.into_iter().find_map(|one| match one.shot {
+                Shot::Tube(chosen) => {
+                    let video = &chosen.details.video;
+                    let url = video.still.as_ref()?.url.clone();
+                    written.insert(url).then(|| video.clone())
+                }
+                Shot::Film(..) => None,
+            });
+        }
+        Ok(found)
     }
 
     /// Something else to look for, a step further away.
@@ -2003,7 +2121,6 @@ impl Sieve<'_> {
         asker: &Asker,
         scenes: &[(gemini::Needed, Sheet)],
         plain: &[(String, Vec<concat_core::Frame>)],
-        hard: bool,
     ) -> Result<Vec<gemini::Verdict>, Failed> {
         let mut said: Vec<Option<gemini::Verdict>> = vec![None; scenes.len()];
         for wait in [0, 20, 60] {
@@ -2017,7 +2134,7 @@ impl Sieve<'_> {
                 std::thread::sleep(Duration::from_millis(200));
             }
             let few: Vec<_> = open.iter().map(|nth| scenes[*nth].clone()).collect();
-            let answer = gemini::checked(&asker.gemini, self.about, &few, hard, &asker.stop);
+            let answer = gemini::checked(&asker.gemini, self.about, &few, &asker.stop);
             halted(asker)?;
             match answer {
                 Ok(found) => {
@@ -2049,7 +2166,10 @@ impl Sieve<'_> {
                     gemini::Verdict {
                         ok: like.is_some_and(|like| like >= eye::LIKE),
                         logo: None,
+                        band: None,
                         seen: format!("{like:?} by this machine"),
+                        reads: String::new(),
+                        sure: false,
                     }
                 })
             })
@@ -2154,7 +2274,15 @@ impl Sieve<'_> {
                             let pictures = frames(&path);
                             if let Some(sheet) = look::strip(&pictures) {
                                 let plain = pictures.into_iter().map(|(_, frame)| frame).collect();
-                                let scene = (needed(task), sheet);
+                                let from = match &few[*nth].offered[*at].shot {
+                                    Shot::Tube(chosen) => called(&chosen.details),
+                                    Shot::Film(..) => String::new(),
+                                };
+                                let scene = gemini::Needed {
+                                    from,
+                                    ..needed(task)
+                                };
+                                let scene = (scene, sheet);
                                 looked.push(((*nth, *at), path, fresh, scene, plain));
                             } else {
                                 log::info!("footage: passage {}: no picture to look at", task.id);
@@ -2185,13 +2313,45 @@ impl Sieve<'_> {
                         scenes.push(scene);
                         places.push((place, path, fresh));
                     }
-                    // What happened is hard to tell from what is like it; the best
-                    // have few answers a day, and none for the rest.
-                    let hard = (places.iter())
-                        .any(|(place, ..)| few[place.0].open.task.sort == Sort::Event);
-                    let said = self.judged(asker, &scenes, &plain, hard)?;
-                    for ((place, path, fresh), said) in places.iter().zip(said) {
+                    let said = self.judged(asker, &scenes, &plain)?;
+                    for ((place, path, fresh), mut said) in places.iter().zip(said) {
                         let one = &mut few[place.0];
+                        // Only a small model saw it: laid, and to be looked at.
+                        if !said.sure {
+                            match &mut one.offered[place.1].shot {
+                                Shot::Tube(chosen) => chosen.sure = false,
+                                Shot::Film(_, sure) => *sure = false,
+                            }
+                        }
+                        // Words somebody put along its side are cut away, once;
+                        // where they cannot be, it gives way to another.
+                        if let Some((edge, size)) = said.band
+                            && said.ok
+                            && asker.reframe
+                        {
+                            let may = turn + 1 < TRIES && one.framed.insert(place.1);
+                            let crop = match &mut one.offered[place.1].shot {
+                                Shot::Tube(chosen) if may => {
+                                    let held = chosen.details.video.crop;
+                                    let crop = Crop::less(held, edge, size + 0.02);
+                                    crop.map(|crop| (chosen, crop))
+                                }
+                                _ => None,
+                            };
+                            match crop {
+                                Some((chosen, crop)) => {
+                                    Arc::make_mut(&mut chosen.details).video.crop = Some(crop);
+                                    if *fresh {
+                                        super::forget_cut(path);
+                                    }
+                                    one.again = true;
+                                }
+                                None => {
+                                    said.ok = false;
+                                    said.seen.push_str(", its words cannot be cut away");
+                                }
+                            }
+                        }
                         log::info!(
                             "footage: passage {}: {} {}: {}",
                             one.open.task.id,
@@ -2732,10 +2892,22 @@ fn photograph(item: &Item) -> Option<Details> {
     }))
 }
 
-/// A few large words, as something to pick.
-fn carded(card: Card) -> Details {
+/// A few large words over `photo`, as something to pick.
+fn carded(card: Card, photo: Option<&Video>) -> Details {
     let title = format!("{} · {}", t("footage.card"), card.told());
-    drawn_here(card, title, "Concat", "")
+    let mut made = drawn_here(card, title, "Concat", "");
+    if let Some((photo, still)) = photo.and_then(|photo| Some((photo, photo.still.as_ref()?))) {
+        let video = &mut made.video;
+        let mark = concat_host::media::fnv1a(format!("{}{}", video.id, still.url).as_bytes());
+        video.id = format!("b{:010x}", mark & 0xff_ffff_ffff);
+        // Whose the photograph is goes with it.
+        video.channel = photo.channel.clone();
+        video.still = Some(footage::Still {
+            card: video.still.take().and_then(|own| own.card),
+            ..still.clone()
+        });
+    }
+    made
 }
 
 /// A scene drawn here, as something to pick.
@@ -2963,6 +3135,8 @@ fn needed(task: &Task) -> gemini::Needed {
         who: task.who.clone(),
         nation: task.nation.clone(),
         seconds: task.sought.seconds,
+        from: String::new(),
+        event: task.sort == Sort::Event,
     }
 }
 
@@ -3032,6 +3206,17 @@ fn weigh(open: &Open, fit: &gemini::Fit, source: &Source, spot: Option<Spot>) ->
     if !fit.clean || fit.fit < FITS || !fit.right {
         return None;
     }
+    // Another time of the same thing is another thing.
+    let other = |told: &str| {
+        let said = format!("{} {}", task.text, task.who);
+        let other = (task.sort == Sort::Event)
+            .then(|| gemini::other_time(&said, told))
+            .flatten();
+        if let Some(why) = &other {
+            log::info!("footage: passage {}: {told:?} is of {why}", task.id);
+        }
+        other.is_some()
+    };
     let nations = |told: &str| {
         script::of_nation(&task.nation, &fit.nation, told)
             || task.common && script::nations(&fit.nation).is_empty()
@@ -3059,7 +3244,11 @@ fn weigh(open: &Open, fit: &gemini::Fit, source: &Source, spot: Option<Spot>) ->
         }
         Source::Stills(items) => {
             let (item, size) = items.get(fit.frame)?;
-            if !fit.right || size.0 < WIDTHS.0 || !nations(&item.title) {
+            if !fit.right
+                || size.0 < WIDTHS.0
+                || !nations(&item.title)
+                || other(&item.title)
+            {
                 return None;
             }
             let press = item.source == concat_host::stock::Source::Press;
@@ -3113,7 +3302,7 @@ fn weigh(open: &Open, fit: &gemini::Fit, source: &Source, spot: Option<Spot>) ->
                 seen.details.about,
                 around.join(" ")
             );
-            if !nations(&told) {
+            if !nations(&told) || other(&called(&seen.details)) {
                 return None;
             }
             let heard = (seen.said.iter()).find_map(|said| said.speaks(&task.who, at, 30.0));

@@ -414,6 +414,7 @@ def main():
         results(where, cutter)
         text = read(newest(logs))
         journal(text)
+        check("words bottom 14 %" in text, "đọc ra dải chữ người khác chèn lên hình để cắt đi")
         check(re.search(r"tell the same story", text), "tìm được video của kênh khác kể cùng chuyện")
         told = re.search(r"(\d+) of (\d+) passages are told in (\d+) videos too", text)
         check(told and int(told[1]) > 0, f"so ý với phụ đề của họ: {told[0] if told else 'không có'}")
@@ -447,7 +448,9 @@ def main():
             files = [file.name for file in (table / "footage").glob("*.mp4")]
             check(any("Ảnh" in name for name in files) and any("Pixabay" in name for name in files), f"có cảnh từ ảnh và từ Pixabay: {files}")
             text = read(newest(logs))
-            check(re.search(r"passage \d+: drawn here, Figure", text) and "drawn here, 1" not in text and re.search(r"s of Figure", text), "có tấm chữ ghi con số")
+            check(re.search(r"passage \d+: drawn here, Said", text) and re.search(r"s of Said", text), "có tấm chữ ghi con số")
+            check(re.search(r"drawn here, Said.*over Some", text), "tấm chữ nằm trên một tấm ảnh")
+            check(re.search(r"gemini-3\.8-flash: \d+ questions, \d+ tokens read", text) and "in all $" in text, "có đếm token và tiền Gemini")
             check(re.search(r"passage \d+: a paper, ", text) and re.search(r"s of Page", text), "có trang báo bôi vàng")
             for kind, at in (("Tấm chữ", 3), ("127.0.0.1", 5)):
                 made = next((table / "footage").glob(f"{kind}*.mp4"), None)

@@ -31,7 +31,17 @@ pub enum Card {
         /// As printed.
         quote: String,
     },
-    /// A number, with what it is of over it.
+    /// One thing said, read as one sentence from top to bottom: what leads to
+    /// it, itself as large as it goes, and what is left of it.
+    Said {
+        /// Small, over it.
+        lead: String,
+        /// What is to be remembered.
+        main: String,
+        /// Small, under it; empty for most.
+        tail: String,
+    },
+    /// A number, with what it is of over it: as earlier versions drew it.
     Figure {
         /// What of.
         over: String,
@@ -62,11 +72,9 @@ const TOP: f64 = 2.0;
 const GOES: f64 = 1.2;
 const HOLDS: f64 = 1.8;
 
-const GROUND: &str = "#14202b";
-const WORDS: &str = "#f4f1ea";
-const QUIET: &str = "#c9d3da";
-const BRIGHT: &str = "#ffd34d";
-const LAST: &str = "#ff8a7f";
+/// The most letters there are in a large line, and in a small one.
+const LARGE: usize = 44;
+const SMALL: usize = 46;
 
 /// How long `text` takes to be read.
 fn read(text: &str) -> f64 {
@@ -77,10 +85,8 @@ impl Card {
     /// The same with no more on it than can be read in `seconds`; none where
     /// that is nothing.
     pub fn fitted(&self, seconds: f64) -> Option<Card> {
-        /// The longest a line of large letters can be.
-        const LONG: usize = 30;
         let short = |text: &str, most: usize| {
-            let text = text.trim();
+            let text = text.trim().trim_end_matches(['.', ',', ';', ':']).trim();
             (!text.is_empty() && text.chars().count() <= most).then(|| text.to_owned())
         };
         match self {
@@ -91,60 +97,178 @@ impl Card {
                 let fits = count >= 4 && long <= 170 && seconds >= TOP + GOES + least;
                 fits.then(|| self.clone())
             }
-            Card::Figure { over, figure } => {
-                let figure = short(figure, 16)?;
-                let over = short(over, 44).unwrap_or_default();
-                let spare = !over.is_empty() && read(&figure) + read(&over) <= seconds + 0.6;
-                let over = if spare { over } else { String::new() };
-                (read(&figure) <= seconds).then_some(Card::Figure { over, figure })
+            Card::Figure { over, figure } => Card::Said {
+                lead: over.clone(),
+                main: figure.clone(),
+                tail: String::new(),
+            }
+            .fitted(seconds),
+            Card::Said { lead, main, tail } => {
+                let main = short(main, LARGE)?;
+                let lead = match short(lead, SMALL) {
+                    Some(lead) => lead,
+                    None if lead.trim().is_empty() => String::new(),
+                    // Without its beginning the rest says something else.
+                    None => return None,
+                };
+                // A name or a number by itself is no sentence.
+                if lead.is_empty() && main.split_whitespace().count() < 4 {
+                    return None;
+                }
+                let mut tail = short(tail, SMALL).unwrap_or_default();
+                if read(&format!("{lead} {main} {tail}")) > seconds + 0.6 {
+                    tail.clear();
+                }
+                (read(&format!("{lead} {main}")) <= seconds + 0.6)
+                    .then_some(Card::Said { lead, main, tail })
             }
             Card::Lines { head, lines } => {
-                let head = short(head, 24).unwrap_or_default();
-                let mut left = seconds - if head.is_empty() { 0.3 } else { read(&head) };
-                let mut kept = Vec::new();
-                for line in lines.iter().take(4) {
-                    let line = short(line, LONG)?;
-                    left -= read(&line);
-                    if left < 0.0 {
-                        break;
+                let head = short(head, SMALL).unwrap_or_default();
+                let lines: Option<Vec<String>> =
+                    lines.iter().take(5).map(|line| short(line, LARGE)).collect();
+                let mut lines = lines?;
+                match lines.len() {
+                    0 => None,
+                    1 => Card::Said {
+                        lead: head,
+                        main: lines.remove(0),
+                        tail: String::new(),
                     }
-                    kept.push(line);
-                }
-                // Of a list with parts missing one would ask where they are.
-                let whole = kept.len() == lines.len();
-                match (whole, head.is_empty(), kept.is_empty()) {
-                    (true, _, false) => Some(Card::Lines { head, lines: kept }),
-                    (_, false, _) if read(&head) <= seconds => Some(Card::Lines {
-                        head,
-                        lines: Vec::new(),
-                    }),
+                    .fitted(seconds),
+                    // Of a list with parts missing one would ask where they are.
+                    2..=4 => {
+                        let whole: f64 = lines.iter().map(|line| read(line)).sum();
+                        let over = head.split_whitespace().count() as f64 / READ;
+                        (whole + over <= seconds + 0.6).then_some(Card::Lines { head, lines })
+                    }
                     _ => None,
                 }
             }
             Card::Dates { points } => {
                 let each = |(day, what): &(String, String)| {
-                    Some((short(day, 12)?, short(what, LONG).unwrap_or_default()))
+                    Some((short(day, 16)?, short(what, LARGE)?))
                 };
                 let mut points: Vec<_> = points.iter().filter_map(each).collect();
                 // The last is what they lead to: those before it go first.
-                while !points.is_empty() {
-                    let longest = (points.iter())
+                while points.len() > 1 {
+                    let whole: f64 = (points.iter())
                         .map(|(day, what)| read(&format!("{day} {what}")))
-                        .fold(0.0, f64::max);
-                    if longest * points.len() as f64 <= seconds + 0.4 {
+                        .sum();
+                    if whole <= seconds + 0.6 {
                         return Some(Card::Dates { points });
                     }
                     points.remove(0);
                 }
-                None
+                let (day, what) = points.pop()?;
+                Card::Said {
+                    lead: day,
+                    main: what,
+                    tail: String::new(),
+                }
+                .fitted(seconds)
             }
         }
+    }
+
+    /// The words of a passage themselves, as large as the rest and as fast as
+    /// they are said: where there is nothing else to show it by.
+    pub fn spoken(text: &str) -> Option<Card> {
+        const MOST: usize = 34;
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut lines: Vec<String> = Vec::new();
+        for clause in text.split_inclusive(|c: char| ",.;:!?…–".contains(c)) {
+            let clause = clause.trim_matches(|c: char| c.is_whitespace() || ",.;:…–\"“”".contains(c));
+            let words: Vec<&str> = clause.split_whitespace().collect();
+            if words.is_empty() {
+                continue;
+            }
+            // As even as they come.
+            let count = clause.chars().count().div_ceil(MOST);
+            let each = words.len().div_ceil(count);
+            for part in words.chunks(each) {
+                let part = part.join(" ");
+                match lines.last_mut() {
+                    // A word or two do not stand alone.
+                    Some(last) if last.chars().count() + part.chars().count() < MOST / 2 => {
+                        last.push(' ');
+                        last.push_str(&part);
+                    }
+                    _ => lines.push(part),
+                }
+            }
+        }
+        let fine = !lines.is_empty() && lines.len() <= 8;
+        let fine = fine && lines.iter().all(|line| line.chars().count() <= LARGE);
+        fine.then(|| Card::Lines {
+            head: String::new(),
+            lines,
+        })
+    }
+
+    /// The same with "nearly" and "over" before the numbers `text` has them
+    /// before: without them they are other numbers.
+    pub fn guarded(self, text: &str) -> Card {
+        let said: Vec<String> = (text.split_whitespace())
+            .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase())
+            .filter(|word| !word.is_empty())
+            .collect();
+        let mark = |of: &str, before: &str| -> String {
+            let words: Vec<&str> = of.split_whitespace().collect();
+            let mut out: Vec<String> = Vec::new();
+            for word in &words {
+                let first = word.chars().next().is_some_and(|c| c.is_ascii_digit());
+                let last = (out.last().map(String::as_str))
+                    .or_else(|| before.split_whitespace().last())
+                    .unwrap_or_default()
+                    .to_lowercase();
+                if first && !ABOUT.contains(&last.as_str()) {
+                    let number = figures(word);
+                    let about = said.iter().enumerate().find(|(at, word)| {
+                        let run: Vec<&str> = (said[at + 1..].iter())
+                            .map(String::as_str)
+                            .take_while(|word| counts(word))
+                            .collect();
+                        ABOUT.contains(&word.as_str())
+                            && !number.is_empty()
+                            && number.iter().all(|one| numbers(&run.join(" ")).contains(one))
+                    });
+                    if let Some((_, about)) = about {
+                        out.push(about.clone());
+                    }
+                }
+                out.push((*word).to_owned());
+            }
+            out.join(" ")
+        };
+        match self {
+            Card::Said { lead, main, tail } => Card::Said {
+                lead: mark(&lead, ""),
+                main: mark(&main, &lead),
+                tail: mark(&tail, &main),
+            },
+            Card::Lines { head, lines } => Card::Lines {
+                lines: lines.iter().map(|line| mark(line, "")).collect(),
+                head,
+            },
+            other => other,
+        }
+    }
+
+    /// Whether its words are those of `text`, but for a name put for a "they".
+    pub fn words_of(&self, text: &str) -> bool {
+        let said = crate::footage::heard(text);
+        let own: Vec<String> = (crate::footage::heard(&self.told()).into_iter())
+            .filter(|word| !word.chars().any(|c| c.is_ascii_digit()))
+            .collect();
+        let there = own.iter().filter(|word| said.contains(word)).count();
+        there * 2 >= own.len()
     }
 
     /// Everything written on it, to be held against what it was made from.
     pub fn told(&self) -> String {
         match self {
             Card::Page { quote, .. } => quote.clone(),
+            Card::Said { lead, main, tail } => format!("{lead} {main} {tail}").trim().to_owned(),
             Card::Figure { over, figure } => format!("{over} {figure}"),
             Card::Lines { head, lines } => format!("{head} {}", lines.join(" ")),
             Card::Dates { points } => (points.iter())
@@ -158,6 +282,20 @@ impl Card {
         let there = numbers(text);
         figures(&self.told()).iter().all(|one| there.contains(one))
     }
+}
+
+/// What makes another number of the one behind it.
+const ABOUT: [&str; 6] = ["gần", "trên", "hơn", "khoảng", "dưới", "chừng"];
+
+/// Whether a word is part of a number.
+fn counts(word: &str) -> bool {
+    word.chars().all(|c| c.is_ascii_digit() || c == '.' || c == ',')
+        || [
+            "không", "một", "mốt", "hai", "ba", "bốn", "tư", "năm", "lăm", "sáu", "bảy", "tám",
+            "chín", "mười", "mươi", "trăm", "nghìn", "ngàn", "triệu", "tỷ", "tỉ", "lẻ", "linh",
+            "phẩy", "rưỡi",
+        ]
+        .contains(&word)
 }
 
 /// Every number in `text`, written one way: no marks between the thousands,
@@ -349,10 +487,12 @@ impl Drop for Film {
 /// How many frames there are in a second.
 pub const RATE: u32 = 30;
 
-/// Draws `card` for a film `seconds` long and `lines` high.
+/// Draws `card` for a film `seconds` long and `lines` high: over `photo`, or
+/// on paper where there is none.
 pub fn film(
     dirs: &AppDirs,
     card: &Card,
+    photo: Option<&Path>,
     seconds: f64,
     lines: u32,
     stop: &AtomicBool,
@@ -368,31 +508,45 @@ pub fn film(
     };
     match card {
         Card::Page { link, quote } => paged(dirs, &mut film, (link, quote), seconds, lines, stop)?,
-        _ => carded(&mut film, card, seconds, lines)?,
+        _ => carded(&mut film, card, photo, seconds, lines)?,
     }
     Ok(film)
 }
 
 /// Puts `layers` over the first of the inputs, which are `seconds` long.
 fn layered(film: &mut Film, ground: &Path, layers: &[Layer], seconds: f64) -> String {
-    let input = |file: &Path| -> Vec<OsString> {
-        let mut args: Vec<OsString> = ["-loop", "1", "-framerate", &RATE.to_string(), "-t"]
-            .map(Into::into)
-            .to_vec();
-        args.extend([format!("{seconds:.3}").into(), "-i".into(), file.into()]);
-        args
-    };
-    film.inputs = input(ground);
-    let mut filter = "[0]format=yuv444p[b0]".to_owned();
+    let ground = laid_under(ground, seconds);
+    film.inputs = ground;
+    format!("[0]format=yuv444p[b0]{}", stacked(film, layers, seconds))
+}
+
+/// A picture as an input that lasts.
+fn laid_under(file: &Path, seconds: f64) -> Vec<OsString> {
+    let mut args: Vec<OsString> = ["-loop", "1", "-framerate", &RATE.to_string(), "-t"]
+        .map(Into::into)
+        .to_vec();
+    args.extend([format!("{seconds:.3}").into(), "-i".into(), file.into()]);
+    args
+}
+
+/// Adds `layers` to the inputs, over what the graph calls `[b0]`.
+fn stacked(film: &mut Film, layers: &[Layer], seconds: f64) -> String {
+    let mut filter = String::new();
     for (nth, layer) in layers.iter().enumerate() {
-        film.inputs.extend(input(&layer.file));
+        film.inputs.extend(laid_under(&layer.file, seconds));
         let (n, from) = (nth + 1, layer.from);
         let gone = (layer.until)
             .map(|until| format!(",fade=t=out:st={:.3}:d=0.2:alpha=1", until - 0.2))
             .unwrap_or_default();
+        // What is there from before the beginning does not come.
+        let come = if from < 0.0 {
+            String::new()
+        } else {
+            format!(",fade=t=in:st={from:.3}:d=0.3:alpha=1")
+        };
         let (x, y, rise) = (layer.at.0, layer.at.1, layer.rise);
         filter.push_str(&format!(
-            ";[{n}]format=rgba,fade=t=in:st={from:.3}:d=0.3:alpha=1{gone}[l{n}];\
+            ";[{n}]format=rgba{come}{gone}[l{n}];\
              [b{nth}][l{n}]overlay=x={x}:y='{y}+{rise}*pow(1-min(max((t-{from:.3})/0.35,0),1),2)':\
              eval=frame:format=yuv444[b{n}]"
         ));
@@ -411,15 +565,18 @@ fn words(
 ) -> Result<Words, String> {
     let style = TitleStyle {
         content: text.to_owned(),
-        font_family: "Inter".into(),
+        font_family: "Be Vietnam Pro".into(),
+        tracking: if weight > 700.0 { size * -0.03 } else { 0.0 },
         font_size: size,
         font_weight: weight,
         color: color.into(),
-        align: Align::Left,
+        // It breaks lines at the edge of its canvas, and one that begins in
+        // the middle has but half of it.
+        align: Align::Center,
         line_height: 1.2,
         ..concat_text_style()
     };
-    let drawn = concat_text::render_frame(fonts, &style, high * 32 / 9, high)
+    let drawn = concat_text::render_frame(fonts, &style, high * 4, high)
         .map_err(|error| error.to_string())?;
     let (wide, tall) = (drawn.width as usize, drawn.height as usize);
     let inked = |x: usize, y: usize| drawn.rgba[(y * wide + x) * 4 + 3] > 0;
@@ -466,7 +623,7 @@ fn concat_text_style() -> TitleStyle {
         italic: false,
         underline: false,
         strikethrough: false,
-        color: WORDS.into(),
+        color: "#ffffff".into(),
         align: Align::Left,
         stroke_width: 0.0,
         stroke_color: "#000000".into(),
@@ -505,119 +662,334 @@ fn plain(file: &Path, color: &str, size: (u32, u32)) -> Result<(), String> {
     kept(file, &rgba(color).repeat((size.0 * size.1) as usize), size)
 }
 
-/// Where words go across the picture.
-#[derive(Clone, Copy)]
-enum Across {
-    Left(f64),
-    Middle,
+/// How words are set, all of it in parts of the picture's height.
+struct Look {
+    lead: f64,
+    /// The sizes tried for the large ones, the first that fits is taken.
+    main: [f64; 3],
+    count: f64,
+    side: f64,
+    colors: [&'static str; 2],
+    /// Marked, as in the papers.
+    marked: bool,
 }
 
-fn carded(film: &mut Film, card: &Card, seconds: f64, lines: u32) -> Result<(), String> {
+/// White over a photograph, from the foot of it.
+const OVER: Look = Look {
+    lead: 0.065,
+    main: [0.146, 0.115, 0.1],
+    count: 0.054,
+    side: 0.102,
+    colors: ["#dfe5e8", "#ffffff"],
+    marked: false,
+};
+/// Black on paper, in the middle.
+const PAPER: Look = Look {
+    lead: 0.08,
+    main: [0.17, 0.135, 0.11],
+    count: 0.06,
+    side: 0.12,
+    colors: ["#3b3b38", "#111111"],
+    marked: true,
+};
+const SHEET: &str = "#faf9f6";
+
+/// What is up at one time.
+struct Screen<'a> {
+    count: String,
+    lead: &'a str,
+    main: &'a str,
+    tail: &'a str,
+}
+
+/// What a card shows, one after another.
+fn screens(card: &Card) -> Vec<Screen<'_>> {
+    let one = |lead, main, tail| Screen {
+        count: String::new(),
+        lead,
+        main,
+        tail,
+    };
+    match card {
+        Card::Page { .. } => Vec::new(),
+        Card::Said { lead, main, tail } => vec![one(lead, main, tail)],
+        Card::Figure { over, figure } => vec![one(over, figure, "")],
+        Card::Lines { head, lines } => (lines.iter().enumerate())
+            .map(|(nth, line)| Screen {
+                count: if head.is_empty() {
+                    String::new()
+                } else {
+                    format!("{head}  ·  {}/{}", nth + 1, lines.len())
+                },
+                ..one("", line, "")
+            })
+            .collect(),
+        Card::Dates { points } => (points.iter())
+            .map(|(day, what)| one(day, what, ""))
+            .collect(),
+    }
+}
+
+/// The ways `text` is broken into `count` lines as even as can be, a number
+/// kept with what it counts.
+fn broken(text: &str, count: usize) -> Option<Vec<String>> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut held = false;
+    for word in text.split_whitespace() {
+        let number = word.starts_with(|c: char| c.is_ascii_digit());
+        let scale = ["tỷ", "triệu", "nghìn", "%", "usd", "đồng"];
+        let after = parts.last().is_some_and(|last| {
+            last.starts_with(|c: char| c.is_ascii_digit()) || last.contains(" tỷ") || last.contains(" triệu")
+        }) && scale.contains(&word.to_lowercase().as_str());
+        match parts.last_mut() {
+            // "This" and "that" stay with what they point at.
+            Some(last) if held || after || ["này", "kia", "ấy", "đó", "nay"].contains(&word) => {
+                last.push(' ');
+                last.push_str(word);
+            }
+            _ => parts.push(word.to_owned()),
+        }
+        held = number || ABOUT.contains(&word.to_lowercase().as_str());
+    }
+    if parts.len() < count {
+        return None;
+    }
+    let long = |from: usize, to: usize| parts[from..to].join(" ").chars().count();
+    // Each way of up to three lines is few enough to try.
+    let mut best: Option<(usize, Vec<usize>)> = None;
+    let mut consider = |ends: Vec<usize>| {
+        let mut from = 0;
+        let mut worst = 0;
+        for to in &ends {
+            worst = worst.max(long(from, *to));
+            from = *to;
+        }
+        if best.as_ref().is_none_or(|(held, _)| worst < *held) {
+            best = Some((worst, ends));
+        }
+    };
+    let all = parts.len();
+    match count {
+        1 => consider(vec![all]),
+        2 => (1..all).for_each(|one| consider(vec![one, all])),
+        _ => (1..all - 1)
+            .flat_map(|one| (one + 1..all).map(move |two| (one, two)))
+            .for_each(|(one, two)| consider(vec![one, two, all])),
+    }
+    let (_, ends) = best?;
+    let mut from = 0;
+    Some(
+        (ends.into_iter())
+            .map(|to| {
+                let line = parts[from..to].join(" ");
+                from = to;
+                line
+            })
+            .collect(),
+    )
+}
+
+/// A picture that several are put into.
+struct Canvas {
+    rgba: Vec<u8>,
+    size: (u32, u32),
+}
+
+impl Canvas {
+    fn new(size: (u32, u32)) -> Canvas {
+        Canvas {
+            rgba: vec![0; (size.0 * size.1 * 4) as usize],
+            size,
+        }
+    }
+
+    fn put(&mut self, x: i32, y: i32, color: [u8; 4]) {
+        let (wide, high) = (self.size.0 as i32, self.size.1 as i32);
+        if color[3] == 0 || x < 0 || y < 0 || x >= wide || y >= high {
+            return;
+        }
+        let at = ((y * wide + x) * 4) as usize;
+        let under = &mut self.rgba[at..at + 4];
+        let (over, below) = (f32::from(color[3]) / 255.0, f32::from(under[3]) / 255.0);
+        let alpha = over + below * (1.0 - over);
+        for nth in 0..3 {
+            let mixed = f32::from(color[nth]) * over + f32::from(under[nth]) * below * (1.0 - over);
+            under[nth] = (mixed / alpha).round() as u8;
+        }
+        under[3] = (alpha * 255.0).round() as u8;
+    }
+
+    fn write(&mut self, words: &Words, x: i32, middle: i32) {
+        let wide = words.size.0 as usize;
+        for (at, one) in words.rgba.chunks_exact(4).enumerate() {
+            let (dx, dy) = ((at % wide) as i32, (at / wide) as i32);
+            self.put(x + dx, middle + words.over + dy, [one[0], one[1], one[2], one[3]]);
+        }
+    }
+
+    fn fill(&mut self, (x, y): (i32, i32), (wide, high): (i32, i32), color: [u8; 4]) {
+        for y in y..y + high {
+            for x in x..x + wide {
+                self.put(x, y, color);
+            }
+        }
+    }
+}
+
+/// What goes dark towards the foot of a photograph, for the words to be read.
+fn shade(file: &Path, (wide, high): (u32, u32)) -> Result<(), String> {
+    const STOPS: [(f64, f64); 5] = [(0.0, 0.95), (0.34, 0.82), (0.62, 0.25), (0.8, 0.0), (1.0, 0.0)];
+    let mut pixels = Vec::with_capacity((wide * high * 4) as usize);
+    for y in 0..high {
+        let up = 1.0 - f64::from(y) / f64::from(high.max(2) - 1);
+        let dark = (STOPS.windows(2))
+            .find(|pair| up <= pair[1].0)
+            .map_or(0.0, |pair| {
+                let part = (up - pair[0].0) / (pair[1].0 - pair[0].0);
+                pair[0].1 + (pair[1].1 - pair[0].1) * part
+            });
+        let one = [5, 9, 13, (dark * 255.0).round() as u8];
+        for _ in 0..wide {
+            pixels.extend_from_slice(&one);
+        }
+    }
+    kept(file, &pixels, (wide, high))
+}
+
+fn carded(
+    film: &mut Film,
+    card: &Card,
+    photo: Option<&Path>,
+    seconds: f64,
+    lines: u32,
+) -> Result<(), String> {
     let (high, wide) = (lines / 2 * 2, lines * 16 / 9 / 2 * 2);
     let fonts = Fonts::bundled();
-    let folder = film.folder.clone();
-    let mut layers: Vec<Layer> = Vec::new();
+    let size = photo.and_then(crate::stock::size_of);
+    let photo = photo.filter(|_| size.is_some());
+    let look = if photo.is_some() { &OVER } else { &PAPER };
     let part = |of: f64| (of * f64::from(high)).round() as i32;
-    let mut put = |text: &str,
-                   look: (f64, f64),
-                   color: &str,
-                   (across, y): (Across, f64),
-                   (from, until): (f64, Option<f64>)|
-     -> Result<i32, String> {
-        let mut look = look;
-        let room = f64::from(wide) * 0.86;
-        let mut drawn = words(&fonts, text, look, color, high)?;
-        if f64::from(drawn.size.0) > room {
-            look.0 *= room / f64::from(drawn.size.0);
-            drawn = words(&fonts, text, look, color, high)?;
-        }
-        let file = folder.join(format!("{}.png", layers.len()));
-        kept(&file, &drawn.rgba, drawn.size)?;
-        let x = match across {
-            Across::Left(x) => part(x),
-            Across::Middle => (wide as i32 - drawn.size.0 as i32) / 2,
-        };
+    let side = part(look.side);
+    let room = wide as i32 - side * 2;
+    let mut layers: Vec<Layer> = Vec::new();
+    if photo.is_some() {
+        let file = film.folder.join("shade.png");
+        shade(&file, (wide, high))?;
         layers.push(Layer {
             file,
-            at: (x, part(y) + drawn.over),
-            from,
-            until,
-            rise: part(0.03),
+            at: (0, 0),
+            from: -1.0,
+            until: None,
+            rise: 0,
         });
-        Ok(x + drawn.size.0 as i32)
-    };
-    // Everything is up in good time before the end.
-    match card {
-        Card::Figure { over, figure } => {
-            if !over.is_empty() {
-                put(
-                    over,
-                    (0.062, 600.0),
-                    QUIET,
-                    (Across::Middle, 0.3),
-                    (0.1, None),
-                )?;
+    }
+    let all = screens(card);
+    let told = |one: &Screen<'_>| read(&format!("{} {} {}", one.lead, one.main, one.tail));
+    let whole: f64 = all.iter().map(told).sum();
+    let mut from = 0.0;
+    for (nth, one) in all.iter().enumerate() {
+        let small = |text: &str, size: f64, color: &str| -> Result<Option<Words>, String> {
+            if text.is_empty() {
+                return Ok(None);
             }
-            put(
-                figure,
-                (0.26, 900.0),
-                BRIGHT,
-                (Across::Middle, 0.53),
-                (0.3, None),
-            )?;
-        }
-        Card::Lines { head, lines } => {
-            let alone = lines.is_empty();
-            if !head.is_empty() {
-                let (look, place) = if alone {
-                    ((0.17, 900.0), (Across::Middle, 0.5))
-                } else {
-                    ((0.12, 900.0), (Across::Left(0.14), 0.18))
+            let mut size = size;
+            let mut drawn = words(&fonts, text, (size, 500.0), color, high)?;
+            if drawn.size.0 as i32 > room {
+                size *= f64::from(room) / f64::from(drawn.size.0);
+                drawn = words(&fonts, text, (size, 500.0), color, high)?;
+            }
+            Ok(Some(drawn))
+        };
+        // The large ones: on as few lines as they go on, and as large.
+        let mut main: Option<(f64, Vec<Words>)> = None;
+        'fits: for (size, most) in look.main.into_iter().zip([2, 2, 3]) {
+            for count in 1..=most {
+                let Some(broken) = broken(one.main, count) else {
+                    continue;
                 };
-                put(head, look, BRIGHT, place, (0.1, None))?;
-            }
-            let mut from = if head.is_empty() { 0.1 } else { read(head) };
-            let whole: f64 = lines.iter().map(|line| read(line)).sum();
-            // As they are said, where there is time for it.
-            let slack = ((seconds - from - whole) / lines.len().max(1) as f64 * 0.7).max(0.0);
-            let step = 0.62 / lines.len().max(3) as f64;
-            for (nth, line) in lines.iter().enumerate() {
-                let y = 0.38 + step * nth as f64;
-                put(
-                    line,
-                    (0.085, 700.0),
-                    WORDS,
-                    (Across::Left(0.14), y),
-                    (from, None),
-                )?;
-                from += read(line) + slack;
-            }
-        }
-        Card::Dates { points } => {
-            let each = seconds / points.len().max(1) as f64;
-            for (nth, (day, what)) in points.iter().enumerate() {
-                let last = nth + 1 == points.len();
-                let from = each * nth as f64;
-                let until = (!last).then_some(from + each);
-                let color = if last { LAST } else { BRIGHT };
-                put(
-                    day,
-                    (0.23, 900.0),
-                    color,
-                    (Across::Middle, 0.4),
-                    (from + 0.05, until),
-                )?;
-                if !what.is_empty() {
-                    let place = (Across::Middle, 0.63);
-                    put(what, (0.09, 700.0), WORDS, place, (from + 0.25, until))?;
+                let drawn: Result<Vec<Words>, String> = (broken.iter())
+                    .map(|line| words(&fonts, line, (size, 800.0), look.colors[1], high))
+                    .collect();
+                let drawn = drawn?;
+                let fits = drawn.iter().all(|line| line.size.0 as i32 <= room);
+                main = Some((size, drawn));
+                if fits {
+                    break 'fits;
                 }
             }
         }
-        Card::Page { .. } => {}
+        let (size, main) = main.ok_or("there is nothing to write")?;
+        let above = if one.count.is_empty() {
+            small(one.lead, look.lead, look.colors[0])?
+        } else {
+            small(&one.count, look.count, look.colors[0])?
+        };
+        let below = small(one.tail, look.lead, look.colors[0])?;
+        // From top to bottom, each on a line as high as this.
+        let row = part(size * if look.marked { 1.3 } else { 1.16 });
+        let (slim, gap) = (part(look.lead * 1.25), part(0.014));
+        let tall = |there: bool| if there { slim + gap } else { 0 };
+        let block = tall(above.is_some()) + row * main.len() as i32 + tall(below.is_some());
+        let top = if look.marked {
+            (high as i32 - block) / 2
+        } else {
+            high as i32 - part(0.078) - block
+        };
+        let until = (nth + 1 < all.len()).then(|| from + told(one) / whole * seconds);
+        let mut layer = |canvas: &Canvas, after: f64| -> Result<(), String> {
+            let file = film.folder.join(format!("{}.png", layers.len()));
+            kept(&file, &canvas.rgba, canvas.size)?;
+            layers.push(Layer {
+                file,
+                at: (0, top),
+                from: from + after,
+                until,
+                rise: part(0.02),
+            });
+            Ok(())
+        };
+        let mut y = 0;
+        let canvas = || Canvas::new((wide, (block + part(0.05)) as u32));
+        if let Some(above) = &above {
+            let mut over = canvas();
+            over.write(above, side, slim / 2);
+            layer(&over, 0.05)?;
+            y += slim + gap;
+        }
+        let mut large = canvas();
+        for line in &main {
+            if look.marked {
+                let (pad, inside) = (part(0.022), part(0.012));
+                let mark = (line.size.0 as i32 + pad * 2, row - inside);
+                large.fill((side - pad, y + inside / 2), mark, [YELLOW[0], YELLOW[1], YELLOW[2], 255]);
+            }
+            large.write(line, side, y + row / 2);
+            y += row;
+        }
+        if let Some(below) = &below {
+            large.write(below, side, y + gap + slim / 2);
+        }
+        layer(&large, if above.is_some() { 0.35 } else { 0.05 })?;
+        from = until.unwrap_or(from);
     }
-    let ground = film.folder.join("ground.png");
-    plain(&ground, GROUND, (wide, high))?;
-    film.filter = layered(film, &ground, &layers, seconds);
+    match photo.zip(size) {
+        Some((photo, size)) => {
+            film.inputs = vec!["-i".into(), photo.into()];
+            let frames = (seconds * f64::from(RATE)).ceil().max(1.0) as u64;
+            let name = photo.to_string_lossy();
+            let moving = crate::footage::moving(&name, size, None, lines, frames);
+            let stack = stacked(film, &layers, seconds);
+            // A little quieter than it was taken.
+            film.filter = format!(
+                "[0]{moving},hue=s=0.8,format=gbrp,colorchannelmixer=rr=0.9:gg=0.9:bb=0.9,format=yuv444p[b0]{stack}"
+            );
+        }
+        None => {
+            let ground = film.folder.join("ground.png");
+            plain(&ground, SHEET, (wide, high))?;
+            film.filter = layered(film, &ground, &layers, seconds);
+        }
+    }
     film.filter.push_str("format=yuv420p[out]");
     Ok(())
 }
@@ -686,7 +1058,9 @@ fn sober(page: &str, link: &str, quote: &str, marked: bool) -> String {
             .to_string()
             .replace('<', "\\u003c")
     };
-    let quote: String = quote.chars().filter(|c| !c.is_whitespace()).collect();
+    let quote: String = (quote.chars().filter(|c| !c.is_whitespace()))
+        .map(crate::gemini::alike)
+        .collect();
     // Only what is written here runs, whatever the page has left.
     let head = format!(
         "<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'nonce-concat'; frame-src 'none'\">\
@@ -702,8 +1076,9 @@ fn sober(page: &str, link: &str, quote: &str, marked: bool) -> String {
          else if(p=='sticky')e.style.setProperty('position','static','important')}}\
          for(const i of document.images){{const d=i.dataset.src||i.dataset.original;if(d&&d.startsWith('http'))i.src=d}}\
          const w=document.createTreeWalker(document.body,4),n=[];let t='';\
+         const f=c=>'“”„«»'.includes(c)?'\"':'‘’'.includes(c)?\"'\":'–—‑'.includes(c)?'-':c;\
          while(w.nextNode()){{const x=w.currentNode;if(!x.parentElement.closest('h1,h2,p')||!x.parentElement.offsetParent)continue;\
-         for(let k=0;k<x.data.length;k++)if(!/\\s/.test(x.data[k])){{t+=x.data[k];n.push([x,k])}}}}\
+         for(let k=0;k<x.data.length;k++)if(!/\\s/.test(x.data[k])){{t+=f(x.data[k]);n.push([x,k])}}}}\
          const a=t.indexOf(quote);if(a<0||!marked)return;const parts=new Map();\
          for(let k=a;k<a+quote.length;k++){{const[x,o]=n[k],r=parts.get(x)||[o,o];r[1]=o;parts.set(x,r)}}\
          for(const[x,[f,g]]of parts){{const r=document.createRange();r.setStart(x,f);r.setEnd(x,g+1);\
@@ -979,8 +1354,7 @@ fn shots(
         return Ok((plain, marked));
     }
     let with = browser().ok_or("there is no browser here")?;
-    let page = crate::stock::get(link, None, 6 << 20).map_err(|trouble| format!("{trouble:?}"))?;
-    let page = String::from_utf8_lossy(&page);
+    let page = crate::press::page(link, stop).map_err(|trouble| format!("{trouble:?}"))?;
     let ends: Vec<Result<(), String>> = std::thread::scope(|scope| {
         let hands: Vec<_> = [(&plain, false), (&marked, true)]
             .into_iter()
@@ -1074,13 +1448,52 @@ mod tests {
             lines: vec!["Không liên minh quân sự".into(); 4],
         };
         assert_eq!(list.fitted(14.0), Some(list.clone()));
-        // All of a list or its name alone.
-        assert!(matches!(list.fitted(4.0), Some(Card::Lines { lines, .. }) if lines.is_empty()));
+        // All of a list or nothing of it: a name alone says nothing.
+        assert_eq!(list.fitted(4.0), None);
+        let said = |lead: &str, main: &str| Card::Said {
+            lead: lead.into(),
+            main: main.into(),
+            tail: String::new(),
+        };
+        assert_eq!(said("", "BỐN KHÔNG").fitted(9.0), None);
+        assert!(said("Việt Nam sẽ", "đăng cai APEC 2027").fitted(5.0).is_some());
         let page = Card::Page {
             link: "https://a.vn".into(),
             quote: "kim ngạch đạt 945 tỷ".into(),
         };
         assert!(page.fitted(3.0).is_none() && page.fitted(7.0).is_some());
+    }
+
+    #[test]
+    fn a_number_keeps_what_makes_it_another() {
+        let card = Card::Said {
+            lead: "Nhật Bản rót vào Việt Nam".into(),
+            main: "81 tỷ USD".into(),
+            tail: "6.000 dự án".into(),
+        };
+        let text = "Nhật Bản rót vào Việt Nam trên tám mươi mốt tỷ đô la, gần 6.000 dự án";
+        let whole = card.clone().guarded(text);
+        assert_eq!(
+            whole.told(),
+            "Nhật Bản rót vào Việt Nam trên 81 tỷ USD gần 6.000 dự án"
+        );
+        assert_eq!(whole.clone().guarded(text), whole);
+        assert_eq!(card.clone().guarded("đúng 81 tỷ và 6.000 dự án"), card);
+        assert!(whole.words_of(text) && !whole.words_of("trời hôm nay đẹp quá"));
+    }
+
+    #[test]
+    fn large_words_are_broken_evenly_and_numbers_kept_whole() {
+        let two = |text| broken(text, 2).expect("two lines");
+        assert_eq!(two("Không theo nước này chống nước kia").len(), 2);
+        assert_eq!(two("thu về trên 81 tỷ USD"), ["thu về", "trên 81 tỷ USD"]);
+        assert_eq!(broken("81 tỷ USD", 2), None);
+        assert_eq!(two("Không theo nước này chống nước kia")[1], "chống nước kia");
+        let card = Card::spoken("Vậy thì, chuyện này nghĩa là gì với người Việt mình ở quê?");
+        let Some(Card::Lines { lines, .. }) = card else {
+            panic!("no card");
+        };
+        assert!(lines.iter().all(|line| line.chars().count() <= LARGE), "{lines:?}");
     }
 
     #[test]

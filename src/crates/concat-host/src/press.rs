@@ -80,7 +80,7 @@ fn stories(words: &str, nation: &str, stop: &AtomicBool) -> Result<Vec<Story>, T
         };
         add(fed(stop), NEAR);
         let mut hits = 0;
-        match searched(phrase) {
+        match searched(phrase, stop) {
             // It gives its newest where it has nothing.
             Ok(stories) => {
                 hits = (stories.iter())
@@ -93,19 +93,16 @@ fn stories(words: &str, nation: &str, stop: &AtomicBool) -> Result<Vec<Story>, T
         // Nothing is called by all of a long phrase: whoever is named in it,
         // one after another.
         if hits < 3 {
-            for name in names(phrase).into_iter().take(3) {
+            for name in names(phrase).into_iter().take(2) {
                 if name == phrase || stop.load(Ordering::Relaxed) {
                     continue;
                 }
-                // With the other country first: they meet many.
-                let asked = (abroad.first().map(|nation| format!("{name} {nation}")))
-                    .into_iter()
-                    .chain([name.clone()]);
-                for words in asked {
-                    match searched(&words) {
-                        Ok(stories) => found_by(&mut found, phrase, &name, stories),
-                        Err(trouble) => why = Some(trouble),
-                    }
+                // With the other country where there is one: they meet many.
+                let words = (abroad.first())
+                    .map_or_else(|| name.clone(), |nation| format!("{name} {nation}"));
+                match searched(&words, stop) {
+                    Ok(stories) => found_by(&mut found, phrase, &name, stories),
+                    Err(trouble) => why = Some(trouble),
                 }
             }
         }
@@ -154,8 +151,8 @@ pub fn pieces(
     Ok(std::thread::scope(|scope| {
         let hands: Vec<_> = (found.iter())
             .map(|story| {
-                scope.spawn(move || match get(&story.link, None, 6 << 20) {
-                    Ok(page) => read(&String::from_utf8_lossy(&page), story),
+                scope.spawn(move || match page(&story.link, stop) {
+                    Ok(page) => read(&page, story),
                     Err(trouble) => {
                         log::info!("footage: a piece would not open: {trouble:?}");
                         None
@@ -230,7 +227,7 @@ pub fn photographs(words: &str, nation: &str, stop: &AtomicBool) -> Result<Vec<I
     let found = stories(words, nation, stop)?;
     let pages: Vec<Vec<Item>> = std::thread::scope(|scope| {
         let hands: Vec<_> = (found.iter())
-            .map(|story| scope.spawn(move || opened(story)))
+            .map(|story| scope.spawn(move || opened(story, stop)))
             .collect();
         (hands.into_iter())
             .map(|hand| hand.join().unwrap_or_default())
@@ -354,16 +351,113 @@ fn listed(list: &str) -> Vec<Story> {
         .collect()
 }
 
+/// How long one paper is left alone between two askings: a person reading
+/// turns pages no faster, and one asked too fast answers nobody.
+const APART: Duration = Duration::from_millis(1000);
+/// The same before it searches, which is more work to it.
+const SEARCH: Duration = Duration::from_millis(2200);
+/// How long it is waited for once it says it is asked too much, and how long
+/// nothing is asked of it where that was not enough.
+const BREATH: Duration = Duration::from_secs(20);
+const REST: Duration = Duration::from_secs(150);
+/// How many pages are kept to be asked after again.
+const KEPT: usize = 60;
+
+/// One paper, and when it may be asked again.
+type Turn = std::sync::Arc<Mutex<(Option<Instant>, Option<Instant>)>>;
+
+/// Waits `long` or until it is to stop; whether it may go on.
+fn waited(long: Duration, stop: &AtomicBool) -> bool {
+    let begun = Instant::now();
+    while begun.elapsed() < long {
+        if stop.load(Ordering::Relaxed) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50).min(long));
+    }
+    !stop.load(Ordering::Relaxed)
+}
+
+/// A page of a paper's: from what is kept, or asked for one at a time of each
+/// paper and never in haste. A paper that has had enough is waited for once
+/// and then left alone for a while.
+pub(crate) fn page(url: &str, stop: &AtomicBool) -> Result<String, Trouble> {
+    static HELD: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+    static TURNS: Mutex<Vec<(String, Turn)>> = Mutex::new(Vec::new());
+    // The tests have a server each, and it is in no hurry.
+    let on_test = crate::stock::on_test().is_some();
+    let kept = || {
+        let held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = held.iter().find(|(of, _)| of == url && !on_test);
+        found.map(|(_, page)| page.clone())
+    };
+    let turn = {
+        let paper = paper_of(url);
+        let mut turns = TURNS.lock().unwrap_or_else(PoisonError::into_inner);
+        match turns.iter().find(|(of, _)| *of == paper) {
+            Some((_, turn)) => Turn::clone(turn),
+            None => {
+                let turn = Turn::default();
+                turns.push((paper, Turn::clone(&turn)));
+                turn
+            }
+        }
+    };
+    if let Some(page) = kept() {
+        return Ok(page);
+    }
+    let mut turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+    // Another may have had it while this one waited.
+    if let Some(page) = kept() {
+        return Ok(page);
+    }
+    if turn.1.is_some_and(|until| Instant::now() < until) {
+        return Err(Trouble::Busy);
+    }
+    for last in [false, true] {
+        let apart = if url.contains("/tim-kiem/") {
+            SEARCH
+        } else {
+            APART
+        };
+        let since = turn.0.map_or(apart, |at| at.elapsed());
+        if !on_test && !waited(apart.saturating_sub(since), stop) || stop.load(Ordering::Relaxed) {
+            return Err(Trouble::Busy);
+        }
+        let got = get(url, None, 8 << 20);
+        turn.0 = Some(Instant::now());
+        match got {
+            Ok(bytes) => {
+                let page = String::from_utf8_lossy(&bytes).into_owned();
+                let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+                if held.len() >= KEPT {
+                    held.remove(0);
+                }
+                held.push((url.to_owned(), page.clone()));
+                return Ok(page);
+            }
+            Err(trouble @ (Trouble::Busy | Trouble::Offline(_))) => {
+                if last || on_test {
+                    log::info!("footage: {} is left alone a while: {trouble:?}", paper_of(url));
+                    turn.1 = (!on_test).then(|| Instant::now() + REST);
+                    return Err(trouble);
+                }
+                if !waited(BREATH, stop) {
+                    return Err(trouble);
+                }
+            }
+            Err(trouble) => return Err(trouble),
+        }
+    }
+    Err(Trouble::Busy)
+}
+
 /// What a paper's own search finds. Dân trí's: others' robots.txt keep
 /// programs out of theirs.
-fn searched(words: &str) -> Result<Vec<Story>, Trouble> {
+fn searched(words: &str, stop: &AtomicBool) -> Result<Vec<Story>, Trouble> {
     let at = crate::stock::on_test().unwrap_or_else(|| "https://dantri.com.vn".to_owned());
-    let page = get(
-        &format!("{at}/tim-kiem/{}.htm", encoded(words)),
-        None,
-        8 << 20,
-    )?;
-    Ok(results(&String::from_utf8_lossy(&page), &at))
+    let page = page(&format!("{at}/tim-kiem/{}.htm", encoded(words)), stop)?;
+    Ok(results(&page, &at))
 }
 
 fn results(page: &str, at: &str) -> Vec<Story> {
@@ -386,9 +480,9 @@ fn results(page: &str, at: &str) -> Vec<Story> {
 }
 
 /// The pictures of a piece.
-fn opened(story: &Story) -> Vec<Item> {
-    match get(&story.link, None, 6 << 20) {
-        Ok(page) => pictures(&String::from_utf8_lossy(&page), story),
+fn opened(story: &Story, stop: &AtomicBool) -> Vec<Item> {
+    match page(&story.link, stop) {
+        Ok(page) => pictures(&page, story),
         Err(trouble) => {
             log::info!("footage: a piece would not open: {trouble:?}");
             Vec::new()
