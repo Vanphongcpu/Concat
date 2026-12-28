@@ -22,6 +22,13 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 24 | Đạo diễn đọc cả bài, mở đầu cho thấy nhân vật chính, soát riêng vật - việc - tên, nhiều việc chạy cùng lúc, tốn ít token hơn (xem dưới) | Mới đo một lượt dở: 31 phút xong 22/78 đoạn thì dừng, 625 nghìn token; chừng 28 phút nằm ở chặng video cùng chuyện. **Quá chậm** |
 | 25 | Flash trả lời chậm một câu không còn bị bỏ 10 phút, cắt và soát cùng lúc, hai ô model việc thường và việc khó, nút so thử model, Thử khóa hiện các model khóa mở được (xem dưới) | Chờ đo trên bài thật |
 
+## Dựng file cài nhanh hơn (dùng từ bản sau bản 25)
+
+- Đo trên cùng mã bản 25: bước dựng Windows 28,7 phút còn 12,3 phút; file cài không to hơn, cài và chạy thử đạt hết, xuất phim không chậm đi.
+- Cách làm: bỏ lượt tối ưu cả chương trình ở cuối, phần giao diện dựng ở mức 1 và đọc bằng 4 luồng, giữ lại whisper giữa các lượt (trước đây lượt nào cũng
+  dựng lại 6 phút vì ngày tệp mới). Bỏ sccache: đo thấy không giúp được gì.
+- Lượt đầu tiên trên `main` chưa có gì lưu sẵn nên vẫn chừng 31 phút. Đổi `src/patches` hay `Cargo.lock` cũng vậy.
+
 ## Bản 25
 
 - **Flash chậm** (`answered_by` trong `gemini.rs`): khóa trung gian mà một câu quá giờ thì hỏi lại chính câu đó một lần; vẫn không được thì
