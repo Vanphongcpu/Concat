@@ -340,7 +340,7 @@ pub struct Script {
     without_tube: bool,
     photos: bool,
     run: u64,
-    running: Option<Arc<AtomicBool>>,
+    pub(super) running: Option<Arc<AtomicBool>>,
     /// Gemini being asked: which asking, and its stop.
     cut: u64,
     cutting: Option<Arc<AtomicBool>>,

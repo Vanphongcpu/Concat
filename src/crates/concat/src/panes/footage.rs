@@ -401,6 +401,8 @@ impl FootagePane {
                 self.shelf = (shelf.max(0) as usize).min(SHARE);
                 self.forget_results();
                 self.keyless = false;
+                // A key may have come since the page was opened.
+                self.look_at_shop(studio);
                 if let Some(source) = self.source() {
                     self.keyless =
                         source.key_page().is_some() && keys_of(studio, source).is_empty();

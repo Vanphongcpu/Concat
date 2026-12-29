@@ -81,6 +81,8 @@ Chưa đủ các ô này thì chưa đẩy lên `main`.
 - "So thử model" ở bản 25–27 tự so một danh sách ghi cứng, người dùng không chọn được con nào và không biết trước tốn bao nhiêu; lại có thể tự điền GLM, Kimi,
   Hunyuan là những con người dùng không tin. Từ bản 28: người dùng tích, thấy số token ước tính trước khi bấm; chỉ gợi ý model của Gemini, GPT, Claude, Grok; bấm mới đổi
   (kiểm tra `what_is_as_good_for_less_is_offered_and_can_be_given_back`).
+- Đề 14 câu của bản 27 quá dễ: ba model đo thật đều 14/14, và app vẫn chọn gpt-6-sol cho việc khó dù câu ngắn mất 142 giây. Từ bản 28: đề 30 câu có bẫy, chậm quá
+  thì không gợi ý (kiểm tra `one_that_is_right_and_takes_minutes_is_not_offered`).
 - Ghi cứng tên và giá model của shop trong mã: shop đổi hệ số, gỡ model hằng tuần là sai ngay. Đọc danh sách của shop, đừng ghi bảng giá vào mã.
 - Shop không có `/api/pricing` hay `/api/status`. Hệ số nằm trong JSON ở trang chủ. Không gửi khóa tới trang đó.
 - Shop mất mạng một lúc không có nghĩa là model bị gỡ: chỉ coi là gỡ khi đọc được danh sách mà không thấy tên (kiểm tra `one_that_is_gone_gives_way_to_one_that_passed`).

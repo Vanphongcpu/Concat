@@ -25,9 +25,12 @@ pub const ALLOWANCE: u64 = 200_000;
 /// itself.
 const DEAR: f64 = 2.0;
 /// What a test takes before any was made, before what the shop counts it as.
-const GUESS: u64 = 45_000;
+const GUESS: u64 = 35_000;
 /// Longer than this over one question is too long for a whole narration.
 const SLOW: f64 = 60.0;
+/// And longer than this is not waited for at all, hard or not: two of a
+/// shop's took 127 and 142 seconds and had everything right.
+const LOST: f64 = 100.0;
 
 /// Who makes a model, as its name says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -378,7 +381,8 @@ impl Shop {
             .collect();
         let mut left = self.allowed().saturating_sub(self.spent);
         let mut due = Vec::new();
-        let base = (self.mark(used).is_none() && self.sells(used).is_some()).then(|| used.to_owned());
+        let base =
+            (self.mark(used).is_none() && self.sells(used).is_some()).then(|| used.to_owned());
         for name in base.iter().chain(&self.waiting) {
             match self.estimate(name) {
                 Some(takes) if takes <= left => {
@@ -431,11 +435,14 @@ impl Shop {
         self.marks.push(mark);
     }
 
-    /// Those that passed, are sold, and are of a maker the user trusts.
+    /// Those that passed, are sold, and may be offered: of the four makers, or
+    /// put to the test by the user's own hand.
     fn good(&self) -> impl Iterator<Item = (&Mark, f64)> {
         (self.marks.iter())
             .filter(|mark| mark.edition == exam::EDITION && mark.passed())
-            .filter(|mark| Family::of(&mark.model) != Family::Other)
+            .filter(|mark| {
+                Family::of(&mark.model) != Family::Other || self.ticked.contains(&mark.model)
+            })
             .filter_map(|mark| Some((mark, self.cost(mark)?)))
     }
 
@@ -472,13 +479,16 @@ impl Shop {
         let quality = |mark: &Mark| self.sells(&mark.model).map_or(0.0, |sold| sold.quality);
         let found = (self.good())
             .filter(|(mark, _)| mark.model != used)
-            .filter(|(mark, _)| !ordinary || mark.longest <= SLOW)
+            .filter(|(mark, _)| mark.longest <= if ordinary { SLOW } else { LOST })
             .filter(|(mark, cost)| better(mark, *cost));
         // What is ordinary is most of it, and there the least dear of the good
         // ones does; what is hard is a few questions for the best there is.
         if ordinary {
             found
-                .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.seconds.total_cmp(&b.0.seconds)))
+                .min_by(|a, b| {
+                    a.1.total_cmp(&b.1)
+                        .then(a.0.seconds.total_cmp(&b.0.seconds))
+                })
                 .map(|(mark, _)| mark.model.clone())
         } else {
             found
@@ -516,6 +526,9 @@ impl Shop {
     pub fn spare(&self, used: &Pair) -> Option<String> {
         (self.good())
             .filter(|(mark, _)| mark.model != used.ordinary && mark.model != used.hard)
+            // Taken over without a word from the user: only of makers the user
+            // trusts.
+            .filter(|(mark, _)| Family::of(&mark.model) != Family::Other)
             .filter(|(mark, _)| mark.longest <= SLOW)
             .min_by(|a, b| a.1.total_cmp(&b.1))
             .map(|(mark, _)| mark.model.clone())
@@ -534,7 +547,13 @@ impl Shop {
                 .find(|name| !gone(name))
                 .cloned()
         })?;
-        let or_spare = |name: &String| if gone(name) { spare.clone() } else { name.clone() };
+        let or_spare = |name: &String| {
+            if gone(name) {
+                spare.clone()
+            } else {
+                name.clone()
+            }
+        };
         Some(Pair {
             ordinary: or_spare(&used.ordinary),
             hard: or_spare(&used.hard),
@@ -591,7 +610,8 @@ fn listed_in(page: &str) -> Vec<Sold> {
         let fits = !name.is_empty()
             && name.len() <= 80
             && (name.chars()).all(|c| c.is_ascii_alphanumeric() || "-._:/".contains(c));
-        if !fits || !times.is_finite() || times < 0.0 || found.iter().any(|held| held.name == name) {
+        if !fits || !times.is_finite() || times < 0.0 || found.iter().any(|held| held.name == name)
+        {
             continue;
         }
         found.push(Sold {
@@ -599,7 +619,9 @@ fn listed_in(page: &str) -> Vec<Sold> {
             times: Some(times),
             // "t" for text, "v" for pictures, or all there is.
             sees: (one["modalities"].as_str()).map(|told| told == "full" || told.contains('v')),
-            maker: one["mediaKind"].as_str().is_some_and(|kind| !kind.is_empty()),
+            maker: one["mediaKind"]
+                .as_str()
+                .is_some_and(|kind| !kind.is_empty()),
             quality: one["quality"].as_f64().unwrap_or(0.0),
         });
     }
@@ -665,7 +687,13 @@ mod tests {
     fn families_and_what_is_of_no_use_go_by_their_names() {
         assert_eq!(Family::of("gpt-6-luna"), Family::Gpt);
         assert_eq!(Family::of("anthropic/claude-x"), Family::Claude);
-        for other in ["glm-5.3-flash", "kimi-k3", "hy4.1-flash", "qwen4", "deepseek-v4"] {
+        for other in [
+            "glm-5.3-flash",
+            "kimi-k3",
+            "hy4.1-flash",
+            "qwen4",
+            "deepseek-v4",
+        ] {
             assert_eq!(Family::of(other), Family::Other);
         }
         for name in ["gpt-4o-transcribe", "gemini-tts", "glm-5.3-uncensored"] {
@@ -674,7 +702,10 @@ mod tests {
         let state = |name: &str| sold(name, 1.0).state_of();
         assert_eq!(state("gpt-7-2026-12-01").as_deref(), Some("gpt-7"));
         assert_eq!(state("claude-x-20261201").as_deref(), Some("claude-x"));
-        assert_eq!(state("gemini-4-flash-preview").as_deref(), Some("gemini-4-flash"));
+        assert_eq!(
+            state("gemini-4-flash-preview").as_deref(),
+            Some("gemini-4-flash")
+        );
         assert_eq!(state("gemini-3.8-flash"), None);
     }
 
@@ -683,7 +714,10 @@ mod tests {
         let mut shop = Shop::default();
         let mut all = vec![sold("gpt-old", 0.5), sold("grok-old", 1.0)];
         assert!(shop.heard(&names(&all), all.clone(), 100).fresh.is_empty());
-        assert!(shop.due("gpt-old", 100).is_empty(), "nothing is new at first");
+        assert!(
+            shop.due("gpt-old", 100).is_empty(),
+            "nothing is new at first"
+        );
         all.extend([
             sold("gpt-new", 0.5),
             sold("claude-dear", 4.0),
@@ -695,7 +729,10 @@ mod tests {
             },
         ]);
         let news = shop.heard(&names(&all), all.clone(), 101);
-        assert_eq!(news.fresh, ["claude-dear", "glm-new", "gpt-new", "grok-unsaid"]);
+        assert_eq!(
+            news.fresh,
+            ["claude-dear", "glm-new", "gpt-new", "grok-unsaid"]
+        );
         assert_eq!(shop.due("gpt-old", 101), ["gpt-old", "gpt-new"]);
         // Read again before they were tried: still due, and not new again.
         assert!(shop.heard(&names(&all), all.clone(), 102).fresh.is_empty());
@@ -710,7 +747,10 @@ mod tests {
         shop.marked(&cut, true);
         assert!(shop.mark("gpt-new").is_none(), "a cut line is no mark");
         shop.allowance = Some(30_000);
-        assert!(shop.due("gpt-old", 102).is_empty(), "this week's is used up");
+        assert!(
+            shop.due("gpt-old", 102).is_empty(),
+            "this week's is used up"
+        );
         assert_eq!(shop.due("gpt-old", 109), ["gpt-new"]);
         shop.allowance = Some(0);
         assert!(shop.due("gpt-old", 116).is_empty(), "turned off");
@@ -740,6 +780,12 @@ mod tests {
         shop.weigh(&used);
         assert_eq!(shop.offer, Some(pair("gpt-less", "claude-best")));
         assert_eq!(shop.spent, 0, "asked for by the user");
+        // One of the others only where the user's own hand ticked it.
+        shop.ticked = vec!["glm-least".into()];
+        shop.weigh(&used);
+        assert_eq!(shop.offer, Some(pair("glm-least", "claude-best")));
+        shop.ticked.clear();
+        shop.weigh(&used);
         let taken = shop.take(used.clone()).expect("an offer");
         shop.weigh(&taken);
         assert_eq!(shop.offer, None, "nothing better than that");
@@ -747,6 +793,17 @@ mod tests {
         assert_eq!(shop.give_back(taken), Some(used.clone()));
         shop.weigh(&used);
         assert_eq!(shop.offer, None, "it was tried and given back");
+    }
+
+    #[test]
+    fn one_that_is_right_and_takes_minutes_is_not_offered() {
+        let mut shop = Shop::default();
+        let all = vec![sold("gemini-now", 2.0), sold("gpt-slow", 0.1)];
+        shop.heard(&names(&all), all, 1);
+        shop.marked(&did("gemini-now", 26, 20.0, 40_000), false);
+        shop.marked(&did("gpt-slow", 30, 95.0, 40_000), false);
+        shop.weigh(&pair("gemini-now", "gemini-now"));
+        assert_eq!(shop.offer, None);
     }
 
     #[test]
@@ -763,7 +820,11 @@ mod tests {
     #[test]
     fn one_that_is_gone_gives_way_to_one_that_passed() {
         let mut shop = Shop::default();
-        let all = vec![sold("gemini-now", 2.0), sold("gpt-spare", 0.3), sold("glm-x", 0.1)];
+        let all = vec![
+            sold("gemini-now", 2.0),
+            sold("gpt-spare", 0.3),
+            sold("glm-x", 0.1),
+        ];
         shop.heard(&names(&all), all.clone(), 1);
         shop.marked(&did("gpt-spare", 28, 12.0, 40_000), false);
         shop.marked(&did("glm-x", 30, 2.0, 40_000), false);
@@ -775,7 +836,10 @@ mod tests {
         // Only its page out of reach: what was known of them stands.
         shop.heard(&names(&all[1..]), Vec::new(), 3);
         assert_eq!(shop.sells("gpt-spare").and_then(|one| one.times), Some(0.3));
-        assert_eq!(shop.without_gone(&used), Some(pair("gpt-spare", "gpt-spare")));
+        assert_eq!(
+            shop.without_gone(&used),
+            Some(pair("gpt-spare", "gpt-spare"))
+        );
     }
 
     #[test]

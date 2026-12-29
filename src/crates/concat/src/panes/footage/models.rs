@@ -201,7 +201,10 @@ impl FootagePane {
         log::info!("shop: on trial, {well} answers and {ill} times none");
         if gives_way(well, ill) {
             self.update_models(ModelsMsg::GiveBack, studio);
-            let said = tf("footage.modelsWentBack", &[&pair.ordinary, &before.ordinary]);
+            let said = tf(
+                "footage.modelsWentBack",
+                &[&pair.ordinary, &before.ordinary],
+            );
             studio.notify(&said, true);
         } else if well > 0 {
             studio.notify(&tf("footage.modelsHow", &[&pair.ordinary]), false);
@@ -350,8 +353,8 @@ impl FootagePane {
                 let digits: String = text.chars().filter(char::is_ascii_digit).collect();
                 if let Some(shop) = self.shop(studio) {
                     // Nothing written is as it comes.
-                    shop.allowance = (digits.parse::<u64>().ok())
-                        .map(|thousands| thousands.min(100_000) * 1000);
+                    shop.allowance =
+                        (digits.parse::<u64>().ok()).map(|thousands| thousands.min(100_000) * 1000);
                     self.keep_shop();
                 }
             }

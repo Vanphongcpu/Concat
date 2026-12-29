@@ -230,7 +230,11 @@ const CHOICES: [(&str, usize, bool); 12] = [
         6,
         false,
     ),
-    ("Đường phố Seoul đông người vào một buổi tối mùa hè.", 0, false),
+    (
+        "Đường phố Seoul đông người vào một buổi tối mùa hè.",
+        0,
+        false,
+    ),
     ("Khách đi bộ trên Quảng trường Đỏ giữa mùa lạnh.", 2, false),
 ];
 
