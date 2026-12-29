@@ -465,7 +465,7 @@ def main():
             check("is steered" in text and "it is of" in text, "đạo diễn đọc cả bài và đổi hình đoạn mở đầu")
             check(re.search(r"model-viec-kho, passed on, answered in \d+ s, Deep, \d+ tokens read", text), "model việc khó nhận câu đạo diễn, có ghi giây và token")
             check(not re.search(r"model-viec-kho, passed on, answered in \d+ s, (Light|Rather|Heavy|Chosen)", text), "model việc khó không làm việc thường")
-            slow = re.search(r"gemini-3\.8-flash, passed on, gave nothing in \d{3} s, (\w+): Busy", text)
+            slow = re.search(r"gemini-3\.8-flash, passed on, gave nothing in \d{2,3} s, (\w+): Busy", text)
             after = text[slow.end():] if slow else ""
             check(slow and re.search(r"gpt-6-luna, passed on, answered in \d+ s, " + slow[1], after), "model chậm một câu thì app chuyển ngay sang model sau, không dừng bài")
             check("gemini-3.1-pro" not in text, "không gọi bản Pro cũ nữa")

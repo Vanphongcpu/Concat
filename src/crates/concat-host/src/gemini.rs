@@ -306,17 +306,21 @@ impl Weight {
     /// as over a face.
     fn effort(self) -> &'static str {
         match self {
-            Weight::Light | Weight::Rather | Weight::Judge => "low",
-            Weight::Heavy | Weight::Chosen | Weight::Deep => "medium",
+            // One cut looked at again took a shop's quick one near two
+            // minutes and ten thousand words to itself, with more than this.
+            Weight::Light | Weight::Rather | Weight::Judge | Weight::Heavy | Weight::Chosen => {
+                "low"
+            }
+            Weight::Deep => "medium",
         }
     }
 
     /// And how many seconds a shop is waited for.
     fn patience(self) -> u64 {
         match self {
-            Weight::Light | Weight::Rather | Weight::Judge => 100,
-            Weight::Heavy | Weight::Chosen => 120,
-            Weight::Deep => 150,
+            // Somebody else is there to be asked: no use in waiting longer.
+            Weight::Light | Weight::Rather | Weight::Judge | Weight::Heavy | Weight::Chosen => 90,
+            Weight::Deep => 120,
         }
     }
 }
