@@ -4412,7 +4412,7 @@ fn photograph(item: &Item) -> Option<Details> {
 /// A few large words over `photo`, as something to pick.
 fn carded(card: Card, photo: Option<&Video>) -> Details {
     let title = format!("{} · {}", t("footage.card"), card.told());
-    let mut made = drawn_here(card, title, "Concat", "");
+    let mut made = drawn_here(card, title, "HBHStudio", "");
     if let Some((photo, still)) = photo.and_then(|photo| Some((photo, photo.still.as_ref()?))) {
         let video = &mut made.video;
         let mark = concat_host::media::fnv1a(format!("{}{}", video.id, still.url).as_bytes());

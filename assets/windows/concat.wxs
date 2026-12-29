@@ -18,13 +18,13 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <!-- One upgrade code for the life of the product, so a newer .msi
        replaces an older one rather than sitting beside it. -->
-  <Package Name="Concat"
+  <Package Name="HBHStudio"
            Manufacturer="Concat contributors"
            Version="$(var.Version)"
            UpgradeCode="6C4D5D8E-9B2A-4F3B-8E1C-5A7D2B9F0C11"
            Scope="perMachine"
            Language="1033">
-    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Concat is already installed." />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of HBHStudio is already installed." />
     <MediaTemplate EmbedCab="yes" />
 
     <Icon Id="concat.ico" SourceFile="$(var.Root)\assets\icons\concat.ico" />
@@ -38,7 +38,7 @@
       <Directory Id="ShortcutFolder" Name="Concat" />
     </StandardDirectory>
 
-    <Feature Id="Main" Title="Concat" Level="1">
+    <Feature Id="Main" Title="HBHStudio" Level="1">
       <ComponentGroupRef Id="Program" />
       <ComponentRef Id="StartMenu" />
     </Feature>
@@ -50,7 +50,7 @@
 
     <Component Id="StartMenu" Directory="ShortcutFolder" Guid="2F0B7C51-6E4D-4A1B-9C3E-8D5F1A2B3C44">
       <Shortcut Id="StartMenuShortcut"
-                Name="Concat"
+                Name="HBHStudio"
                 Description="Video editor"
                 Target="[INSTALLFOLDER]concat.exe"
                 WorkingDirectory="INSTALLFOLDER"
@@ -59,8 +59,8 @@
            squares: it turns off Settings > General > Draw on the GPU,
            which that window hides. -->
       <Shortcut Id="SafeGraphicsShortcut"
-                Name="Concat (safe graphics)"
-                Description="Concat, drawn in software"
+                Name="HBHStudio (safe graphics)"
+                Description="HBHStudio, drawn in software"
                 Target="[INSTALLFOLDER]concat.exe"
                 Arguments="--software"
                 WorkingDirectory="INSTALLFOLDER"

@@ -565,13 +565,13 @@ pub fn select_backend(
 /// nowhere. The log file is named so the reader has something to attach.
 /// https://github.com/jub0t/Concat/issues/135
 pub fn report_startup_failure(error: &str) {
-    let mut description = format!("Concat could not start.\n\n{error}");
+    let mut description = format!("HBHStudio could not start.\n\n{error}");
     if let Some(path) = concat_host::logs::current() {
         description.push_str(&format!("\n\nLog: {}", path.display()));
     }
     rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Error)
-        .set_title("Concat")
+        .set_title("HBHStudio")
         .set_description(description)
         .set_buttons(rfd::MessageButtons::Ok)
         .show();

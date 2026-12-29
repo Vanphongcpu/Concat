@@ -668,14 +668,14 @@ fn sent_back(listener: &TcpListener, state: &str, stop: &AtomicBool) -> Result<S
         let (code, no) = (word("code"), word("error"));
         let done = ours && (code.is_some() || no.is_some());
         let said = if !done {
-            "Concat"
+            "HBHStudio"
         } else if code.is_some() {
-            "&#10004; Concat: OK. H&atilde;y quay l&#7841;i &#7913;ng d&#7909;ng. / You can go back to the app."
+            "&#10004; HBHStudio: OK. H&atilde;y quay l&#7841;i &#7913;ng d&#7909;ng. / You can go back to the app."
         } else {
-            "Concat: ch&#432;a cho ph&eacute;p. / Not allowed."
+            "HBHStudio: ch&#432;a cho ph&eacute;p. / Not allowed."
         };
         let page = format!(
-            "<!doctype html><meta charset=utf-8><title>Concat</title><p style=\"font:20px sans-serif;margin:3em\">{said}"
+            "<!doctype html><meta charset=utf-8><title>HBHStudio</title><p style=\"font:20px sans-serif;margin:3em\">{said}"
         );
         let _ = write!(
             reader.get_mut().get_mut(),

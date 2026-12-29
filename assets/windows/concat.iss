@@ -33,13 +33,15 @@
 ; One id for the life of the product, so an install over an older one is
 ; an upgrade and not a second copy.
 AppId={{7B1E5C3A-3B9E-4F0B-9C6D-2F1D0C0A0C47}
-AppName=Concat
+AppName=HBHStudio
 AppVersion={#Version}
-AppVerName=Concat {#Version}
+AppVerName=HBHStudio {#Version}
 AppPublisher=Concat contributors
 AppPublisherURL=https://github.com/jub0t/Concat
 AppSupportURL=https://github.com/jub0t/Concat/issues
 AppUpdatesURL=https://github.com/jub0t/Concat/releases
+; The folder keeps its name, as the one the app keeps its data in does: an
+; install over an older one finds it as it was.
 DefaultDirName={autopf}\Concat
 DefaultGroupName=Concat
 DisableProgramGroupPage=yes
@@ -48,7 +50,7 @@ OutputDir={#Out}
 OutputBaseFilename=Concat-{#Version}-windows-{#Suffix}-setup
 SetupIconFile=..\icons\concat.ico
 UninstallDisplayIcon={app}\concat.ico
-UninstallDisplayName=Concat
+UninstallDisplayName=HBHStudio
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -108,20 +110,27 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\icons\concat.ico"; DestDir: "{app}"; Flags: ignoreversion
 
+[InstallDelete]
+; It was called Concat up to version 30: its shortcuts go where new ones are
+; made, or there would be two of each.
+Type: files; Name: "{autoprograms}\Concat.lnk"
+Type: files; Name: "{autoprograms}\Concat (safe graphics).lnk"
+Type: files; Name: "{autodesktop}\Concat.lnk"; Tasks: desktopicon
+
 [Icons]
-Name: "{autoprograms}\Concat"; Filename: "{app}\concat.exe"; IconFilename: "{app}\concat.ico"
+Name: "{autoprograms}\HBHStudio"; Filename: "{app}\concat.exe"; IconFilename: "{app}\concat.ico"
 ; The way in when a graphics driver draws the window as coloured squares:
 ; it turns off Settings > General > Draw on the GPU, which that window hides.
-Name: "{autoprograms}\Concat (safe graphics)"; Filename: "{app}\concat.exe"; Parameters: "--software"; IconFilename: "{app}\concat.ico"
-Name: "{autodesktop}\Concat"; Filename: "{app}\concat.exe"; IconFilename: "{app}\concat.ico"; Tasks: desktopicon
+Name: "{autoprograms}\HBHStudio (safe graphics)"; Filename: "{app}\concat.exe"; Parameters: "--software"; IconFilename: "{app}\concat.ico"
+Name: "{autodesktop}\HBHStudio"; Filename: "{app}\concat.exe"; IconFilename: "{app}\concat.ico"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\concat.exe"; Description: "{cm:LaunchProgram,Concat}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\concat.exe"; Description: "{cm:LaunchProgram,HBHStudio}"; Flags: nowait postinstall skipifsilent
 
 [CustomMessages]
 ; In English for every language: the vendored translations stay verbatim.
-RemoveLocalData=Remove Concat's downloaded models, caches and logs as well?%n%n%1%n%nYour settings are kept.
-RemoveLocalDataFailed=Could not remove all of Concat's local data:%n%n%1%n%nSome files may be in use. You can delete this folder manually.
+RemoveLocalData=Remove HBHStudio's downloaded models, caches and logs as well?%n%n%1%n%nYour settings are kept.
+RemoveLocalDataFailed=Could not remove all of HBHStudio's local data:%n%n%1%n%nSome files may be in use. You can delete this folder manually.
 
 [Code]
 // The models, caches and logs live in %LOCALAPPDATA%\app.concat.editor

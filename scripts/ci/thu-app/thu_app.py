@@ -257,7 +257,8 @@ def installed():
                 name = winreg.QueryValueEx(winreg.OpenKey(held, winreg.EnumKey(held, nth)), "DisplayName")[0]
             except OSError:
                 continue
-            if str(name).lower().startswith("concat"):
+            # Its name up to version 30, and since.
+            if str(name).startswith(("Concat", "HBHStudio")):
                 names.append(name)
     return names
 
@@ -278,6 +279,9 @@ def install_over(before, setup, out, screen):
     check(hashlib.sha256(exe.read_bytes()).hexdigest() != old, "cài đè thì app là bản mới")
     names = installed()
     check(len(names) == 1, f"cài đè không thành hai app: {names}")
+    links = pathlib.Path(os.environ["APPDATA"]) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+    links = sorted(link.stem for link in links.glob("*.lnk") if link.stem.startswith(("Concat", "HBHStudio")))
+    check(names == ["HBHStudio"] and links == ["HBHStudio", "HBHStudio (safe graphics)"], f"tên mới ở mọi chỗ, lối tắt cũ không còn: {links}")
     child, there = opened(screen, exe, ["--project", str(out.parent / "thu-lam-cu")])
     if there:
         screen.picture(out / "0-sau-khi-cai-de.png")

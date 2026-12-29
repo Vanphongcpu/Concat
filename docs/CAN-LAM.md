@@ -85,7 +85,9 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
 - [x] (Bản 30) Câu lập kế hoạch rớt cả hai model thì hỏi lại một lượt, chia đôi nhóm
 - [ ] Khi đo bản 30 bằng bài thật: đếm số tấm chữ, số nhóm hình trùng, số trang báo, so với bản 28 trên cùng bài
 - [x] (Bản 30) Biểu tượng HBH trong app, file cài và lối tắt. Tên app: xem dòng dưới
-- [ ] Đổi tên hiển thị thành HBHStudio: chờ người dùng xác nhận tên
+- [x] (Bản 31, đã viết, đi cùng bản kế tiếp) Đổi tên hiển thị thành HBHStudio: người dùng đã chốt. Cửa sổ, lối tắt, Cài đặt, trình cài đặt đổi tên; lối tắt cũ được dọn khi cài đè.
+      Giữ nguyên: mã cài đặt, thư mục cài, thư mục dữ liệu, `concat.exe`, tên tệp cài (app tìm bản mới theo tên đó), thư mục dự án `Desktop/Concat`, tên dịch vụ Concat Hub và ghi công tác giả gốc.
+      Bài thử trên Windows kiểm: cài đè chỉ còn một app tên HBHStudio, không còn lối tắt cũ
       Cho xem biểu tượng trước khi đưa vào. Giữ nguyên thư mục dữ liệu và mã cài đặt, thử cài đè bản 29: không thành hai app, khóa và dự án còn nguyên
 - [x] (Bản 30, người dùng đã chốt) Mục API chỉ còn hai ô, ô nào cũng dán được nhiều khóa: (khóa chính hãng OpenAI và Claude chưa thử với khóa thật)
       (1) **Khóa API chính hãng**: dán là dùng, app nhìn dạng khóa mà biết Gemini, OpenAI hay Claude, tự điền địa chỉ và model; không chắc thì hỏi một câu, không đoán bừa.
@@ -188,7 +190,7 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
 
 ## Chỉ làm khi chủ app bảo
 
-- [ ] Công tắc bật tắt cập nhật (biểu tượng đã đổi ở bản 30, đổi tên app chờ xác nhận)
+- [ ] Công tắc bật tắt cập nhật (biểu tượng đã đổi ở bản 30, đổi tên app ở bản 31)
 - [ ] Bản đồ 2D có đủ Hoàng Sa, Trường Sa: phải duyệt mẫu trước
 - [ ] Brave, Serper: tốn phí
 
