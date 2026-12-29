@@ -20,8 +20,8 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 22 | Khóa trung gian gọi đúng từng chữ theo địa chỉ shop đưa, có ô tên model, lỗi nói rõ phải làm gì | Chờ thử với khóa thật của shop |
 | 23 | Mục API riêng, xóa nhiều trong kho, đăng lên Drive và YouTube, bớt chờ Gemini và YouTube (xem dưới) | 85 đoạn, khóa trung gian, 79 phút, 127 câu hỏi, 1,71 triệu token (shop tính gấp đôi: 3,42 triệu). Ước tính đúng 57, tạm 12, lệch 7, trống 9 (mạng đứt một lần là dừng); 10 đoạn đầu đúng 4 |
 | 24 | Đạo diễn đọc cả bài, mở đầu cho thấy nhân vật chính, soát riêng vật - việc - tên, nhiều việc chạy cùng lúc, tốn ít token hơn (xem dưới) | Mới đo một lượt dở: 31 phút xong 22/78 đoạn thì dừng, 625 nghìn token; chừng 28 phút nằm ở chặng video cùng chuyện. **Quá chậm** |
-| 25 | Flash trả lời chậm một câu không còn bị bỏ 10 phút, cắt và soát cùng lúc, hai ô model việc thường và việc khó, nút so thử model, Thử khóa hiện các model khóa mở được (xem dưới) | Lượt đầu trên máy thật kẹt 4 phút ở câu chia lời đọc (45 câu một lần hỏi), chưa đo được cả bài |
-| 26 | Chia lời đọc theo phần 14 câu, 4 phần cùng lúc; phần quá lâu thì tự chia đôi; model đã chọn mà chậm thì sang ngay Flash; So thử đo cả câu dài | Chờ đo trên bài thật |
+| 25 | Flash trả lời chậm một câu không còn bị bỏ 10 phút, cắt và soát cùng lúc, hai ô model việc thường và việc khó, nút so thử model, Thử khóa hiện các model khóa mở được (xem dưới) | Bài 39 đoạn trên máy thật dừng giữa chừng sau 21 phút: 14 đoạn có cảnh (9 báo, 5 YouTube), 422 nghìn token (shop tính 844 nghìn). Chưa đo được cả bài |
+| 26 | Chia lời đọc theo phần 14 câu, 4 phần cùng lúc; phần quá lâu thì tự chia đôi; model chậm hay mất thì sang ngay model sau (model đã ghi, 3.8 Flash, gpt-6-luna); xem lại cảnh ở mức nghĩ nhẹ; So thử đo cả câu dài | Chờ đo trên bài thật |
 
 ## Dựng file cài nhanh hơn (dùng từ bản 26)
 

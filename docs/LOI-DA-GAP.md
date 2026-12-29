@@ -43,6 +43,10 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
   khi mọi model đều bị shop từ chối.
 - 13 phút liền không thêm cảnh nào (bản 25, máy thật): xem lại từng cảnh đã cắt ở mức nghĩ "medium", 3.8 Flash qua shop viết 6–15 nghìn token và mất
   53–116 giây mỗi câu. Nay các việc này nghĩ mức "low", chỉ việc lên kế hoạch cả bài mới "medium"; chờ tối đa 90 giây rồi sang model khác.
+- Vì sao chạy thử không bắt được mấy lỗi model ở bản 25: shop giả chỉ chậm một câu rồi nhanh ngay, và bài thử ngắn nên câu hỏi nhỏ. Shop thật chậm
+  nhiều câu liền và câu dài hơn hẳn. Sửa gì về model thì phải thử cả: chậm hai câu liền, mọi model cùng nghỉ, bài trên 30 đoạn.
+- Chưa sửa, cần xem (bản 25, máy thật): vài video YouTube tải nguyên bản bị "Can't write packet with unknown timestamp"; bước xem cả video báo
+  "Key" ba lần vì khóa shop không xem được cả video, cần khóa Google.
 - Chia lời đọc 45 câu một lần hỏi: cả glm-5.3-flash lẫn 3.8 Flash đều quá 121 giây hai lần liền, app đành tự chia. Câu hỏi bắt viết nhiều thì phải
   chia nhỏ và hỏi cùng lúc; đừng tăng giờ chờ. Hai model cùng kẹt một chỗ thì xem lại câu hỏi trước khi chê model.
 - glm-5.3-flash trả lời câu ngắn trong 13 giây nhưng câu chia cả bài thì hai lần 121 giây không xong; 3.8 Flash làm xong trong 36 giây, viết
