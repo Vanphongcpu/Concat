@@ -31,7 +31,14 @@ Trước khi bắt đầu một bản và trước khi đẩy lên `main` đều
 - [ ] Chữa chấm nhầm theo cảnh sai thật, trong đó có lễ mở đại sứ quán cho câu nói về Washington (đoạn 13 bài đo bản 27)
 - [ ] Trang báo mở đầu bằng mảng quảng cáo trống màu xám (đoạn 6, 15, 16), và một bài báo hiện ba lần khi có cảnh từ lượt trước
 - [ ] Dải mờ ở mép phải còn nhìn thấy (đoạn 31); nguồn 720p khi có nguồn nét hơn (đoạn 13)
-- [ ] Chặng `Same` mất 8,6 phút mà chỉ 21 % là chờ model: đo từng bước rồi mới sửa
+
+**Nhanh hơn** (bài đo bản 27: 48 giây mỗi đoạn, chờ model 34 %; phần lớn là tìm và tải):
+
+- [ ] Ghi giây từng bước trong `lot()`: tìm, đọc trang, AI chọn, tải, cắt, soát
+- [ ] Giữ mẩu video vừa tải tới khi cảnh được duyệt xong: cắt lại vì logo hay dải chữ đang phải tải lại từ YouTube
+- [ ] Mở ít trang video hơn ở `Same`: đo xem video thứ mấy trở đi hiếm khi được dùng rồi mới hạ `Topic::most` (đang 3 đến 5)
+- [ ] Thử nhiều chủ đề cùng lúc hơn, nhưng không để YouTube chặn sớm hơn
+
 - [ ] App đứng 21 giây khi mở hộp chọn thư mục
 
 ## Lỗi chưa sửa xong
