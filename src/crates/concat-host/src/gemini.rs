@@ -998,12 +998,13 @@ fn answered_by<T>(
         // Others can do it as well, if not as well.
         let spare = !MODELS.contains(&name);
         let relayed = key.is_relayed();
-        if spare && rests(&key.secret, name) {
-            continue;
-        }
         // One of these that was busy a moment ago is left alone as long as
         // the other is there, or somebody else after them.
         let other = || (models.iter()).any(|model| *model != name && !rests(&key.secret, model));
+        // A shop that was slow is asked all the same where it is all there is.
+        if spare && rests(&key.secret, name) && (!relayed || waits.len() < 4 || other()) {
+            continue;
+        }
         if !spare && rests(&key.secret, name) && (other() || waits.len() < 4) {
             if matches!(why, Trouble::Gone) {
                 why = Trouble::Busy;
@@ -1068,9 +1069,15 @@ fn answered_by<T>(
                     Trouble::Spent | Trouble::Drained | Trouble::Gone => {
                         rest(&key.secret, name, 3600);
                     }
-                    // One slow answer of a shop says nothing of the next: the
-                    // same is asked once more, and then left alone no longer
-                    // than it takes another to answer.
+                    // One the user chose that is long over a question is so
+                    // over the next like it: the one known to answer takes
+                    // over for a while.
+                    Trouble::Busy if slow && relayed && !RELAYED.contains(&name) && other() => {
+                        rest(&key.secret, name, 600);
+                    }
+                    // One slow answer of that one says nothing of the next:
+                    // the same is asked once more, and then left alone no
+                    // longer than it takes another to answer.
                     Trouble::Busy if slow && relayed && wait == Some(3) => {}
                     Trouble::Busy if slow && relayed => rest(&key.secret, name, 45),
                     // Waited for in vain once is enough for a good while.
@@ -1082,7 +1089,7 @@ fn answered_by<T>(
                 }
             }
             let worth = match trouble {
-                Trouble::Busy if slow && spare && relayed => {
+                Trouble::Busy if slow && spare && relayed && !rests(&key.secret, name) => {
                     wait.filter(|wait| *wait == 3).map(|_| 0)
                 }
                 Trouble::Busy if slow => None,
