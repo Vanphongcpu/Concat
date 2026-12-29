@@ -4151,7 +4151,14 @@ impl Sieve<'_> {
                                     let frame =
                                         concat_host::stock::picture(&dirs, &item.thumb, 480);
                                     let frame = frame.ok()?;
-                                    (!unlike(eye, &frame, sign)).then_some((item, frame))
+                                    if unlike(eye, &frame, sign) {
+                                        log::info!(
+                                            "footage: {} is nothing like {sign:?} to this machine",
+                                            item.title
+                                        );
+                                        return None;
+                                    }
+                                    Some((item, frame))
                                 })
                                 .collect()
                         })

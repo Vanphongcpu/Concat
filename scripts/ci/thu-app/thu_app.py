@@ -472,7 +472,10 @@ def main():
             check("phim japanese yen banknotes" in read(work / "pixabay.log").lower(), "vật thì tìm ở Pixabay")
             check("phim cat lai" not in read(work / "pixabay.log").lower(), "nơi có tên thì không lấy phim Pixabay")
             files = [file.name for file in (table / "footage").glob("*.mp4")]
-            check(any("Ảnh" in name for name in files) and any("Pixabay" in name for name in files), f"có cảnh từ ảnh và từ Pixabay: {files}")
+            # Coloured bars are no banknotes: where the small model is here by
+            # now it says so, and the film is rightly not laid.
+            told = "is nothing like" in read(newest(logs))
+            check(any("Ảnh" in name for name in files) and (told or any("Pixabay" in name for name in files)), f"có cảnh từ ảnh và từ Pixabay{' (AI trên máy loại phim sọc màu)' if told else ''}: {files}")
             text = read(newest(logs))
             check(re.search(r"passage \d+: drawn here, Said", text) and re.search(r"s of Said", text), "có tấm chữ ghi con số")
             check(re.search(r"drawn here, Said.*over Some", text), "tấm chữ nằm trên một tấm ảnh")
