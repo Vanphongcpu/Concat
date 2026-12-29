@@ -234,3 +234,11 @@ Chưa làm: kho hình dùng chung cho các đoạn cùng chuyện; bản đồ 2
 - Lỗi `unknown timestamp`.
 - Ảnh Pixabay chỉ rộng 1280, hơi mờ ở 1080p.
 - DeepSeek: chỉ tính làm nguồn nhìn hình trả phí dự phòng, chưa làm. Brave, Serper: chưa làm vì phí.
+
+## Đã chốt cho bản 28
+
+- So thử model: lấy danh sách model từ shop, người dùng **tích chọn** con nào thì chỉ so con đó (có Sonnet, Grok, GPT, Gemini…), khỏi gõ tay. Hiện số token
+  ước tính, đã nhân hệ số nếu biết, trước khi chạy.
+- Model của Trung Quốc (GLM, Kimi, Hunyuan, Qwen, DeepSeek…): người dùng không tin tưởng. Không tích sẵn, không tự chọn, không tự đổi sang. Chỉ dùng khi chính
+  người dùng tích hoặc ghi tên.
+- Bản 27 còn đo sẵn GLM, Kimi, hy4 và ưu tiên con rẻ nên có thể tự điền chúng vào ô: phải bỏ.
