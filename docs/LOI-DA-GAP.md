@@ -6,6 +6,19 @@ một mục (thấy gì, vì sao, đã sửa thế nào, lần sau tránh gì). 
 
 Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội dung riêng của ai vào đây.
 
+## Soát trước mỗi lần dựng
+
+Chưa đủ các ô này thì chưa đẩy lên `main`.
+
+- [ ] Đã đọc lại tệp này; phần vừa sửa không đụng lại lỗi cũ nào.
+- [ ] Mỗi lỗi người dùng báo từ bản trước đã có một mục ở đây: thấy gì, vì sao, cách làm đúng. Lỗi chưa sửa được thì ghi rõ là chưa sửa.
+- [ ] Mỗi lỗi đã sửa có một bài kiểm tra tự động, hoặc ghi rõ vì sao không có.
+- [ ] Sửa về model: đã thử lúc model chậm nhiều câu liền, bị shop từ chối, và mọi model cùng nghỉ. Bài không được dừng khi còn model gọi được.
+- [ ] Câu hỏi gửi AI không bắt viết quá dài; đã thử với bài trên 30 đoạn.
+- [ ] App không tự dùng model ngoài những model đã nói rõ trong phần cài đặt.
+- [ ] Chạy trọn bài thử với đúng mã sắp dựng, đạt hết.
+- [ ] TIEN-DO.md có dòng cho bản mới và kết quả đo thật của bản trước.
+
 ## Chọn sai hình
 
 | Thấy gì | Vì sao | Cách làm đúng |
