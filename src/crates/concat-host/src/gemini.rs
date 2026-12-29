@@ -604,6 +604,68 @@ fn rests(key: &str, model: &str) -> bool {
         .any(|(of, name, _)| *of == key && *name == model)
 }
 
+/// How often a model was slow one time after another, by whose key: a shop
+/// has bad hours, and each asking then is a minute and a half for nothing.
+static SLOWED: std::sync::Mutex<Vec<(u64, &'static str, u32)>> = std::sync::Mutex::new(Vec::new());
+
+/// How long one that was slow again is left alone: two minutes at first, and
+/// twice as long each time after, up to a quarter of an hour.
+fn slowed(key: &str, model: &'static str) -> u64 {
+    let of = crate::media::fnv1a(key.as_bytes());
+    let mut held = SLOWED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let times = match held
+        .iter_mut()
+        .find(|(k, name, _)| *k == of && *name == model)
+    {
+        Some((_, _, times)) => {
+            // Several asked together and slow together are slow once.
+            if !rests(key, model) {
+                *times += 1;
+            }
+            *times
+        }
+        None => {
+            held.push((of, model, 1));
+            1
+        }
+    };
+    (120 << times.saturating_sub(1).min(3)).min(900)
+}
+
+fn answers_again(key: &str, model: &str) {
+    let of = crate::media::fnv1a(key.as_bytes());
+    SLOWED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .retain(|(k, name, _)| !(*k == of && *name == model));
+}
+
+/// Until when a model is left alone, where it is.
+fn rests_until(key: &str, model: &str) -> Option<std::time::Instant> {
+    let key = crate::media::fnv1a(key.as_bytes());
+    let held = RESTING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    (held.iter())
+        .filter(|(of, name, _)| *of == key && *name == model)
+        .map(|(.., until)| *until)
+        .max()
+        .filter(|until| *until > std::time::Instant::now())
+}
+
+/// Who answers in the place of the one that was to.
+static STANDS_IN: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
+
+/// The model that answers now where the first of those the shop is asked for
+/// does not: the user is to see who does the work.
+pub fn stands_in() -> Option<&'static str> {
+    *STANDS_IN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn rest(key: &str, model: &'static str, seconds: u64) {
     let until = std::time::Instant::now() + Duration::from_secs(seconds);
     RESTING
@@ -693,23 +755,72 @@ fn spoken_of(names: &str, script: &[String]) -> String {
 /// Then what each scene is to show, and which of those it is of.
 fn split_at(server: &str, keys: &[Key], script: &str, stop: &AtomicBool) -> Split {
     let units = script::scenes(script);
+    match read_in_parts(server, keys, script, &units, stop) {
+        Ok((found, short)) => {
+            let done = found.len();
+            // Told what each is of; joined into stories now that all are known.
+            let mut passages = script::blocks(found);
+            let read = passages.len();
+            if short.is_some() {
+                passages.extend(script::gathered(&units[done..]));
+            }
+            Split {
+                passages,
+                read,
+                short,
+            }
+        }
+        Err(trouble) => Split {
+            passages: script::passages(script),
+            read: 0,
+            short: Some(trouble),
+        },
+    }
+}
+
+/// What passages of `script` cut without anybody's help are to show, one for
+/// each of `texts` from the first on: nobody answered when they were cut.
+pub fn described(
+    keys: &[Key],
+    script: &str,
+    texts: &[String],
+    stop: &AtomicBool,
+) -> Result<Vec<Passage>, Trouble> {
+    described_at(&server(), keys, script, texts, stop)
+}
+
+fn described_at(
+    server: &str,
+    keys: &[Key],
+    script: &str,
+    texts: &[String],
+    stop: &AtomicBool,
+) -> Result<Vec<Passage>, Trouble> {
+    let units = script::as_units(texts);
+    let (found, short) = read_in_parts(server, keys, script, &units, stop)?;
+    match short {
+        Some(trouble) if found.is_empty() => Err(trouble),
+        _ => Ok(found.into_iter().map(|(_, passage)| passage).collect()),
+    }
+}
+
+/// The first of some units, each with what it is of by number, and why not
+/// all of them.
+type Read = (Vec<(usize, Passage)>, Option<Trouble>);
+
+fn read_in_parts(
+    server: &str,
+    keys: &[Key],
+    script: &str,
+    units: &[Unit],
+    stop: &AtomicBool,
+) -> Result<Read, Trouble> {
     let mut model = Mind::of(Weight::Heavy);
     let said = crate::footage::heard(script);
-    let topics = match topics(server, keys, script, units.len(), &mut model, stop) {
-        Ok(mut topics) => {
-            for topic in &mut topics {
-                topic.who = spoken_of(&topic.who, &said);
-            }
-            topics
-        }
-        Err(trouble) => {
-            return Split {
-                passages: script::passages(script),
-                read: 0,
-                short: Some(trouble),
-            };
-        }
-    };
+    let mut topics = topics(server, keys, script, units.len(), &mut model, stop)?;
+    for topic in &mut topics {
+        topic.who = spoken_of(&topic.who, &said);
+    }
     let about: String = script.chars().take(ABOUT).collect();
     let paid = keys.iter().any(|key| key.is_paid() || key.is_relayed());
     let (most, lanes) = if paid {
@@ -759,33 +870,16 @@ fn split_at(server: &str, keys: &[Key], script: &str, stop: &AtomicBool) -> Spli
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     answers.sort_by_key(|(nth, _)| *nth);
     let mut passages = Vec::new();
-    let mut done = 0;
-    for (nth, found) in answers {
+    for (_, found) in answers {
         match found {
             Ok(found) => passages.extend(found.into_iter().map(|(of, mut passage)| {
                 passage.who = spoken_of(&passage.who, &said);
                 (of, passage)
             })),
-            Err(trouble) => {
-                let mut passages = script::blocks(passages);
-                let read = passages.len();
-                passages.extend(script::gathered(&units[done..]));
-                return Split {
-                    passages,
-                    read,
-                    short: Some(trouble),
-                };
-            }
+            Err(trouble) => return Ok((passages, Some(trouble))),
         }
-        done += parts[nth].len();
     }
-    // Told what each is of; joined into stories now that all are known.
-    let passages = script::blocks(passages);
-    Split {
-        read: passages.len(),
-        passages,
-        short: None,
-    }
+    Ok((passages, None))
 }
 
 /// Something to be looked for, that some of the scenes are of.
@@ -1079,8 +1173,15 @@ fn answered_by<T>(
     let first = (mind.last)
         .and_then(|last| models.iter().position(|model| *model == last))
         .unwrap_or(0);
-    for turn in 0..models.len() {
-        let name = models[(first + turn) % models.len()];
+    // Where all of them are left alone the one that is back the soonest goes
+    // first.
+    let mut order: Vec<&'static str> = (0..models.len())
+        .map(|turn| models[(first + turn) % models.len()])
+        .collect();
+    if key.is_relayed() {
+        order.sort_by_key(|name| rests_until(&key.secret, name));
+    }
+    for name in order {
         // Others can do it as well, if not as well.
         let spare = !MODELS.contains(&name);
         let relayed = key.is_relayed();
@@ -1107,6 +1208,13 @@ fn answered_by<T>(
                 Ok(answer) => match read(&answer) {
                     Some(found) => {
                         mind.last = Some(name);
+                        if relayed {
+                            answers_again(&key.secret, name);
+                            *STANDS_IN
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                                (name != models[0]).then_some(name);
+                        }
                         let (took, wrote) = LAST_TOOK.get();
                         log::info!(
                             "gemini: {name}{} answered in {:.0} s, {:?}, {took} tokens read, {wrote} written",
@@ -1155,10 +1263,12 @@ fn answered_by<T>(
                     // One the user chose that is long over a question is so
                     // over the next like it: the one known to answer takes
                     // over for a while.
-                    Trouble::Busy if slow && relayed && !RELAYED.contains(&name) && other() => {
-                        rest(&key.secret, name, 600);
+                    // Held against others, and asked alone: slow is an answer.
+                    Trouble::Busy if slow && relayed && models.len() == 1 => {}
+                    Trouble::Busy if slow && relayed && other() => {
+                        let long = slowed(&key.secret, name);
+                        rest(&key.secret, name, long);
                     }
-                    Trouble::Busy if slow && relayed && other() => rest(&key.secret, name, 120),
                     // One slow answer of that one says nothing of the next:
                     // the same is asked once more, and then left alone no
                     // longer than it takes another to answer.
@@ -1173,6 +1283,7 @@ fn answered_by<T>(
                 }
             }
             let worth = match trouble {
+                Trouble::Busy if slow && relayed && models.len() == 1 => None,
                 Trouble::Busy if slow && spare && relayed && !rests(&key.secret, name) => {
                     wait.filter(|wait| *wait == 3).map(|_| 0)
                 }
@@ -5261,6 +5372,44 @@ mod tests {
         let (at, _) = server(vec![(200, good), (400, not_sold.clone()), (400, not_sold)]);
         assert!(ask(&at, "shop-c").is_ok());
         assert_eq!(ask(&at, "shop-c"), Err(Trouble::Gone));
+    }
+
+    #[test]
+    fn one_slow_time_after_time_is_left_alone_for_longer() {
+        let key = "shop-slow";
+        assert_eq!(slowed(key, RELAYED[0]), 120);
+        assert_eq!(slowed(key, RELAYED[0]), 240);
+        rest(key, RELAYED[0], 60);
+        assert_eq!(slowed(key, RELAYED[0]), 240, "asked together, slow once");
+        rest(key, RELAYED[1], 30);
+        assert!(rests_until(key, RELAYED[1]) < rests_until(key, RELAYED[0]));
+        assert_eq!(rests_until(key, "another"), None);
+        for _ in 0..9 {
+            assert!(slowed("shop-slower", RELAYED[0]) <= 900);
+        }
+        answers_again(key, RELAYED[0]);
+        assert_eq!(slowed(key, RELAYED[0]), 120);
+    }
+
+    #[test]
+    fn passages_nobody_told_of_are_told_of_later() {
+        let texts: Vec<String> = (0..3).map(|n| format!("Câu {n} nói về cá mập.")).collect();
+        let each = |n: usize| json!({"n": n, "topic": 1, "see": format!("cá mập {n}"), "who": "", "kind": "thing"});
+        let (at, _) = server(vec![topics(), says((1..=3).map(each).collect())]);
+        let found = described_at(
+            &at,
+            &["k".into()],
+            &texts.join(" "),
+            &texts,
+            &AtomicBool::new(false),
+        );
+        let found = found.expect("told");
+        assert_eq!(found.len(), 3);
+        for (nth, one) in found.iter().enumerate() {
+            assert_eq!(one.text, texts[nth], "one for each, and as they were cut");
+            assert_eq!(one.see, format!("cá mập {}", nth + 1));
+            assert!(!one.vi.is_empty());
+        }
     }
 
     #[test]

@@ -1570,37 +1570,6 @@ impl FootagePane {
         Some((scene, Arc::clone(details)))
     }
 
-    /// Scenes chosen for this narration that are here, with what each was to
-    /// show: a few, from all along it.
-    pub(super) fn chosen_here(&self) -> Vec<(gemini::Needed, PathBuf)> {
-        const FEW: usize = 6;
-        let here: Vec<(gemini::Needed, PathBuf)> = (self.script.passages.iter())
-            .filter(|passage| passage.details.is_some() && !passage.unsure)
-            .filter_map(|passage| {
-                let path = self.file_of(&format!("cut-{}", passage.id))?;
-                let needed = gemini::Needed {
-                    text: passage.text.clone(),
-                    see: passage.see.clone(),
-                    who: passage.who.clone(),
-                    nation: passage.nation.clone(),
-                    seconds: passage.seconds,
-                    event: passage.sort == script::Sort::Event,
-                    never: passage.never.clone(),
-                    level: passage.level,
-                    ..gemini::Needed::default()
-                };
-                Some((needed, path))
-            })
-            .collect();
-        let step = here.len().div_ceil(FEW).max(1);
-        here.into_iter().step_by(step).collect()
-    }
-
-    /// The narration's beginning, for whoever is asked of its scenes.
-    pub(super) fn told_of(&self) -> String {
-        self.script.text.chars().take(1200).collect()
-    }
-
     /// An item of a free library offered for a passage.
     pub(super) fn script_item(&self, id: &str) -> Option<&Item> {
         (self.script.passages.iter())

@@ -493,16 +493,10 @@ impl FootagePane {
                     self.tried = (RELAY, t("footage.relayMissing"));
                     return;
                 };
-                let laid = self.chosen_here();
-                if laid.len() < 3 {
-                    self.tried = (RELAY, t("footage.compareNone"));
-                    return;
-                }
-                let about = self.told_of();
                 self.trying = true;
                 self.tried = (RELAY, String::new());
                 std::thread::spawn(move || {
-                    let (said, picked) = auto::held_together(&key, &about, &laid);
+                    let (said, picked) = auto::held_together(&key);
                     crate::host::on_ui(move |studio, _, _| {
                         if let Some((ordinary, hard)) = picked {
                             studio.handle(Msg::Footage(FootageMsg::RelayModels(ordinary)));

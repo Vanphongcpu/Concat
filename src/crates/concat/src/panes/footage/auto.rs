@@ -68,6 +68,10 @@ const PAPERED: usize = 9;
 /// a few words are.
 const PAGES: (f64, f64) = (5.0, 16.0);
 const CARDS: f64 = 14.0;
+/// How many of the passages go to the papers before a video was looked for,
+/// one in so many. Nine in thirty-nine were too many: the rest of what a
+/// paper bears out waits for what the videos leave.
+const PAPERS_FIRST: usize = 7;
 /// How much of a narration's opening goes with what is told of the whole.
 const OPENING: usize = 1200;
 /// How many searches of channels are made for them at the most.
@@ -638,6 +642,59 @@ fn topics(open: Vec<Open>) -> Vec<Topic> {
     found
 }
 
+/// `most` of `all` at the most, the first two and then some from all along
+/// them, and the others.
+fn spread<T>(all: Vec<T>, most: usize) -> (Vec<T>, Vec<T>) {
+    if all.len() <= most {
+        return (all, Vec::new());
+    }
+    let begin = most.min(2);
+    let (left, places) = (all.len() - begin, most - begin);
+    let chosen: HashSet<usize> = (0..begin)
+        .chain((0..places).map(|nth| begin + (nth * 2 + 1) * left / (places * 2)))
+        .collect();
+    let (now, later): (Vec<_>, Vec<_>) =
+        (all.into_iter().enumerate()).partition(|(nth, _)| chosen.contains(nth));
+    let plain = |some: Vec<(usize, T)>| some.into_iter().map(|(_, one)| one).collect();
+    (plain(now), plain(later))
+}
+
+/// Has those of `tasks` that nobody said a picture for told what they are to
+/// show: they were cut while Gemini did not answer. What the user wrote
+/// beside them stands.
+fn described(asker: &Asker, about: &str, tasks: &mut [Task]) {
+    let mut bare: Vec<&mut Task> = (tasks.iter_mut())
+        .filter(|task| task.see.trim().is_empty() && !task.steered)
+        .collect();
+    if bare.is_empty() || concat_host::script::written(about) {
+        return;
+    }
+    let texts: Vec<String> = bare.iter().map(|task| task.text.clone()).collect();
+    match gemini::described(&asker.gemini, about, &texts, &asker.stop) {
+        Ok(found) => {
+            log::info!(
+                "footage: {} of {} told what to show",
+                found.len(),
+                bare.len()
+            );
+            for (task, said) in bare.iter_mut().zip(found) {
+                task.see = said.see;
+                task.common = said.common;
+                task.sort = said.sort;
+                task.who = said.who;
+                task.nation = said.nation;
+                task.signs = said.signs;
+                task.never = said.never;
+                task.level = said.level;
+                task.sought.vi = said.vi;
+                task.sought.en = said.words;
+            }
+        }
+        // They are looked for by their own words, as they would have been.
+        Err(why) => log::warn!("footage: not told what to show: {why:?}"),
+    }
+}
+
 /// The topics in lots that go in one question each.
 fn lots(topics: Vec<Topic>) -> VecDeque<Vec<Topic>> {
     let mut lots: VecDeque<Vec<Topic>> = VecDeque::new();
@@ -669,7 +726,7 @@ fn by_sight(
     asker: &mut Asker,
     reader: &Reader<'_>,
     about: &str,
-    tasks: Vec<Task>,
+    mut tasks: Vec<Task>,
     used: &Used,
     run: u64,
     tell: &(dyn Fn(ScriptMsg) + Sync),
@@ -687,6 +744,8 @@ fn by_sight(
     }
     // However it ends.
     let _told = Told;
+    described(asker, about, &mut tasks);
+    halted(asker)?;
     let whole: f64 = tasks.iter().map(|task| task.sought.seconds).sum();
     // The same search is made once, whoever asks.
     let searched = Mutex::new(HashMap::new());
@@ -709,6 +768,7 @@ fn by_sight(
         written: Mutex::default(),
         spare: Mutex::default(),
         most: AtomicUsize::new(OFTEN),
+        count: tasks.len(),
     };
     let mut open: Vec<Open> = (tasks.into_iter())
         .map(|task| Open {
@@ -1035,6 +1095,8 @@ struct Sieve<'a> {
     spare: Mutex<Vec<Spare>>,
     /// How many scenes one video may give by now.
     most: AtomicUsize,
+    /// How many passages there are to choose for.
+    count: usize,
 }
 
 /// Which passages are shown by a few words: those best shown so, those
@@ -1078,6 +1140,11 @@ impl Sieve<'_> {
     }
 
     fn doing(&self, what: String) {
+        // Whoever does the work in another's place is told of.
+        let what = match gemini::stands_in() {
+            Some(model) => format!("{what}\n{}", tf("footage.standsIn", &[&model])),
+            None => what,
+        };
         (self.tell)(ScriptMsg::Doing(self.run, what));
     }
 
@@ -1210,7 +1277,13 @@ impl Sieve<'_> {
             }
             true
         };
-        let (scenes, mut lacking): (Vec<Open>, Vec<Open>) = open.into_iter().partition(fits);
+        let all = self.count;
+        let (mut scenes, mut lacking): (Vec<Open>, Vec<Open>) = open.into_iter().partition(fits);
+        if first {
+            let (now, later) = spread(scenes, (all / PAPERS_FIRST).max(3));
+            scenes = now;
+            lacking.extend(later);
+        }
         if scenes.is_empty() || concat_host::drawn::browser().is_none() {
             lacking.extend(scenes);
             lacking.sort_by_key(|one| one.task.id);
@@ -3675,69 +3748,15 @@ fn glimpsed(asker: &Asker, item: &Item) -> Result<PathBuf, Failed> {
     }
 }
 
-/// How the shop's models do with scenes chosen before, a line for each. Each
-/// scene is shown with its own words, where it is right, and some with
-/// another's, where it is wrong. And which to use from here on.
-pub(super) fn held_together(
-    key: &gemini::Key,
-    about: &str,
-    laid: &[(gemini::Needed, PathBuf)],
-) -> (String, Option<(String, String)>) {
-    /// Pictures of nothing a narration is likely to be of as well.
-    const ELSEWHERE: [&str; 3] = [
-        "một con bạch tuộc đổi màu trên rạn san hô",
-        "thợ làm bánh nhào bột trong lò bánh mì",
-        "trẻ em trượt tuyết trên sườn núi",
-    ];
-    let seen: Vec<(&gemini::Needed, Sheet)> = (laid.iter())
-        .filter_map(|(needed, path)| {
-            let pictures = frames(path);
-            Some((needed, look::strip(&pictures)?))
-        })
-        .collect();
-    if seen.len() < 3 {
-        return (t("footage.compareNone"), None);
-    }
-    let mut scenes: Vec<(gemini::Needed, Sheet, bool)> = (seen.iter())
-        .map(|(needed, sheet)| ((*needed).clone(), sheet.clone(), true))
-        .collect();
-    let words = |needed: &gemini::Needed| -> HashSet<String> {
-        needed
-            .see
-            .to_lowercase()
-            .split_whitespace()
-            .map(str::to_owned)
-            .collect()
-    };
-    for (nth, (needed, sheet)) in seen.iter().enumerate() {
-        let wrong = if nth < ELSEWHERE.len() {
-            gemini::Needed {
-                text: format!("Hãy nhìn {}.", ELSEWHERE[nth]),
-                see: ELSEWHERE[nth].to_owned(),
-                seconds: needed.seconds,
-                ..gemini::Needed::default()
-            }
-        } else {
-            // Whichever of the others has the least in common with it.
-            let own = words(needed);
-            let Some((other, common)) = (seen.iter().enumerate())
-                .filter(|(at, _)| *at != nth)
-                .map(|(_, (other, _))| (*other, words(other).intersection(&own).count()))
-                .min_by_key(|(_, common)| *common)
-            else {
-                continue;
-            };
-            if common > 2 {
-                continue;
-            }
-            other.clone()
-        };
-        scenes.push((wrong, sheet.clone(), false));
-    }
-    let right = seen.len();
+/// How the shop's models do with pictures of which it is known what they are,
+/// a line for each, and which to use from here on. Nothing has to be made
+/// before.
+pub(super) fn held_together(key: &gemini::Key) -> (String, Option<(String, String)>) {
+    let scenes = concat_host::exam::scenes();
+    let right = scenes.iter().filter(|(.., right)| *right).count();
     let wrong = scenes.len() - right;
     let stop = std::sync::atomic::AtomicBool::new(false);
-    let mut found = gemini::compared(key, about, &scenes, &stop);
+    let mut found = gemini::compared(key, concat_host::exam::NARRATION, &scenes, &stop);
     let score = |one: &gemini::Compared| one.said.as_ref().map_or(-1, |(a, b)| (a + b) as i64);
     found.sort_by_key(|one| (std::cmp::Reverse(score(one)), one.seconds as u64));
     let lines: Vec<String> = (found.iter())
@@ -4729,6 +4748,18 @@ mod tests {
             dealt.iter().filter(|given| !given.is_empty()).count(),
             OFTEN
         );
+    }
+
+    #[test]
+    fn papers_before_videos_are_few_and_from_all_along() {
+        assert_eq!(spread(vec![1, 2, 3], 3), (vec![1, 2, 3], Vec::new()));
+        let (now, later) = spread((1..=12).collect::<Vec<_>>(), 5);
+        assert_eq!((now.len(), later.len()), (5, 7));
+        assert_eq!(now[..2], [1, 2], "how it opens");
+        assert!(now[4] >= 9, "{now:?}");
+        let mut all = [now, later].concat();
+        all.sort_unstable();
+        assert_eq!(all, (1..=12).collect::<Vec<_>>());
     }
 
     #[test]

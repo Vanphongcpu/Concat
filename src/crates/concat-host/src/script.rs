@@ -159,6 +159,16 @@ pub fn written(script: &str) -> bool {
     script.lines().any(|line| line.contains('|'))
 }
 
+/// Texts cut before, each as it is and on a line of its own.
+pub(crate) fn as_units(texts: &[String]) -> Vec<Unit> {
+    (texts.iter().enumerate())
+        .map(|(line, text)| Unit {
+            line,
+            text: text.clone(),
+        })
+        .collect()
+}
+
 /// The passages of `script`. Lines of `what is said | Vietnamese words |
 /// English words | event, place or thing`, or of fewer of those, are taken as
 /// they are, a long one shown by one of its words after another; anything

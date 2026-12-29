@@ -60,6 +60,13 @@ Chưa đủ các ô này thì chưa đẩy lên `main`.
   nhiều câu liền và câu dài hơn hẳn. Sửa gì về model thì phải thử cả: chậm hai câu liền, mọi model cùng nghỉ, bài trên 30 đoạn.
 - Chưa sửa, cần xem (bản 25, máy thật): vài video YouTube tải nguyên bản bị "Can't write packet with unknown timestamp"; bước xem cả video báo
   "Key" ba lần vì khóa shop không xem được cả video, cần khóa Google.
+- Shop chậm cả buổi thì cứ 2 phút app lại hỏi lại model chậm và chờ thêm 90 giây. Từ bản 27: chậm liền nhiều lần thì nghỉ 2, 4, 8 rồi 15 phút;
+  mọi model cùng nghỉ thì hỏi con sắp hết nghỉ trước; trả lời được một câu thì tính lại từ đầu.
+- Lời đọc bị chia lúc AI không trả lời thì đoạn nào cũng trống phần "cần thấy gì", và cứ trống mãi ở các lần bấm tiếp. Từ bản 27: bấm tiếp thì
+  hỏi AI cho riêng những đoạn trống. Bảng người dùng tự dán thì không đụng vào.
+- Toàn báo và chữ khi bài dừng giữa chừng: 9/39 đoạn lấy báo trước khi tìm video. Từ bản 27: trước khi tìm video chỉ lấy báo cho 1/7 số đoạn, hai đoạn
+  mở đầu trước; đoạn khác chờ sau video.
+- "So thử model" bắt phải có bài với 3 cảnh YouTube, và lấy cảnh app tự chọn làm đáp án. Từ bản 27: đề có sẵn, đáp án biết trước.
 - Chia lời đọc 45 câu một lần hỏi: cả glm-5.3-flash lẫn 3.8 Flash đều quá 121 giây hai lần liền, app đành tự chia. Câu hỏi bắt viết nhiều thì phải
   chia nhỏ và hỏi cùng lúc; đừng tăng giờ chờ. Hai model cùng kẹt một chỗ thì xem lại câu hỏi trước khi chê model.
 - glm-5.3-flash trả lời câu ngắn trong 13 giây nhưng câu chia cả bài thì hai lần 121 giây không xong; 3.8 Flash làm xong trong 36 giây, viết

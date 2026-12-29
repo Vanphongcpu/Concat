@@ -262,7 +262,7 @@ def gemini(port, log):
             if any(films):
                 WORDED["left"] = max(0, left - 1)
             return "CHECK", [
-                {"n": n + 1, "as_seen": "hai đoàn", "reads": "", "named": "", "thing": "yes", "deed": "none", "fit": 80, "ok": True, "logo": "top-right" if n == 0 else "none",
+                {"n": n + 1, "as_seen": "hai đoàn", "reads": "", "named": "", "thing": "yes", "deed": "none", "fit": 80, "ok": not (n < len(told) and re.search(WRONG, told[n])), "logo": "top-right" if n == 0 else "none",
                  "band": "bottom" if left and films[n] else "none", "size": 14 if left and films[n] else 0, "cuts": left > 1}
                 for n in range(sheets)
             ]
@@ -356,6 +356,8 @@ def gemini(port, log):
 
 # How many more times it says it is busy when asked who tells the same story.
 BUSY = {"left": 0}
+# What is wrong in the test the app brings for the models of a shop.
+WRONG = "Su-35|Tokyo|cảnh quay thật|Quốc hội|phụt lửa|Hàn Quốc|container"
 SOLD = ("gemini-3.8-flash", "gpt-6-luna", "model-viec-kho", "glm-5.3-flash", "gpt-6-sol")
 SLOW = {"left": 0, "now": False}
 # How many more questions each model says nothing to, and how many wait now.
