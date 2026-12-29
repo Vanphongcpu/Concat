@@ -783,7 +783,8 @@ mod tests {
         // One of the others only where the user's own hand ticked it.
         shop.ticked = vec!["glm-least".into()];
         shop.weigh(&used);
-        assert_eq!(shop.offer, Some(pair("glm-least", "claude-best")));
+        // As right as the best there is, and the least dear of those.
+        assert_eq!(shop.offer, Some(pair("glm-least", "glm-least")));
         shop.ticked.clear();
         shop.weigh(&used);
         let taken = shop.take(used.clone()).expect("an offer");
