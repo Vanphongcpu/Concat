@@ -22,7 +22,7 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 24 | Đạo diễn đọc cả bài, mở đầu cho thấy nhân vật chính, soát riêng vật - việc - tên, nhiều việc chạy cùng lúc, tốn ít token hơn (xem dưới) | Mới đo một lượt dở: 31 phút xong 22/78 đoạn thì dừng, 625 nghìn token; chừng 28 phút nằm ở chặng video cùng chuyện. **Quá chậm** |
 | 25 | Flash trả lời chậm một câu không còn bị bỏ 10 phút, cắt và soát cùng lúc, hai ô model việc thường và việc khó, nút so thử model, Thử khóa hiện các model khóa mở được (xem dưới) | Bài 39 đoạn trên máy thật dừng giữa chừng sau 21 phút: 14 đoạn có cảnh (9 báo, 5 YouTube), 422 nghìn token (shop tính 844 nghìn). Chưa đo được cả bài |
 | 26 | Chia lời đọc theo phần 14 câu, 4 phần cùng lúc; phần quá lâu thì tự chia đôi; model chậm hay mất thì sang ngay model sau (model đã ghi, 3.8 Flash, gpt-6-luna); xem lại cảnh ở mức nghĩ nhẹ; So thử đo cả câu dài | Không phát hành: đã dựng xong rồi bỏ theo ý người dùng, gộp hết vào bản 27 |
-| 27 | Mọi thứ của bản 26; So thử model bằng đề có sẵn, chưa cần có bài; model chậm nhiều lần thì nghỉ lâu dần, hiện tên model làm thay; đoạn bị chia lúc AI im được hỏi lại; bớt báo trước khi tìm video | Chờ đo trên bài thật |
+| 27 | Mọi thứ của bản 26; So thử model bằng đề có sẵn, chưa cần có bài; model chậm nhiều lần thì nghỉ lâu dần, hiện tên model làm thay; đoạn bị chia lúc AI im được hỏi lại; bớt báo trước khi tìm video; cảnh bị loại không còn làm hết lượt của video; không chờ chấm đi chấm lại; cảnh đúng có chữ đè được giữ, ghi "nên xem lại"; tìm ảnh không hỏi trùng | Bài thử "ngày xấu" (80 đoạn, shop im liên tục): 80/80 đoạn sau 18 phút, mã bản 26 được 17/80 sau 25 phút. Chờ đo trên bài thật |
 
 ## Dựng file cài nhanh hơn (dùng từ bản 27)
 

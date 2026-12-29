@@ -74,6 +74,8 @@ Chưa đủ các ô này thì chưa đẩy lên `main`.
 - 25 đoạn đứng chờ hơn 10 phút trong lúc 5 đoạn được chấm đi chấm lại, 9 cảnh đều bị loại (bài 39 đoạn). Từ bản 27: một lần chấm quá 45 giây thì không
   cắt lại nữa, đoạn chưa có cảnh sang bước sau.
 - Cảnh đúng 90 và 85 điểm bị bỏ, chỉ vì chữ đè lên hoặc lẫn cảnh, rồi thay bằng tấm chữ. Từ bản 27: giữ lại, dùng trước tấm chữ và ghi "nên xem lại".
+- Bài kiểm tra cho các lỗi trên: phần lõi và phần app có bài riêng cho giờ nghỉ của model, trả lượt video, bài báo 2 lần, giữ cảnh có chữ đè, hỏi lại đoạn
+  trống. Thứ tự hỏi khi model im và mốc 45 giây chỉ có bài chạy thật `--bad-day` thử, vì phải chờ thật mới thấy.
 - Một bài báo hiện 3 lần trong một video. Từ bản 27: mỗi bài báo nhiều nhất 2 lần.
 - "So thử model" bắt phải có bài với 3 cảnh YouTube, và lấy cảnh app tự chọn làm đáp án. Từ bản 27: đề có sẵn, đáp án biết trước.
 - Chia lời đọc 45 câu một lần hỏi: cả glm-5.3-flash lẫn 3.8 Flash đều quá 121 giây hai lần liền, app đành tự chia. Câu hỏi bắt viết nhiều thì phải
