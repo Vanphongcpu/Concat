@@ -48,6 +48,21 @@ Bản 28 (29/12/2026): đủ các ô. Kiểm tra mã 313 + 84 + 354 đạt; bài
   nhân vật chính của bài.
 - Một điểm chung cho cả cảnh che mất chỗ sai: hỏi riêng từng mục, và so tên bằng mã chứ không nhờ model tự chấm.
 
+### Thấy khi xem 41 cảnh của bản 28 (chưa sửa, xếp vào bản 29)
+
+- **Tin tên video hơn tin hình.** Video tên là tàu chở gạo Việt Nam cập cảng Havana, trong hình lại là tàu container cỡ lớn của COSCO đi
+  sát một con đường có người đạp xe, nhiều khả năng không phải Havana. Khâu soát đọc được chữ COSCO mà vẫn cho qua, rồi dùng ba lần: cho
+  xưởng đóng tàu bị phá, cho giờ cuối trước tiếng nổ, cho cuộc tập kích. Cách đúng: hình trái với tên video, hay không có gì chứng tỏ nơi
+  chốn, thì không được tính là đúng nơi; một video nghi ngờ không được dùng cho nhiều đoạn.
+- Lính và UAV trong video triển lãm Nga ở Việt Nam đứng cho UAV của Cuba: sai nước.
+- Sân gôn ở Varadero đứng cho "trật tự an ninh quốc tế". Bị loại ba lần rồi được lấy lại từ đồ còn dư với điểm 75.
+- Cắt khung mất nửa đầu ông Rubio, ông Trump đứng cạnh mất mặt. Khâu soát nhìn thấy mà không coi là lỗi.
+- Phóng to trang báo làm cụt chữ ở mép trái hoặc mép phải.
+- Mở đầu là ảnh vệ tinh nhạt, đứng yên, rồi tới thẻ chữ nền trắng gần như trống ở nửa đầu: không cuốn.
+- `Nguon tu lieu.txt` có hai chỗ trộn dòng vì hai cảnh ghi cùng lúc.
+- Trang báo rồi thẻ chữ nối nhau 22,4 giây (đoạn 8, 9); thẻ đứng yên gần 11 giây.
+- Cảnh cảng ban đêm lẫn mặt phóng viên cho câu nói về kho vũ khí bị phá.
+
 ## Chờ và chọn model
 
 - Một câu Flash quá 80 giây là app bỏ Flash 10 phút, dồn hết việc thường sang model chậm và đắt hơn, 31 phút mới xong 22 đoạn (bản 24).

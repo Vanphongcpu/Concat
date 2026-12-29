@@ -42,6 +42,24 @@ Còn dở: YouTube chặn 37 lần từ phút thứ 11 mà app không nhận ra 
 bắt đầu giữa câu, cảnh lễ mở đại sứ quán ở đoạn 13, chặng `Same` mất 8,6 phút mà chỉ 21 % là chờ model (xem `CAN-LAM.md`). Soi 39 cảnh: báo và thẻ chữ 57 % thời lượng, video 36 %, ảnh 7 %; 27 cảnh dùng được
 ngay, 8 nên sửa, 4 nên thay; lệch lời đọc nhiều nhất 0,04 giây, không khung đen, 38/39 cảnh 1080p.
 
+## Đo bản 28 trên bài thật (29/12/2026, 36 đoạn làm từ đầu, 293,5 giây lời đọc)
+
+| | Bản 27 | Bản 28 |
+|---|---|---|
+| Đoạn làm được | 25 đoạn còn lại | 36/36 |
+| Thời gian | 20,2 phút, 48 giây một đoạn | 32,1 phút, 53 giây một đoạn |
+| YouTube chặn | 37 lần từ phút 11 | 0 lần, dù đọc 91 video |
+| Token đọc và viết | khoảng 566 nghìn | khoảng 809 nghìn |
+| Trang báo và thẻ chữ | 57 % thời lượng | 24,5 % |
+| Video YouTube | | 67,6 % (ảnh 7,9 %) |
+| Bị loại khi soát | 22/40 cảnh | 32/68 cảnh |
+
+Hai lượt không giống hẳn: bản 27 đã có sẵn 14 đoạn. Từng chặng: đọc bài 2,2 phút; tin chính 3,5; `Same` 13,4; `Akin` 7,8; `Kind` 5,0.
+Model chỉ bận 617 trên 1932 giây. 34 khoảng im trên 10 giây cộng lại 929 giây; dài nhất đều ở lúc tìm YouTube đầu mỗi lô:
+111, 91, 73, 61 giây. 23 lần chép nguyên hỏng ("unknown timestamp") trên 10 video.
+Nhìn bằng mắt 41 cảnh của 36 đoạn: 22 đoạn dùng được, 10 nên sửa, 4 nên thay (6, 10, 24, 28). Không cảnh nào có chữ chìm (bản 27 có 3). Mọi cảnh nằm chung một hàng.
+Lỗi thấy được ghi ở `LOI-DA-GAP.md`, việc cần làm ở `CAN-LAM.md`.
+
 ## Bản 28
 
 - **Danh sách** (`shop.rs`): tên model đọc bằng khóa ở `/models`; hệ số, model xem được ảnh hay không, model làm ảnh hay tiếng thì đọc ở bảng JSON có sẵn

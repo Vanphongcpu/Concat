@@ -43,7 +43,7 @@ use concat_host::press;
 use concat_host::script::{self, Level, Sort};
 use concat_host::stock::Item;
 
-use super::script::{Asker, Find, ScriptMsg, Sought};
+use super::script::{Asker, Find, Papers, ScriptMsg, Sought};
 use super::{AppDirs, Failed, Path, PathBuf, t, tf, the_kit, video_words};
 
 /// How many passages go through together: one question to Gemini each.
@@ -96,6 +96,11 @@ const PICTURED: usize = 8;
 /// sheets that go with it; and how many such lots are at work at once.
 const SCENES: usize = 14;
 const SHEETS: usize = 14;
+/// How many of them are left to photographs where there are that many videos.
+const FOR_PHOTOS: usize = 4;
+/// How long a lot looks for videos, in seconds, before what it has not come
+/// to waits until the others were through.
+const LATE: u64 = 90;
 const LOTS: usize = 2;
 /// A video as long as this at the most is watched whole; and how much of
 /// them, and how many, go in one question: so many seconds are so much of
@@ -1812,7 +1817,9 @@ impl Sieve<'_> {
 
     /// Every topic once through: those nothing showed.
     fn all(&self, asker: &mut Asker, topics: Vec<Topic>) -> Result<Vec<Open>, Failed> {
-        let waiting = Mutex::new(lots(topics));
+        // And whether it was put off before: once is enough.
+        let waiting: VecDeque<_> = lots(topics).into_iter().map(|lot| (lot, false)).collect();
+        let waiting = Mutex::new(waiting);
         let lacking = Mutex::new(Vec::new());
         let ends: Vec<(Result<(), Failed>, Vec<String>)> = std::thread::scope(|scope| {
             let hands: Vec<_> = (0..LOTS)
@@ -1823,13 +1830,18 @@ impl Sieve<'_> {
                         let left = || waiting.lock().unwrap_or_else(PoisonError::into_inner);
                         loop {
                             let next = left().pop_front();
-                            let Some(lot) = next else {
+                            let Some((lot, again)) = next else {
                                 return (Ok(()), asker.lost);
                             };
-                            match self.lot(&mut asker, lot) {
-                                Ok(back) => (lacking.lock())
-                                    .unwrap_or_else(PoisonError::into_inner)
-                                    .extend(back),
+                            match self.lot(&mut asker, lot, again) {
+                                Ok((back, later)) => {
+                                    if !later.is_empty() {
+                                        left().push_back((later, true));
+                                    }
+                                    (lacking.lock())
+                                        .unwrap_or_else(PoisonError::into_inner)
+                                        .extend(back);
+                                }
                                 Err(why) => {
                                     // Nor is the other to begin another.
                                     left().clear();
@@ -1854,11 +1866,121 @@ impl Sieve<'_> {
     }
 
     /// One lot: searched, sifted by name, read, looked at, dealt out, cut
-    /// and looked at again. Those left with nothing are given back.
-    fn lot(&self, asker: &mut Asker, mut lot: Vec<Topic>) -> Result<Vec<Open>, Failed> {
+    /// and looked at again. Those left with nothing are given back, and the
+    /// topics it did not come to in time, but where it is their second time.
+    /// Photographs are looked for from the first: that is not YouTube, and
+    /// takes as long.
+    fn lot(
+        &self,
+        asker: &mut Asker,
+        lot: Vec<Topic>,
+        again: bool,
+    ) -> Result<(Vec<Open>, Vec<Topic>), Failed> {
+        /// Those at it in the background told to end, however this does.
+        struct Over<'a>(&'a AtomicBool);
+        impl Drop for Over<'_> {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Relaxed);
+            }
+        }
+        // Nobody waits for the world's papers where there is enough else.
+        asker.papers = Papers::IfFew;
+        let mut scenes: Vec<&Open> = lot.iter().flat_map(|topic| &topic.scenes).collect();
+        scenes.sort_by_key(|one| one.task.id);
+        let words = pictured_by(&scenes);
+        let over = AtomicBool::new(*self.left() < 3.0);
+        std::thread::scope(|scope| {
+            let _over = Over(&over);
+            let own = asker.clone();
+            let (words, over) = (&words, &over);
+            scope.spawn(move || self.ahead(own, words, over));
+            self.looked_through(asker, lot, again, over)
+        })
+    }
+
+    /// The photographs `words` ask for, brought here before anybody needs
+    /// them: the quick ones for all, and then the world's papers', who are
+    /// asked one thing at a time. Ends early once it is `over`.
+    fn ahead(&self, asker: Asker, words: &[(String, String, String)], over: &AtomicBool) {
+        let begun = Instant::now();
+        self.gather(&asker, words, Papers::Had, over);
+        let mut asked = 0;
+        for (english, ..) in words {
+            if over.load(Ordering::Relaxed) || asker.stop.load(Ordering::Relaxed) {
+                break;
+            }
+            let _ = asker.world(english, true);
+            asked += 1;
+        }
+        log::info!(
+            "footage: photographs for {} words ahead of time, {asked} of the world's papers, in {:.0} s",
+            words.len(),
+            begun.elapsed().as_secs_f64()
+        );
+    }
+
+    /// Asks for what `words` stand for, some at once, and has the small
+    /// pictures on the disk: what is asked again is there.
+    fn gather(
+        &self,
+        asker: &Asker,
+        words: &[(String, String, String)],
+        papers: Papers,
+        over: &AtomicBool,
+    ) {
+        /// How many words at a time: each is a question to five.
+        const HANDS: usize = 2;
+        let next = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..HANDS.min(words.len()) {
+                let mut own = asker.clone();
+                own.papers = papers;
+                let next = &next;
+                scope.spawn(move || {
+                    while !over.load(Ordering::Relaxed) && !own.stop.load(Ordering::Relaxed) {
+                        let nth = next.fetch_add(1, Ordering::Relaxed);
+                        let Some((english, vi, nation)) = words.get(nth) else {
+                            return;
+                        };
+                        let found = own.photographs(english, vi, nation);
+                        let dirs = self.reader.dirs;
+                        std::thread::scope(|scope| {
+                            for item in found.iter().take(PHOTOS) {
+                                scope.spawn(move || {
+                                    let _ = concat_host::stock::picture(dirs, &item.thumb, 480);
+                                });
+                            }
+                        });
+                    }
+                });
+            }
+        });
+    }
+
+    fn looked_through(
+        &self,
+        asker: &mut Asker,
+        mut lot: Vec<Topic>,
+        again: bool,
+        over: &AtomicBool,
+    ) -> Result<(Vec<Open>, Vec<Topic>), Failed> {
+        let begun = Instant::now();
+        let mut later = Vec::new();
         // Fewer at a time where each search is one of every channel too.
         let wide = if asker.channels.is_empty() { 2 } else { 1 };
-        for few in lot.chunks_mut(wide) {
+        let mut at = 0;
+        while at < lot.len() {
+            if !again && at > 0 && begun.elapsed().as_secs() >= LATE {
+                later = lot.split_off(at);
+                log::info!(
+                    "footage: {} topics wait until the others were through",
+                    later.len()
+                );
+                break;
+            }
+            let end = (at + wide).min(lot.len());
+            let few = &mut lot[at..end];
+            at = end;
             let first = few[0].vi.split(',').next().unwrap_or_default().trim();
             let first = if first.is_empty() { &few[0].en } else { first };
             self.doing(tf("footage.doSearch", &[&first]));
@@ -1877,7 +1999,9 @@ impl Sieve<'_> {
                 end?;
             }
         }
+        let searched = begun.elapsed();
         self.sift(asker, &mut lot)?;
+        let sifted = begun.elapsed();
         let hoped: Vec<Hoped> = lot.iter().flat_map(Topic::hoped).collect();
         self.doing(tf("footage.doRead", &[&hoped.len()]));
         self.reader.ahead(hoped.iter().cloned());
@@ -1888,11 +2012,23 @@ impl Sieve<'_> {
         for topic in &lot {
             first.extend(topic.likely(&seen));
         }
-        let (seen, later): (Vec<_>, Vec<_>) =
+        let (seen, rest): (Vec<_>, Vec<_>) =
             (seen.into_iter()).partition(|one| first.contains(&one.details.video.id));
         let mut scenes: Vec<Open> = lot.into_iter().flat_map(|one| one.scenes).collect();
         scenes.sort_by_key(|one| one.task.id);
-        self.choose(asker, scenes, seen, later, true)
+        let read = begun.elapsed();
+        // What is not here by now is asked for by those who need it.
+        over.store(true, Ordering::Relaxed);
+        let count = scenes.len();
+        let back = self.choose(asker, scenes, seen, rest, true)?;
+        log::info!(
+            "footage: a lot of {count}: {:.0} s for searches, {:.0} for names, {:.0} for pages, {:.0} to choose and cut",
+            searched.as_secs_f64(),
+            (sifted - searched).as_secs_f64(),
+            (read - sifted).as_secs_f64(),
+            (begun.elapsed() - read).as_secs_f64()
+        );
+        Ok((back, later))
     }
 
     /// Chooses for `scenes` among what is in `seen`, which is watched, and
@@ -1916,23 +2052,31 @@ impl Sieve<'_> {
                 !(offered[*nth].iter()).any(|one| one.worth_for(each) >= PLENTY)
             })
             .collect();
-        let (mut shown, mut sources) = if poor.is_empty() || !wide {
+        let (photos, stills) = if poor.is_empty() || !wide {
             (Vec::new(), Vec::new())
         } else {
             let poor: Vec<&Open> = poor.iter().map(|nth| &scenes[*nth]).collect();
             self.sheets(asker, &poor, false, true, false)?
         };
-        for seen in unwatched.into_iter().chain(later) {
-            if poor.is_empty() {
-                break;
-            }
-            if shown.len() < SHEETS
-                && let Some(one) = as_shown(&seen)
-            {
-                shown.push(one);
-                sources.push(Source::Tube(seen));
+        // The videos that were read before the photographs, who keep a few
+        // places: they were put first, and pushed out what was read.
+        let room = SHEETS - photos.len().min(FOR_PHOTOS);
+        let mut shown: Vec<gemini::Shown> = Vec::new();
+        let mut sources: Vec<Source> = Vec::new();
+        if !poor.is_empty() {
+            for seen in unwatched.into_iter().chain(later) {
+                if shown.len() >= room {
+                    break;
+                }
+                if let Some(one) = as_shown(&seen) {
+                    shown.push(one);
+                    sources.push(Source::Tube(seen));
+                }
             }
         }
+        let room = SHEETS - shown.len();
+        shown.extend(photos.into_iter().take(room));
+        sources.extend(stills.into_iter().take(room));
         if !shown.is_empty() {
             self.doing(tf("footage.doLook", &[&poor.len(), &shown.len()]));
         }
@@ -3662,24 +3806,23 @@ impl Sieve<'_> {
         if !photographs {
             return Ok((shown, sources));
         }
-        // An event by what it is looked for by; anything else by the first
-        // thing that would stand for it.
-        let mut words: Vec<(String, String, String)> = Vec::new();
-        for one in poor {
-            let task = &one.task;
-            // The papers are Vietnam's: what a thing is called there is no
-            // news to them.
-            let vi = if task.common {
-                ""
-            } else {
-                task.sought.vi.trim()
-            };
-            let word = (worded(task), vi.to_owned(), task.nation.clone());
-            if !(word.0.is_empty() && word.1.is_empty()) && !words.contains(&word) {
-                words.push(word);
-            }
+        let words = pictured_by(poor);
+        if words.is_empty() || !beneath && *self.left() < 3.0 {
+            return Ok((shown, sources));
         }
-        for (word, vi, nation) in words.into_iter().take(PICTURED) {
+        let begun = Instant::now();
+        self.gather(asker, &words, asker.papers, &AtomicBool::new(false));
+        halted(asker)?;
+        log::info!(
+            "footage: photographs for {} words, waited for {:.0} s",
+            words.len(),
+            begun.elapsed().as_secs_f64()
+        );
+        // They are all here: nobody is asked in the turns below.
+        let mut asker = asker.clone();
+        asker.papers = Papers::Had;
+        let asker = &mut asker;
+        for (word, vi, nation) in words {
             if !beneath && *self.left() < 3.0 || sources.len() >= SHEETS {
                 break;
             }
@@ -3692,6 +3835,29 @@ impl Sieve<'_> {
         }
         Ok((shown, sources))
     }
+}
+
+/// What photographs are looked for by for `scenes`, in English and in
+/// Vietnamese, and the country; the first few. An event by what it is looked
+/// for by, anything else by the first thing that would stand for it.
+fn pictured_by(scenes: &[&Open]) -> Vec<(String, String, String)> {
+    let mut words: Vec<(String, String, String)> = Vec::new();
+    for one in scenes {
+        let task = &one.task;
+        // The papers are Vietnam's: what a thing is called there is no
+        // news to them.
+        let vi = if task.common {
+            ""
+        } else {
+            task.sought.vi.trim()
+        };
+        let word = (worded(task), vi.to_owned(), task.nation.clone());
+        if !(word.0.is_empty() && word.1.is_empty()) && !words.contains(&word) {
+            words.push(word);
+        }
+    }
+    words.truncate(PICTURED);
+    words
 }
 
 /// A photograph as a video is, to be cut and laid like one.

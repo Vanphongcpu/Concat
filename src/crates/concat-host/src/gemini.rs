@@ -2217,6 +2217,16 @@ pub struct Instead {
     pub signs: String,
 }
 
+/// Who thinks of something else to look for: what two rounds did not find is
+/// asked of whoever the user has for what is hard, all of it in a question or
+/// two.
+fn reworded_by(near: Near) -> Weight {
+    match near {
+        Near::Same | Near::Akin => Weight::Rather,
+        Near::Kind => Weight::Deep,
+    }
+}
+
 /// What else to look for for each passage, told what was looked for before
 /// and what it brought, and how `near` it is to stay.
 pub fn reworded(
@@ -2246,7 +2256,8 @@ fn reworded_at(
         Near::Kind => {
             "Không cần đúng người, đúng sự kiện nữa. Chọn CẢNH MINH HỌA dễ tìm nói lên ý của lời đọc, vẫn đúng nước và \
              không trái ý bài (ví dụ: quốc kỳ và đường phố của nước được nói tới, đàn cá bơi trên rạn san hô, khu công \
-             nghiệp nhìn từ flycam, người đi chợ trả tiền). Hình phải gợi ngay ra chủ thể của CHÍNH câu đó, không phải \
+             nghiệp nhìn từ flycam, người đi chợ trả tiền). Câu trừu tượng thì hỏi: việc này làm người ta nhìn thấy gì \
+             ngoài đời, ở đúng nước đó, rồi tìm cảnh ấy. Hình phải gợi ngay ra chủ thể của CHÍNH câu đó, không phải \
              của câu bên cạnh."
         }
     };
@@ -2289,7 +2300,7 @@ fn reworded_at(
         keys,
         &told(&question),
         &piece,
-        &mut Mind::of(Weight::Rather),
+        &mut Mind::of(reworded_by(near)),
         stop,
         |answer| {
             let mut found = vec![Instead::default(); lacking.len()];

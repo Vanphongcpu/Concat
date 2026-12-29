@@ -10,7 +10,7 @@
 //! none. See `concat_host::script` for the passages and their words, and
 //! `concat_host::gemini` for who cuts and words them best.
 
-use std::sync::PoisonError;
+use std::sync::{OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use concat_doc::model::{LaneId, Media};
@@ -1430,7 +1430,8 @@ impl FootagePane {
             commons: studio.prefs.footage_commons,
             only: studio.prefs.keeps_to_channels(),
             press_shut: Arc::default(),
-            pictured: Arc::default(),
+            pictured: Once::default(),
+            papers: Papers::AsNow,
             reframe: !studio.prefs.footage_whole,
             slowly: !studio.prefs.footage_unslowed,
             tube: !self.script.without_tube,
@@ -1965,7 +1966,9 @@ pub(super) struct Asker {
     /// When the world's papers turned a search away.
     press_shut: Arc<Mutex<Option<Instant>>>,
     /// The photographs found in this run, by what was asked for.
-    pictured: Arc<Mutex<HashMap<String, Vec<Item>>>>,
+    pictured: Once,
+    /// How the world's papers are asked for theirs.
+    pub(super) papers: Papers,
     /// Marks and running lines at a picture's edge are left out of it.
     pub(super) reframe: bool,
     /// What only is there to be looked at goes a little slower.
@@ -1990,6 +1993,50 @@ pub(super) struct Asker {
     /// What was offered before: last in line the next time.
     seen: HashSet<String>,
     pub(super) stop: Arc<AtomicBool>,
+}
+
+/// How the world's papers are asked for photographs: they answer one question
+/// in some seconds, whoever asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Papers {
+    /// Where nobody else waits to ask them, or little was found elsewhere.
+    AsNow,
+    /// Only where little was found elsewhere.
+    IfFew,
+    /// Not at all: what they gave by now.
+    Had,
+}
+
+/// What was asked for in this run and what came of it. Whoever asks for the
+/// same meanwhile waits for that answer; no answer is not kept.
+#[derive(Clone, Default)]
+struct Once(Arc<Mutex<HashMap<String, Arc<OnceLock<Vec<Item>>>>>>);
+
+impl Once {
+    fn held(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<OnceLock<Vec<Item>>>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn of(&self, name: &str, ask: impl FnOnce() -> Option<Vec<Item>>) -> Vec<Item> {
+        let name = name.to_lowercase();
+        let place = Arc::clone(self.held().entry(name.clone()).or_default());
+        let mut silent = false;
+        let items = (place.get_or_init(|| {
+            let answer = ask();
+            silent = answer.is_none();
+            answer.unwrap_or_default()
+        }))
+        .clone();
+        if silent {
+            self.held().remove(&name);
+        }
+        items
+    }
+
+    /// What is there by now, without waiting.
+    fn had(&self, name: &str) -> Option<Vec<Item>> {
+        self.held().get(&name.to_lowercase())?.get().cloned()
+    }
 }
 
 impl Asker {
@@ -2061,38 +2108,13 @@ impl Asker {
         }
     }
 
-    /// Photographs for `words`, in English, and `vi`, in Vietnamese,
-    /// of `nation`: the papers' of the event, and the free libraries' of the people, ships and
-    /// places.
-    /// The same search is made once in a run, whoever asks.
+    /// Photographs for `words`, in English, and `vi`, in Vietnamese, of
+    /// `nation`: the papers' of the event, and the free libraries' of the
+    /// people, ships and places. Everybody is asked at once, and nobody twice
+    /// in a run for the same words.
     pub(super) fn photographs(&mut self, words: &str, vi: &str, nation: &str) -> Vec<Item> {
-        let asked = [words, vi, nation].join("\n").to_lowercase();
-        let known = self.pictured.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(items) = known.get(&asked) {
-            return items.clone();
-        }
-        drop(known);
-        let (items, whole) = self.photographs_sought(words, vi, nation);
-        if whole && !self.stop.load(Ordering::Relaxed) {
-            let mut known = self.pictured.lock().unwrap_or_else(PoisonError::into_inner);
-            known.insert(asked, items.clone());
-        }
-        items
-    }
-
-    /// And whether everybody was asked.
-    fn photographs_sought(&mut self, words: &str, vi: &str, nation: &str) -> (Vec<Item>, bool) {
         /// With as many as these at hand nobody queues for more.
         const ENOUGH: usize = 6;
-        let mut press: Vec<Item> = Vec::new();
-        if !self.commons {
-            // Vietnam's own first; one that is silent shuts nobody else out.
-            match concat_host::press::photographs(vi, nation, &self.stop) {
-                Ok(items) => press = items,
-                Err(trouble) => log::warn!("footage: Vietnam's papers gave nothing: {trouble:?}"),
-            }
-        }
-        let mut free = Vec::new();
         let mut shelves: Vec<(Source, Vec<String>)> = (self.keys.iter())
             .filter(|(_, keys)| !keys.is_empty())
             .cloned()
@@ -2101,13 +2123,25 @@ impl Asker {
         shelves.push((Source::Openverse, Vec::new()));
         let english = words;
         let words = if words.is_empty() { vi } else { words };
-        for (source, keys) in shelves {
-            let mut why = None;
-            let found = self.shelf(source, Kind::Photo, &keys, words, 8, 0.0, &mut why);
-            free.extend(found.into_iter().filter_map(|find| match find {
-                Find::Stock(item) => Some(item),
-                Find::Tube(_) => None,
-            }));
+        let this = &*self;
+        let (mut press, had) = std::thread::scope(|scope| {
+            // One that is silent shuts nobody else out.
+            let home = scope.spawn(|| this.home(vi, nation));
+            let hands: Vec<_> = (shelves.iter())
+                .map(|(source, keys)| {
+                    let mut own = this.clone();
+                    scope.spawn(move || (own.photos_of(*source, keys, words), own.shut))
+                })
+                .collect();
+            let had: Vec<_> = (hands.into_iter())
+                .filter_map(|hand| hand.join().ok())
+                .collect();
+            (home.join().unwrap_or_default(), had)
+        });
+        let mut free = Vec::new();
+        for (items, shut) in had {
+            free.extend(items);
+            self.shut.extend(shut);
         }
         let avoided = |item: &Item| {
             let by = item.author.to_lowercase();
@@ -2117,22 +2151,14 @@ impl Asker {
         };
         press.retain(|item| !avoided(item));
         free.retain(|item| !avoided(item) && item.width >= 1600);
-        let mut whole = true;
-        if !self.commons && !english.is_empty() && self.press_waits() {
-            if press.len() + free.len() >= ENOUGH && stock::press_queues() {
-                whole = false;
-            } else {
-                match stock::press(english, &self.stop) {
-                    Ok(items) => press.extend(items.into_iter().filter(|item| !avoided(item))),
-                    Err(trouble) => {
-                        log::warn!("footage: no papers' photographs: {trouble:?}");
-                        let mut shut =
-                            (self.press_shut.lock()).unwrap_or_else(PoisonError::into_inner);
-                        *shut = Some(Instant::now());
-                    }
-                }
-            }
-        }
+        let few = press.len() + free.len() < ENOUGH;
+        let wait = match self.papers {
+            Papers::AsNow => few || !stock::press_queues(),
+            Papers::IfFew => few,
+            Papers::Had => false,
+        };
+        let world = self.world(english, wait);
+        press.extend(world.into_iter().filter(|item| !avoided(item)));
         for item in &mut free {
             // As large as it is told to be is not what it gives.
             if item.source == Source::Pixabay && item.width > 1280 {
@@ -2146,10 +2172,72 @@ impl Asker {
         loop {
             let (one, other) = (press.next(), free.next());
             if one.is_none() && other.is_none() {
-                return (found, whole);
+                return found;
             }
             found.extend(one.into_iter().chain(other));
         }
+    }
+
+    /// Vietnam's own papers' photographs.
+    fn home(&self, vi: &str, nation: &str) -> Vec<Item> {
+        if self.commons {
+            return Vec::new();
+        }
+        self.pictured.of(&format!("home\n{vi}\n{nation}"), || {
+            match concat_host::press::photographs(vi, nation, &self.stop) {
+                Ok(items) => (!self.stop.load(Ordering::Relaxed)).then_some(items),
+                Err(trouble) => {
+                    log::warn!("footage: Vietnam's papers gave nothing: {trouble:?}");
+                    None
+                }
+            }
+        })
+    }
+
+    /// One free library's photographs.
+    fn photos_of(&mut self, source: Source, keys: &[String], words: &str) -> Vec<Item> {
+        let pictured = self.pictured.clone();
+        pictured.of(&format!("{}\n{words}", source.name()), || {
+            let mut why = None;
+            let found = self.shelf(source, Kind::Photo, keys, words, 8, 0.0, &mut why);
+            let answered = why.is_none()
+                && !self.shut.contains(source.name())
+                && !self.stop.load(Ordering::Relaxed);
+            answered.then(|| {
+                (found.into_iter())
+                    .filter_map(|find| match find {
+                        Find::Stock(item) => Some(item),
+                        Find::Tube(_) => None,
+                    })
+                    .collect()
+            })
+        })
+    }
+
+    /// The world's papers' photographs for `english`: those had by now, or
+    /// asked for where that is waited for. It is one question in some seconds
+    /// for all who ask.
+    pub(super) fn world(&self, english: &str, wait: bool) -> Vec<Item> {
+        if self.commons || english.trim().is_empty() {
+            return Vec::new();
+        }
+        let name = format!("world\n{}", english.trim());
+        if let Some(items) = self.pictured.had(&name) {
+            return items;
+        }
+        if !wait || !self.press_waits() {
+            return Vec::new();
+        }
+        self.pictured
+            .of(&name, || match stock::press(english, &self.stop) {
+                Ok(items) => (!self.stop.load(Ordering::Relaxed)).then_some(items),
+                Err(trouble) => {
+                    log::warn!("footage: no papers' photographs: {trouble:?}");
+                    let mut shut = (self.press_shut.lock()).unwrap_or_else(PoisonError::into_inner);
+                    *shut = Some(Instant::now());
+                    None
+                }
+            })
     }
 
     /// Whether the world's papers are asked: turned away, they are let be for
@@ -2305,7 +2393,13 @@ impl Asker {
         };
         let mut answer = stock::search_by(&query, keys);
         // Its limit is by the minute: let that pass, once.
-        if source == Source::Pixabay && matches!(answer, Err(stock::Trouble::Busy)) {
+        // Photographs are elsewhere too: nobody stands waiting for these.
+        let busy = source == Source::Pixabay && matches!(answer, Err(stock::Trouble::Busy));
+        if busy && kind == Kind::Photo {
+            *why = stock_words(source, &stock::Trouble::Busy).or(why.take());
+            return Vec::new();
+        }
+        if busy {
             let since = std::time::Instant::now();
             while since.elapsed().as_secs() < 61 && !self.stop.load(Ordering::Relaxed) {
                 std::thread::sleep(std::time::Duration::from_millis(200));
@@ -2793,6 +2887,30 @@ fn listen(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_same_photographs_are_asked_for_once() {
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let once = Once::default();
+        let ask = || {
+            once.of("Cảng", || {
+                asked.fetch_add(1, Ordering::Relaxed);
+                std::thread::sleep(Duration::from_millis(60));
+                Some(vec![Item::default()])
+            })
+        };
+        // Asked for by several at the same moment.
+        std::thread::scope(|scope| {
+            let hands: Vec<_> = (0..4).map(|_| scope.spawn(ask)).collect();
+            assert!(hands.into_iter().all(|hand| hand.join().unwrap().len() == 1));
+        });
+        assert_eq!(asked.load(Ordering::Relaxed), 1);
+        assert_eq!(once.had("cảng").map(|items| items.len()), Some(1));
+        // One that said nothing is asked again.
+        assert!(once.of("tàu", || None).is_empty());
+        assert!(once.had("tàu").is_none());
+        assert_eq!(once.of("tàu", || Some(vec![Item::default()])).len(), 1);
+    }
 
     #[test]
     fn youtube_is_asked_in_the_language_picked() {

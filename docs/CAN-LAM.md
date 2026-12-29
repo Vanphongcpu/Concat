@@ -5,7 +5,7 @@ Trước khi bắt đầu một bản và trước khi đẩy lên `main` đều
 
 `[x]` là đã có trong mã và qua kiểm tra tự động. Việc cần bài thật mới biết thì ghi thêm "chờ đo thật".
 
-## Bản 28 (đã phát hành 29/12/2026, thử trên Windows đạt hết, chờ đo bằng bài thật)
+## Bản 28 (đã phát hành 29/12/2026, thử trên Windows đạt hết, đã đo bằng bài thật)
 
 - [x] Danh sách model của shop, chia nhóm, tích chọn, đề 30 câu, tự thi, gợi ý, dùng thử, tự về model cũ
 - [x] Shop gỡ model thì chuyển sang con đã đạt; ô để trống không bị ghi đè
@@ -25,6 +25,19 @@ Trước khi bắt đầu một bản và trước khi đẩy lên `main` đều
 ## Bản 29
 
 Chỉ bắt đầu khi đã có kết quả bài thật của bản 28 (người dùng dặn); có số rồi thì xếp lại thứ tự bên dưới.
+
+Đã có kết quả bản 28 (xem `TIEN-DO.md`). Thêm từ bài đo ấy, làm trước các việc nhỏ:
+
+- [ ] Hình trái với tên video, hay không có gì chứng tỏ nơi chốn, thì không coi là đúng nơi (tàu COSCO dùng ba lần cho cảng Havana)
+- [ ] Vật quân sự của một nước không được đứng cho nước khác (UAV Nga cho UAV Cuba)
+- [ ] Cảnh đã bị loại cho một đoạn thì không lấy lại từ đồ dư cho chính đoạn đó
+- [ ] Thẻ chữ dài quá 7 giây thì chia hoặc thay bằng hình; trang báo và thẻ chữ không nối nhau quá lâu
+- [ ] Ghi `Nguon tu lieu.txt` lần lượt từng dòng, hai cảnh ghi cùng lúc không trộn dòng
+- [ ] Cắt khung không được cắt mất mặt người đang nói
+- [ ] Phóng to trang báo không cắt cụt chữ hai bên
+- [ ] Cảnh đầu bài phải có chuyển động: không mở bằng ảnh tĩnh nhạt rồi thẻ chữ
+- [ ] Tìm YouTube đầu mỗi lô còn chờ tới 111 giây: nơi mất thời gian nhiều nhất, làm trước mọi việc tăng tốc khác
+- [ ] Video đã một lần không chép nguyên được thì lần sau đọc thẳng (23 lần hỏng trên 10 video)
 
 - [ ] Ghi sổ từ cảnh đã soát: khóa shop không xem cả video nên sổ luôn trống. Ghi từ lời tả của bước soát; cảnh lấy lại từ sổ vẫn soát như thường
 - [ ] Cảnh của lượt sau nằm cùng một hàng với lượt trước: mỗi lượt bấm Tự tìm và cắt đang tạo một hàng mới (`Laying.lane` bắt đầu là `None`), nên bài làm
