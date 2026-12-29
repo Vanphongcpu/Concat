@@ -1247,9 +1247,19 @@ struct Faults {
     /// Of another time that it happened: of no use to what happened, and good
     /// for a thing or a place all the same.
     elsewhen: HashMap<String, HashSet<i32>>,
+    /// Those a scene was let pass of by the video's name alone, and which:
+    /// the passage, and where in the video.
+    alleged: HashMap<String, (i32, f64)>,
 }
 
 impl Faults {
+    /// Whether a scene that only the name of `video` speaks for may be laid:
+    /// one of a video, or a mistake about it would be all over the place.
+    fn alone(&mut self, video: &str, id: i32, at: f64) -> bool {
+        let first = (self.alleged.entry(video.to_owned())).or_insert((id, at));
+        first.0 == id && (first.1 - at).abs() < 0.1
+    }
+
     fn told(&mut self, id: i32, video: &str, spoilt: bool, elsewhen: bool) {
         for (is, by) in [(spoilt, &mut self.spoilt), (elsewhen, &mut self.elsewhen)] {
             if is && by.entry(video.to_owned()).or_default().insert(id) {
@@ -3381,6 +3391,19 @@ impl Sieve<'_> {
                             said.nearly = true;
                             said.seen.push_str(", a head is cut off");
                         }
+                        if said.ok
+                            && said.belied
+                            && let Shot::Tube(chosen) = &one.offered[place.1].shot
+                            && !chosen.still()
+                            && !(self.faults.lock())
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .alone(&chosen.details.video.id, one.open.task.id, chosen.at)
+                        {
+                            said.ok = false;
+                            said.nearly = true;
+                            said.seen
+                                .push_str(", one by the name of this video alone is laid already");
+                        }
                         // Words somebody put along its side are cut away. Where
                         // a head would go with them another moment of the video
                         // may be free of them; else they are put out of focus.
@@ -5046,6 +5069,9 @@ mod tests {
         faults.told(3, "b", false, true);
         assert!(faults.bars("b", Sort::Event) && !faults.bars("b", Sort::Place));
         assert!(!faults.bars("c", Sort::Event));
+        // By its name alone: one scene, which may be looked at once more.
+        assert!(faults.alone("d", 1, 12.0) && faults.alone("d", 1, 12.0));
+        assert!(!faults.alone("d", 2, 40.0) && !faults.alone("d", 1, 40.0));
     }
 
     #[test]

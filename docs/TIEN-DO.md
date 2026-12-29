@@ -48,7 +48,7 @@ ngay, 8 nên sửa, 4 nên thay; lệch lời đọc nhiều nhất 0,04 giây, 
 - **Giữ cảnh đã đạt** (`passed` trong `cut_lot`): cùng khung giờ, cùng khung hình thì không chấm lại. Đây là lỗi làm mất cảnh 90 điểm ở đoạn 9.
 - **Lỗi của cả video** (`Faults`, `spoilt`, `aged`): đoạn thấy lỗi bỏ cả video; hai đoạn cùng thấy thì bỏ cho cả bài. Sai lần thì chỉ bỏ cho đoạn kể sự kiện.
 - **Tìm YouTube** (`videos`): kênh ưa thích và cả YouTube hỏi cùng lúc; kênh chỉ quét bằng cách viết đầu; kênh hai lần liền không có gì thì thôi trong lượt đó.
-- **Mở đầu** (`OPENS` 15 giây): không dùng ảnh tĩnh, thẻ chữ khi còn tìm được hình động.
+- **Mở đầu** (`OPENS` 20 giây): không dùng ảnh tĩnh, thẻ chữ khi còn tìm được hình động.
 - **Trang báo** (`closed_up`, `column`): bỏ khoảng trống cao từ 170 điểm ảnh, phóng tới trọn cột chữ. Đã vẽ thử trên trang thật của Tuổi Trẻ, Thanh Niên, VietNamNet.
 - **Một hàng** (`lay_scene`, `gathered`): lượt sau vào hàng của lượt trước, chỗ đã có cảnh thì lên hàng trên; nút gộp cho dự án cũ.
 - **Chờ đo thật**: số phút, số cảnh bị loại, token; model có chấm đúng ba câu hỏi mới (`belied`, `headless`, câu phủ định) hay không.

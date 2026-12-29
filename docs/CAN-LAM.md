@@ -48,6 +48,11 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
 - [~] Câu phủ định: tả điều có thật, thứ bị phủ định vào ô `never`
 - [~] Chọn báo: tít nói thẳng về sự kiện đứng trước, bài chỉ nhắc qua thì thôi
 - [~] Phim tư liệu khung gần vuông được dùng cho lời kể chuyện ngày xưa
+- [~] Tối đa 12 lệnh tìm YouTube cùng lúc cho cả app. Tính từ mã: bản 28 lúc cao nhất khoảng 24 lệnh, bản 29 không có trần sẽ lên khoảng 28
+- [~] Mở đầu ưu tiên hình động trong 20 giây (trước là 15)
+- [~] Cảnh chỉ dựa vào tên video mới coi là đúng: mỗi video một cảnh, ở mọi vòng
+- [~] Chọn bài báo xét cả chú thích ảnh đầu bài; bài không có chú thích thì không bị trừ
+- [ ] (Bản 30, cần số đo của bản 29) Dừng đọc video khi đã đủ cảnh; giảm mạnh token
 - [ ] So cảnh trùng giữa hai video khác nhau bằng SigLIP: cần đo ngưỡng trên ảnh thật trước
 
 - [ ] (Để sau) Ghi sổ từ cảnh đã soát: khóa shop không xem cả video nên sổ luôn trống. Ghi từ lời tả của bước soát; cảnh lấy lại từ sổ vẫn soát như thường
@@ -104,6 +109,8 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
 - Cứ hình khác tên video là loại: đoạn 26 bản 28 là ông Díaz-Canel phát biểu, rất đúng, trong video tên "Trump tuyên bố…". Tin tức nào cũng ghép
   nhiều cảnh. Chỉ coi là điều ngờ, để model mạnh quyết
 - Đọc ít video đi: 32 phút của bản 28 mất ở lúc tìm, không ở lúc đọc; ít ứng viên thì phải tìm thêm vòng
+- Lấy video của kênh ưa thích qua RSS thay `yt-dlp`: RSS chỉ có khoảng 15 video mới nhất, không tìm theo chữ được
+- Tải bản nhẹ để duyệt rồi mới tải 1080p: app đã duyệt bằng ảnh nhỏ của video và chỉ tải mẩu vài giây; thêm lượt nữa thì cảnh đạt phải tải hai lần
 - Một đoạn loại là cấm video cho cả bài: AI có lúc chấm nhầm, đoạn khác mất cảnh đúng
 
 - Trần cứng 40 đến 50 lệnh `yt-dlp` cả bài: riêng bước tìm video cùng chuyện đã được tới 40 lượt tìm kênh (`ASKED`), và chưa có số nào nói mức đó là an toàn

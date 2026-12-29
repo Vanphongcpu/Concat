@@ -143,6 +143,9 @@ pub struct Piece {
     pub paper: String,
     /// When it was printed, as it says.
     pub day: String,
+    /// What it says under its first picture, which is on the page as shown;
+    /// empty where it says nothing.
+    pub picture: String,
     /// Its paragraphs, the first of them.
     pub told: Vec<String>,
 }
@@ -323,7 +326,14 @@ fn read(page: &str, story: &Story) -> Option<Piece> {
             }
         }
     }
+    let picture = (body.split("<figure").nth(1))
+        .and_then(|rest| rest.split("</figure>").next())
+        .and_then(|figure| figure.split_once("<figcaption"))
+        .and_then(|(_, rest)| rest.split_once('>'))
+        .map(|(_, rest)| plain(rest).chars().take(200).collect())
+        .unwrap_or_default();
     (!told.is_empty()).then(|| Piece {
+        picture,
         title: story.title.clone(),
         link: story.link.clone(),
         paper: paper_of(&story.link),
@@ -799,6 +809,7 @@ mod tests {
         let long = "Kim ngạch xuất khẩu của cả nước đạt 463,7 tỷ USD, tăng 25,9% so với cùng kỳ năm trước.";
         let page = format!(
             "<p>{long} Ở đầu trang.</p><h1>Tít</h1><time datetime=\"2026-10-28 13:19\">x</time>\
+             <figure class=x><img src=a><figcaption class=c><p>Cảng <b>Hải Phòng</b></p></figcaption></figure>\
              <h2 class=a>{long} Tóm tắt.</h2><path d=1><p>Ngắn.</p><p class=b>{long}</p>"
         );
         let story = Story {
@@ -808,6 +819,7 @@ mod tests {
         let piece = read(&page, &story).expect("read");
         assert_eq!(piece.paper, "a.vn");
         assert_eq!(piece.day, "2026-10-28 13:19");
+        assert_eq!(piece.picture, "Cảng Hải Phòng");
         assert_eq!(piece.told, [format!("{long} Tóm tắt."), long.to_owned()]);
     }
 

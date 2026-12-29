@@ -115,7 +115,7 @@ const STILLS_AT_FIRST: usize = 2;
 const EARLY: usize = 10;
 /// How many seconds at the beginning are to move: a photograph or words there
 /// only where nothing else was found.
-const OPENS: f64 = 15.0;
+const OPENS: f64 = 20.0;
 /// How many of YouTube's are offered for a passage in one language.
 const OFFERED: usize = 10;
 
@@ -2062,6 +2062,45 @@ pub(super) enum Papers {
     Had,
 }
 
+/// How many searches of YouTube are at work at a time, whoever asks for them:
+/// half of what could go together when it turned none away. Each is a program
+/// that starts anew, and a rush of them is what it shuts out.
+static SEARCHES: Gate = Gate::new(12);
+
+/// Lets so many through at a time.
+struct Gate {
+    free: Mutex<usize>,
+    bell: std::sync::Condvar,
+}
+
+impl Gate {
+    const fn new(most: usize) -> Gate {
+        Gate {
+            free: Mutex::new(most),
+            bell: std::sync::Condvar::new(),
+        }
+    }
+
+    /// A place, given back when what comes of this is dropped.
+    fn take(&self) -> Place<'_> {
+        let mut free = self.free.lock().unwrap_or_else(PoisonError::into_inner);
+        while *free == 0 {
+            free = (self.bell.wait(free)).unwrap_or_else(PoisonError::into_inner);
+        }
+        *free -= 1;
+        Place(self)
+    }
+}
+
+struct Place<'a>(&'a Gate);
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        *(self.0.free.lock()).unwrap_or_else(PoisonError::into_inner) += 1;
+        self.0.bell.notify_one();
+    }
+}
+
 /// What was asked for in this run and what came of it. Whoever asks for the
 /// same meanwhile waits for that answer; no answer is not kept.
 struct Once<T>(Arc<Mutex<Answers<T>>>);
@@ -2591,6 +2630,11 @@ impl Asker {
         };
         let asked = Arc::clone(&self.asked);
         let search = |channel: &str, words: &str, count: usize| {
+            // However many ask, so many go at a time.
+            let _turn = SEARCHES.take();
+            if self.stop.load(Ordering::Relaxed) {
+                return Err(footage::Trouble::Cancelled);
+            }
             asked[usize::from(!channel.is_empty())].fetch_add(1, Ordering::Relaxed);
             let search = Search {
                 words: words.replace([',', ';'], " "),
@@ -3172,6 +3216,26 @@ mod tests {
             to: Tick::new(to),
             ours,
         }
+    }
+
+    #[test]
+    fn no_more_searches_go_at_a_time_than_there_are_places() {
+        static GATE: Gate = Gate::new(3);
+        let count = std::sync::atomic::AtomicUsize::new(0);
+        let most = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..12 {
+                scope.spawn(|| {
+                    let _place = GATE.take();
+                    let here = count.fetch_add(1, Ordering::SeqCst) + 1;
+                    most.fetch_max(here, Ordering::SeqCst);
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                    count.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
+        assert!((1..=3).contains(&most.load(Ordering::SeqCst)));
+        assert_eq!(*GATE.free.lock().expect("held"), 3, "all are given back");
     }
 
     #[test]
