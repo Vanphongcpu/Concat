@@ -60,6 +60,9 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
   - [ ] Chờ gộp cảnh ở lượt soát 2 và 3: lượt đầu đã gộp tới 6 cảnh, các lượt sau thường chỉ 1-3 cảnh một câu; gộp thêm thì phải chờ lâu hơn, cân với thời gian
 - [ ] (Bản 30, người dùng đề nghị) Chia đoạn và viết từ khóa bằng model việc khó; nay model việc thường làm theo 4 phần cùng lúc, model việc khó chỉ đọc lại cả bài.
       Thử trước: cùng một bài cho hai model chia, so chỗ cắt câu, từ khóa, tên nước. Phải có đường lui sang model việc thường: model mạnh viết dài hay chậm (bản 26 từng kẹt ở bước này)
+- [ ] (Bản 30, người dùng hỏi) Một ô dán khóa chung: app nhìn khóa và địa chỉ rồi tự biết là Gemini, OpenAI, Claude hay shop; bỏ chữ "Gemini" ở tên mục trung gian.
+      Mỗi khóa mang địa chỉ và model riêng, để dùng hai nơi cùng lúc và nơi này hỏng thì sang nơi kia. Không đem khóa đi hỏi lần lượt nhiều nơi để dò: khóa `sk-` chỉ
+      được gửi tới địa chỉ người dùng đã chọn. Thử thật với OpenAI và Claude chính hãng trước khi nói là dùng được
 - [ ] So cảnh trùng giữa hai video khác nhau bằng SigLIP: cần đo ngưỡng trên ảnh thật trước
 
 - [ ] (Để sau) Ghi sổ từ cảnh đã soát: khóa shop không xem cả video nên sổ luôn trống. Ghi từ lời tả của bước soát; cảnh lấy lại từ sổ vẫn soát như thường
