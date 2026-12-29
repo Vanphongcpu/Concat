@@ -258,4 +258,17 @@ Chưa làm: kho hình dùng chung cho các đoạn cùng chuyện; bản đồ 2
   - Gợi ý khi: đúng không kém con cũ, và rẻ hay nhanh hơn từ 30 %; hoặc đúng hơn hẳn mà không đắt hơn. Người dùng bấm "Dùng" mới đổi.
   - Tự đổi không hỏi chỉ khi con đang dùng bị gỡ, hết hỗ trợ hay lỗi liên tục: sang con đã đạt đề. Con mới lỗi, chậm trong bài đầu thì tự quay về con cũ.
   - Chỉ đổi giữa hai bài, trừ khi con đang dùng hỏng.
+- **Chốt lại sau góp ý của người dùng (thay các ý trên chỗ nào khác nhau):**
+  - Bỏ "thử việc" chấm song song. Con đạt đề thì gợi ý; bấm "Dùng thử" cho một bài. Lỗi, chậm liên tục thì tự về con cũ; chọn cảnh kém thì có nút về con cũ.
+  - Danh sách và hệ số: trang chủ shop nhúng sẵn JSON công khai (id, multiplier, modalities, mediaKind, isNew, uptime, quality). Đọc phần đó, không cào giao
+    diện. Shop không phải One-API/New-API: /api/pricing, /api/status đều 404. Đối chiếu với /models bằng khóa. Không đọc được hệ số thì chỉ báo, không thi.
+  - Tự thi: bốn nhóm, xem được ảnh, hệ số không quá mức trần (đề xuất ×2) và tổng token đã nhân hệ số không quá trần tuần. Không lọc theo chữ flash, mini:
+    gpt-6-luna, sonnet, grok không có chữ đó.
+  - Lọc rác: theo mediaKind trước, theo tên sau (tts, audio, image, embedding, transcribe, uncensored, abliterated). Bản gắn ngày, preview, exp: bỏ khi đã có bản
+    chính; chưa có bản chính thì chỉ báo.
+  - Đề ba tầng, 25–30 câu có đáp án cứng: chọn đúng số thứ tự, bẫy, không cảnh nào hợp, trùng lặp, từ khóa đúng luật của app (tiếng Anh, 1–3 từ). Chữ bọc
+    ngoài JSON mà vẫn đọc được thì không loại. Lỗi mạng của shop thì hỏi lại một lần rồi mới tính. 5 câu khó hỏi hai lần. Không ép temperature = 0, có model không
+    nhận. Tốc độ lấy trung bình và câu chậm nhất; ít câu quá thì P95 không có nghĩa.
+  - Con đang dùng cũng làm cùng đề để so; chênh trong 1 câu coi là ngang.
+  - Ảnh trong đề chỉ lấy ảnh dùng tự do: kho mã công khai, không đưa hình cắt từ video người khác vào.
 - Chưa bắt tay vào làm: chờ người dùng đồng ý.
