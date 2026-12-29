@@ -1394,7 +1394,9 @@ fn answered_by<T>(
                 return Err(trouble);
             }
             if dropped {
-                rest(&key.secret, name, 180);
+                // As long as the next one is given to answer, and no more: it
+                // did answer, but for the line.
+                rest(&key.secret, name, 75);
                 why = trouble;
                 break;
             }

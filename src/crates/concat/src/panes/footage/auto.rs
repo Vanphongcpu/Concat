@@ -1460,11 +1460,10 @@ impl Sieve<'_> {
     /// row of words is worse. Those with words of their own keep the room.
     fn sooner_alike(&self, asker: &mut Asker, open: Vec<Open>) -> Result<Vec<Open>, Failed> {
         let mut room = *self.words.lock().unwrap_or_else(PoisonError::into_inner);
-        let doubled: HashSet<i32> = (self.doubles.lock())
+        // Where nothing was turned down for that there is nothing to come again.
+        let doubled = !(self.doubles.lock())
             .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .map(|(id, ..)| *id)
-            .collect();
+            .is_empty();
         let mut open = open;
         open.sort_by_key(|one| (one.plan.card.is_none(), one.task.id));
         let (words, over): (Vec<Open>, Vec<Open>) = open.into_iter().partition(|one| {
@@ -1472,7 +1471,7 @@ impl Sieve<'_> {
             if fits {
                 room -= one.task.sought.seconds;
             }
-            fits || !doubled.contains(&one.task.id)
+            fits || !doubled
         });
         let mut open = words;
         if !over.is_empty() {
