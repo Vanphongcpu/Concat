@@ -52,6 +52,12 @@ const SERVER: &str = "https://generativelanguage.googleapis.com";
 /// The most scenes asked about at once: an answer has a length too, and a
 /// long one goes wrong more often.
 const SCENES: usize = 45;
+/// The same where questions are paid for, and several are asked at once:
+/// forty-five took a shop's models longer than anyone waits, two minutes and
+/// nothing said, again and again.
+const SCENES_PAID: usize = 14;
+/// How many of those are asked at once.
+const PARTS: usize = 4;
 /// How much of the narration is read for what it is about: near an hour of
 /// it.
 const WHOLE: usize = 40_000;
@@ -700,13 +706,57 @@ fn split_at(server: &str, keys: &[Key], script: &str, stop: &AtomicBool) -> Spli
         }
     };
     let about: String = script.chars().take(ABOUT).collect();
-    let mut passages = Vec::new();
+    let paid = keys.iter().any(|key| key.is_paid() || key.is_relayed());
+    let (most, lanes) = if paid {
+        (SCENES_PAID, PARTS)
+    } else {
+        (SCENES, 1)
+    };
+    // The last part is not left a stub.
+    let mut parts: Vec<&[Unit]> = Vec::new();
     let mut done = 0;
     while done < units.len() {
-        // The last part is not left a stub.
         let left = units.len() - done;
-        let part = &units[done..done + left.div_ceil(left.div_ceil(SCENES))];
-        match part_of(server, keys, part, &about, &topics, &mut model, stop) {
+        let long = left.div_ceil(left.div_ceil(most));
+        parts.push(&units[done..done + long]);
+        done += long;
+    }
+    let next = AtomicUsize::new(0);
+    let failed = AtomicBool::new(false);
+    let last = model.last;
+    let answers: std::sync::Mutex<Vec<(usize, PartRead)>> = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..lanes.min(parts.len()) {
+            scope.spawn(|| {
+                let mut model = Mind::of(Weight::Heavy);
+                model.last = last;
+                while !failed.load(Ordering::Relaxed) {
+                    let nth = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(part) = parts.get(nth) else {
+                        return;
+                    };
+                    let found =
+                        part_in_pieces(server, keys, part, &about, &topics, &mut model, stop);
+                    // Those begun are waited for; no more are.
+                    if found.is_err() {
+                        failed.store(true, Ordering::Relaxed);
+                    }
+                    answers
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push((nth, found));
+                }
+            });
+        }
+    });
+    let mut answers = answers
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    answers.sort_by_key(|(nth, _)| *nth);
+    let mut passages = Vec::new();
+    let mut done = 0;
+    for (nth, found) in answers {
+        match found {
             Ok(found) => passages.extend(found.into_iter().map(|(of, mut passage)| {
                 passage.who = spoken_of(&passage.who, &said);
                 (of, passage)
@@ -722,7 +772,7 @@ fn split_at(server: &str, keys: &[Key], script: &str, stop: &AtomicBool) -> Spli
                 };
             }
         }
-        done += part.len();
+        done += parts[nth].len();
     }
     // Told what each is of; joined into stories now that all are known.
     let passages = script::blocks(passages);
@@ -862,6 +912,35 @@ fn topics(
 
 /// What each scene of a part is to show, asked of each model until one
 /// answers as it should.
+/// What was made of a part, each passage with what it is of by number.
+type PartRead = Result<Vec<(usize, Passage)>, Trouble>;
+
+/// A part asked about whole, and in two halves where that is too much for
+/// whoever is asked.
+fn part_in_pieces(
+    server: &str,
+    keys: &[Key],
+    part: &[Unit],
+    about: &str,
+    topics: &[Topic],
+    model: &mut Mind,
+    stop: &AtomicBool,
+) -> PartRead {
+    const FEW: usize = 6;
+    match part_of(server, keys, part, about, topics, model, stop) {
+        Err(Trouble::Busy | Trouble::Wrong)
+            if part.len() > FEW && keys.iter().any(|key| key.is_paid() || key.is_relayed()) =>
+        {
+            log::info!("gemini: {} scenes at once were too many", part.len());
+            let (first, second) = part.split_at(part.len().div_ceil(2));
+            let mut found = part_of(server, keys, first, about, topics, model, stop)?;
+            found.extend(part_of(server, keys, second, about, topics, model, stop)?);
+            Ok(found)
+        }
+        found => found,
+    }
+}
+
 fn part_of(
     server: &str,
     keys: &[Key],
@@ -870,7 +949,7 @@ fn part_of(
     topics: &[Topic],
     model: &mut Mind,
     stop: &AtomicBool,
-) -> Result<Vec<(usize, Passage)>, Trouble> {
+) -> PartRead {
     let piece = json!({
         "type": "object",
         "properties": {
@@ -4801,6 +4880,55 @@ mod tests {
             .flat_map(|passage| passage.text.split_whitespace())
             .collect();
         assert_eq!(back, script.split_whitespace().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn what_is_paid_for_goes_in_small_parts_and_in_halves_where_that_is_too_much() {
+        let script = |count: usize| -> String {
+            (0..count)
+                .map(|nth| format!("Câu số {nth} nói về cá mập.\n"))
+                .collect()
+        };
+        let all = |count: usize| {
+            let each =
+                |n: usize| json!({"n": n, "topic": 1, "see": "cá mập", "who": "", "common": true});
+            says((1..=count).map(each).collect())
+        };
+        let whole = |split: &Split, script: &str| {
+            let back: Vec<&str> = (split.passages.iter())
+                .flat_map(|passage| passage.text.split_whitespace())
+                .collect();
+            assert_eq!(back, script.split_whitespace().collect::<Vec<_>>());
+        };
+        let long = script(3 * SCENES_PAID);
+        let part = || all(SCENES_PAID);
+        let (at, asked) = server(vec![topics(), part(), part(), part()]);
+        let split = split_at(&at, &[Key::paid("p")], &long, &AtomicBool::new(false));
+        assert_eq!(split.short, None);
+        assert_eq!(asked.lock().expect("held").len(), 4);
+        whole(&split, &long);
+
+        let short = script(SCENES_PAID);
+        let by_shop = |(code, body): (u16, String)| {
+            let told: Value = serde_json::from_str(&body).expect("json");
+            let text = &told["candidates"][0]["content"]["parts"][0]["text"];
+            let told = json!({"choices": [{"message": {"content": text}}]});
+            (code, told.to_string())
+        };
+        let mut answers = vec![by_shop(topics())];
+        answers.extend((0..4).map(|_| (503, "{}".to_owned())));
+        answers.extend([SCENES_PAID.div_ceil(2), SCENES_PAID / 2].map(|few| by_shop(all(few))));
+        let (at, asked) = server(answers);
+        let key = Key::relay("shop-key", &format!("{at}/v1")).expect("an address");
+        let split = split_at(
+            "http://127.0.0.1:1",
+            &[key],
+            &short,
+            &AtomicBool::new(false),
+        );
+        assert_eq!(split.short, None);
+        assert_eq!(asked.lock().expect("held").len(), 7);
+        whole(&split, &short);
     }
 
     #[test]
