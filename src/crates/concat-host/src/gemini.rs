@@ -38,8 +38,9 @@ const STRONG: [&str; 2] = ["gemini-3.8-flash", "gemini-3.6-flash"];
 /// The same to choose pictures by: the other's allowance is left for saying
 /// whether what was chosen is right.
 const CHOOSERS: [&str; 2] = [STRONG[1], STRONG[0]];
-/// What those who pass questions on have, whatever else they sell.
-const RELAYED: [&str; 1] = ["gemini-3.8-flash"];
+/// What those who pass questions on have, whatever else they sell: the second
+/// stands in where the first is long or gone. It costs less and sees pictures.
+const RELAYED: [&str; 2] = ["gemini-3.8-flash", "gpt-6-luna"];
 /// Others a shop may have that see pictures, to be held against each other.
 const OTHERS: [&str; 5] = [
     "glm-5.3-flash",
@@ -1068,7 +1069,9 @@ fn answered_by<T>(
     stop: &AtomicBool,
     read: impl Fn(&str) -> Option<T>,
 ) -> Result<T, Trouble> {
-    let mut why = Trouble::Gone;
+    // Nobody asked is not nobody there: those left alone for a while are back.
+    let mut why = Trouble::Busy;
+    let mut gone = 0;
     let first = (mind.last)
         .and_then(|last| models.iter().position(|model| *model == last))
         .unwrap_or(0);
@@ -1085,9 +1088,6 @@ fn answered_by<T>(
             continue;
         }
         if !spare && rests(&key.secret, name) && (other() || waits.len() < 4) {
-            if matches!(why, Trouble::Gone) {
-                why = Trouble::Busy;
-            }
             continue;
         }
         for wait in waits.iter().copied() {
@@ -1154,6 +1154,7 @@ fn answered_by<T>(
                     Trouble::Busy if slow && relayed && !RELAYED.contains(&name) && other() => {
                         rest(&key.secret, name, 600);
                     }
+                    Trouble::Busy if slow && relayed && other() => rest(&key.secret, name, 120),
                     // One slow answer of that one says nothing of the next:
                     // the same is asked once more, and then left alone no
                     // longer than it takes another to answer.
@@ -1178,8 +1179,11 @@ fn answered_by<T>(
                 Trouble::Wrong => wait.filter(|wait| *wait == 3).map(|_| 0),
                 _ => None,
             };
-            // Used up says more to the user than what the second model said.
-            if !matches!(why, Trouble::Spent | Trouble::Drained) {
+            // Used up says more to the user than what the second model said,
+            // and one that is not sold says nothing of the others.
+            if trouble == Trouble::Gone {
+                gone += 1;
+            } else if !matches!(why, Trouble::Spent | Trouble::Drained) {
                 why = trouble;
             }
             let Some(worth) = worth else {
@@ -1194,6 +1198,9 @@ fn answered_by<T>(
                 std::thread::sleep(Duration::from_millis(200));
             }
         }
+    }
+    if gone == models.len() {
+        return Err(Trouble::Gone);
     }
     Err(why)
 }
@@ -4953,7 +4960,7 @@ mod tests {
             (code, told.to_string())
         };
         let mut answers = vec![by_shop(topics())];
-        answers.extend((0..4).map(|_| (503, "{}".to_owned())));
+        answers.extend((0..8).map(|_| (503, "{}".to_owned())));
         answers.extend([SCENES_PAID.div_ceil(2), SCENES_PAID / 2].map(|few| by_shop(all(few))));
         let (at, asked) = server(answers);
         let key = Key::relay("shop-key", &format!("{at}/v1")).expect("an address");
@@ -4964,7 +4971,7 @@ mod tests {
             &AtomicBool::new(false),
         );
         assert_eq!(split.short, None);
-        assert_eq!(asked.lock().expect("held").len(), 7);
+        assert_eq!(asked.lock().expect("held").len(), 11);
         whole(&split, &short);
     }
 
@@ -5118,10 +5125,13 @@ mod tests {
         let both = || key().named("cheap-one").hard("wise-one");
         assert_eq!(first(both(), Weight::Deep)[0], "wise-one");
         assert_eq!(first(both(), Weight::Judge)[0], "wise-one");
-        assert_eq!(first(both(), Weight::Heavy), ["cheap-one", RELAYED[0]]);
+        assert_eq!(
+            first(both(), Weight::Heavy),
+            ["cheap-one", RELAYED[0], RELAYED[1]]
+        );
         assert_eq!(both().models(), ["cheap-one", "wise-one"]);
         assert_eq!(first(both().only("other"), Weight::Deep), ["other"]);
-        assert_eq!(key().hard(" ").models(), RELAYED);
+        assert_eq!(key().hard(" ").models(), RELAYED[..1]);
     }
 
     #[test]
@@ -5195,7 +5205,7 @@ mod tests {
         assert_eq!(names_of(" "), RELAYED);
         assert_eq!(
             names_of("gemini-4-pro, gemini-3.1-pro"),
-            ["gemini-4-pro", "gemini-3.1-pro", "gemini-3.8-flash"]
+            ["gemini-4-pro", "gemini-3.1-pro", RELAYED[0], RELAYED[1]]
         );
         for told in [
             "",
@@ -5206,6 +5216,47 @@ mod tests {
         ] {
             assert_eq!(relay_at(told), None, "{told}");
         }
+    }
+
+    #[test]
+    fn where_one_model_of_a_shop_stops_the_next_goes_on() {
+        let piece = json!({"type": "object"});
+        let ask = |at: &str, secret: &str| {
+            let key = Key::relay(secret, &format!("{at}/v1")).expect("an address");
+            answered(
+                "http://127.0.0.1:1",
+                &[key],
+                &told("lời"),
+                &piece,
+                &mut Mind::of(Weight::Heavy),
+                &AtomicBool::new(false),
+                |said| Some(said.to_owned()),
+            )
+        };
+        let good = json!({"choices": [{"message": {"content": "{}"}}]}).to_string();
+        let not_sold = r#"{"error": {"message": "model not found"}}"#.to_owned();
+        // The first of each finds the way it wants to be asked.
+        let (at, asked) = server(vec![
+            (200, good.clone()),
+            (400, not_sold.clone()),
+            (200, good.clone()),
+        ]);
+        assert!(ask(&at, "shop-a").is_ok());
+        assert!(ask(&at, "shop-a").is_ok());
+        let held = asked.lock().expect("held");
+        assert!(held[1].contains(RELAYED[0]) && held[2].contains(RELAYED[1]));
+        drop(held);
+
+        // Both left alone for a while: asked all the same, and never told to
+        // be gone for good.
+        for model in RELAYED {
+            rest("shop-b", model, 60);
+        }
+        let (at, _) = server(vec![(200, good.clone())]);
+        assert!(ask(&at, "shop-b").is_ok());
+        let (at, _) = server(vec![(200, good), (400, not_sold.clone()), (400, not_sold)]);
+        assert!(ask(&at, "shop-c").is_ok());
+        assert_eq!(ask(&at, "shop-c"), Err(Trouble::Gone));
     }
 
     #[test]

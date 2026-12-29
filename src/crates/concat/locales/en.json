@@ -572,7 +572,7 @@
   "footage.relayDrained": "This key has no tokens left. Buy more, or add another key.",
   "footage.relayGone": "The address answers, but not as Gemini. Check the server address, and copy the model name from the shop's key page into the model name box.",
   "footage.relayHard": "Model for hard questions (may be left empty)",
-  "footage.relayHint": "For a key bought from a shop that passes questions on to Gemini. Activate the key as the shop says first. Then copy the server address (Base URL) into the first box, paste the key into the last and press Try the key. The key goes to that address and nowhere else. The shop can read the narration you send: do not send anything private.",
+  "footage.relayHint": "For a key bought from a shop that passes questions on to Gemini. Activate the key as the shop says first. Then copy the server address (Base URL) into the first box, paste the key into the last and press Try the key. The key goes to that address and nowhere else. The shop can read the narration you send: do not send anything private. A model that is slow or stops gives way to the next by itself: those you wrote down, then gemini-3.8-flash, then gpt-6-luna.",
   "footage.relayKey": "The shop does not accept this key. Copy the whole key with the Copy button, and activate it on the page named in the shop's instructions.",
   "footage.relayMissing": "Enter the shop's server address first.",
   "footage.relayModels": "Model for ordinary questions (empty for gemini-3.8-flash)",

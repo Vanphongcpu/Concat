@@ -572,7 +572,7 @@
   "footage.relayDrained": "Khóa này đã hết token. Hãy mua thêm hoặc thêm khóa khác.",
   "footage.relayGone": "Địa chỉ này không trả lời như Gemini. Hãy kiểm tra lại địa chỉ máy chủ, và chép tên model ở trang quản lý khóa của shop vào ô Tên model.",
   "footage.relayHard": "Model việc khó (để trống cũng được)",
-  "footage.relayHint": "Dành cho khóa mua ở shop bán lại. Kích hoạt khóa theo hướng dẫn của shop trước. Rồi chép địa chỉ máy chủ (Base URL) vào ô đầu, dán khóa vào ô cuối và bấm Thử khóa. Khóa chỉ gửi tới đúng địa chỉ đó. Shop có thể đọc được lời đọc bạn gửi, nên đừng gửi nội dung riêng tư.",
+  "footage.relayHint": "Dành cho khóa mua ở shop bán lại. Kích hoạt khóa theo hướng dẫn của shop trước. Rồi chép địa chỉ máy chủ (Base URL) vào ô đầu, dán khóa vào ô cuối và bấm Thử khóa. Khóa chỉ gửi tới đúng địa chỉ đó. Shop có thể đọc được lời đọc bạn gửi, nên đừng gửi nội dung riêng tư. Model nào chậm hay ngừng thì app tự chuyển sang model sau: các model bạn ghi, rồi gemini-3.8-flash, rồi gpt-6-luna.",
   "footage.relayKey": "Shop không nhận khóa này. Hãy chép khóa bằng nút Copy cho đủ ký tự, và kích hoạt khóa ở trang ghi trong hướng dẫn của shop.",
   "footage.relayMissing": "Hãy điền địa chỉ máy chủ của shop trước.",
   "footage.relayModels": "Model việc thường (để trống là gemini-3.8-flash)",

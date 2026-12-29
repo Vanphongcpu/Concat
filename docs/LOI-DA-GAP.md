@@ -38,6 +38,9 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
   Trang của shop báo 0 lỗi: lỗi là ở app. Một câu chậm không nói gì về câu sau: hỏi lại, rồi chỉ nghỉ ngắn. Trước khi đổ cho máy chủ,
   xem nhật ký bên kia.
 - Cắt từng lô nối đuôi nhau, lô lại đầy đoạn không có gì để cắt, nên mỗi lượt chỉ được 1–4 cảnh. Lọc đoạn rỗng ra trước rồi chạy song song.
+- Bài dừng hẳn, báo "Google đã bỏ các model Gemini này" dù model vẫn chạy (bản 25, máy thật): Flash quá 121 giây nên được cho nghỉ 45 giây, trong
+  lúc đó không còn model nào để hỏi mà app lại ghi là model đã mất. Nay có model dự phòng (gpt-6-luna), đang nghỉ không bị coi là mất, chỉ báo mất
+  khi mọi model đều bị shop từ chối.
 - Chia lời đọc 45 câu một lần hỏi: cả glm-5.3-flash lẫn 3.8 Flash đều quá 121 giây hai lần liền, app đành tự chia. Câu hỏi bắt viết nhiều thì phải
   chia nhỏ và hỏi cùng lúc; đừng tăng giờ chờ. Hai model cùng kẹt một chỗ thì xem lại câu hỏi trước khi chê model.
 - glm-5.3-flash trả lời câu ngắn trong 13 giây nhưng câu chia cả bài thì hai lần 121 giây không xong; 3.8 Flash làm xong trong 36 giây, viết

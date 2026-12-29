@@ -342,7 +342,7 @@ def gemini(port, log):
 
 # How many more times it says it is busy when asked who tells the same story.
 BUSY = {"left": 0}
-SOLD = ("gemini-3.8-flash", "model-viec-kho", "glm-5.3-flash", "gpt-6-sol")
+SOLD = ("gemini-3.8-flash", "gpt-6-luna", "model-viec-kho", "glm-5.3-flash", "gpt-6-sol")
 SLOW = {"left": 0, "now": False}
 WORDED = {"left": 4}
 
