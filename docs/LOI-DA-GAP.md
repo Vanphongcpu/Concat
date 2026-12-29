@@ -61,7 +61,8 @@ Chưa đủ các ô này thì chưa đẩy lên `main`.
 - Chưa sửa, cần xem (bản 25, máy thật): vài video YouTube tải nguyên bản bị "Can't write packet with unknown timestamp"; bước xem cả video báo
   "Key" ba lần vì khóa shop không xem được cả video, cần khóa Google.
 - Shop chậm cả buổi thì cứ 2 phút app lại hỏi lại model chậm và chờ thêm 90 giây. Từ bản 27: chậm liền nhiều lần thì nghỉ 2, 4, 8 rồi 15 phút;
-  mọi model cùng nghỉ thì hỏi con sắp hết nghỉ trước; trả lời được một câu thì tính lại từ đầu.
+  mọi model cùng nghỉ thì hỏi con sắp hết nghỉ trước; trả lời được một câu thì tính lại từ đầu. Con im một lần thì hỏi
+  ngay con kế tiếp, kể cả con đó đang nghỉ, rồi mới quay lại (trước đó app hỏi con im hai lần liền, phí 90 giây mỗi lần).
 - Lời đọc bị chia lúc AI không trả lời thì đoạn nào cũng trống phần "cần thấy gì", và cứ trống mãi ở các lần bấm tiếp. Từ bản 27: bấm tiếp thì
   hỏi AI cho riêng những đoạn trống. Bảng người dùng tự dán thì không đụng vào.
 - Toàn báo và chữ khi bài dừng giữa chừng: 9/39 đoạn lấy báo trước khi tìm video. Từ bản 27: trước khi tìm video chỉ lấy báo cho 1/7 số đoạn, hai đoạn

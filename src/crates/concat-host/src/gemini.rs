@@ -1181,7 +1181,11 @@ fn answered_by<T>(
     if key.is_relayed() {
         order.sort_by_key(|name| rests_until(&key.secret, name));
     }
-    for name in order {
+    // One that was long over saying nothing goes to the end of the line, once:
+    // whoever is next is asked before it, though left alone till now.
+    let mut order = std::collections::VecDeque::from(order);
+    let mut again: Vec<&'static str> = Vec::new();
+    while let Some(name) = order.pop_front() {
         // Others can do it as well, if not as well.
         let spare = !MODELS.contains(&name);
         let relayed = key.is_relayed();
@@ -1265,15 +1269,14 @@ fn answered_by<T>(
                     // over for a while.
                     // Held against others, and asked alone: slow is an answer.
                     Trouble::Busy if slow && relayed && models.len() == 1 => {}
-                    Trouble::Busy if slow && relayed && other() => {
+                    Trouble::Busy if slow && relayed => {
                         let long = slowed(&key.secret, name);
                         rest(&key.secret, name, long);
+                        if waits.len() == 4 && !again.contains(&name) {
+                            again.push(name);
+                            order.push_back(name);
+                        }
                     }
-                    // One slow answer of that one says nothing of the next:
-                    // the same is asked once more, and then left alone no
-                    // longer than it takes another to answer.
-                    Trouble::Busy if slow && relayed && wait == Some(3) => {}
-                    Trouble::Busy if slow && relayed => rest(&key.secret, name, 45),
                     // Waited for in vain once is enough for a good while.
                     Trouble::Busy if slow => rest(&key.secret, name, 600),
                     // So many a second is all it is held to there.
@@ -1283,10 +1286,6 @@ fn answered_by<T>(
                 }
             }
             let worth = match trouble {
-                Trouble::Busy if slow && relayed && models.len() == 1 => None,
-                Trouble::Busy if slow && spare && relayed && !rests(&key.secret, name) => {
-                    wait.filter(|wait| *wait == 3).map(|_| 0)
-                }
                 Trouble::Busy if slow => None,
                 Trouble::Busy if !spare && other() => None,
                 Trouble::Busy if spare && !relayed && wait != Some(3) => None,
