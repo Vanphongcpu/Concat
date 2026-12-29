@@ -28,30 +28,30 @@ Chỉ bắt đầu khi đã có kết quả bài thật của bản 28 (người
 
 Đã có kết quả bản 28 (xem `TIEN-DO.md`). Thêm từ bài đo ấy, làm trước các việc nhỏ:
 
-- [~] Hình trái với tên video, hay không có gì chứng tỏ nơi chốn, thì không coi là đúng nơi (tàu COSCO dùng ba lần cho cảng Havana)
-- [~] Vật quân sự của một nước không được đứng cho nước khác (UAV Nga cho UAV Cuba)
-- [~] Cảnh đã bị loại cho một đoạn thì không lấy lại từ đồ dư cho chính đoạn đó
-- [~] Thẻ chữ dài quá 7 giây thì chia hoặc thay bằng hình; trang báo và thẻ chữ không nối nhau quá lâu
-- [~] Ghi `Nguon tu lieu.txt` lần lượt từng dòng, hai cảnh ghi cùng lúc không trộn dòng
-- [~] Cắt khung không được cắt mất mặt người đang nói
-- [~] Phóng to trang báo không cắt cụt chữ hai bên
-- [~] Cảnh đầu bài phải có chuyển động: không mở bằng ảnh tĩnh nhạt rồi thẻ chữ
-- [~] Tìm YouTube đầu mỗi lô còn chờ tới 111 giây: nơi mất thời gian nhiều nhất, làm trước mọi việc tăng tốc khác
-- [~] Video đã một lần không chép nguyên được thì lần sau đọc thẳng (23 lần hỏng trên 10 video)
+- [x] (29) Hình trái với tên video, hay không có gì chứng tỏ nơi chốn, thì không coi là đúng nơi (tàu COSCO dùng ba lần cho cảng Havana)
+- [x] (29) Vật quân sự của một nước không được đứng cho nước khác (UAV Nga cho UAV Cuba)
+- [x] (29) Cảnh đã bị loại cho một đoạn thì không lấy lại từ đồ dư cho chính đoạn đó
+- [x] (29) Thẻ chữ dài quá 7 giây thì chia hoặc thay bằng hình; trang báo và thẻ chữ không nối nhau quá lâu
+- [x] (29) Ghi `Nguon tu lieu.txt` lần lượt từng dòng, hai cảnh ghi cùng lúc không trộn dòng
+- [x] (29) Cắt khung không được cắt mất mặt người đang nói
+- [x] (29) Phóng to trang báo không cắt cụt chữ hai bên
+- [x] (29) Cảnh đầu bài phải có chuyển động: không mở bằng ảnh tĩnh nhạt rồi thẻ chữ
+- [x] (29) Tìm YouTube đầu mỗi lô còn chờ tới 111 giây: nơi mất thời gian nhiều nhất, làm trước mọi việc tăng tốc khác
+- [x] (29) Video đã một lần không chép nguyên được thì lần sau đọc thẳng (23 lần hỏng trên 10 video)
 
-Từ hai bản nhận xét của người dùng, đã đối chiếu với nhật ký thật (`[~]` là đã viết mã, chưa qua bài thử đủ):
+Từ hai bản nhận xét của người dùng, đã đối chiếu với nhật ký thật (`(29)` là đã làm ở bản 29, đạt bài thử giả; việc nào do model chấm thì còn chờ đo trên bài thật):
 
-- [~] Cảnh đã chấm đạt thì không đem chấm lại ở lượt cắt sau (đoạn 9 bản 28: 90 điểm rồi mất, thành thẻ chữ 11 giây)
-- [~] Lỗi của cả video (chữ chìm, viền, phim cũ) thì đoạn đó bỏ luôn cả video; hai đoạn khác nhau cùng thấy thì bỏ cho cả bài
-- [~] Đoạn đã loại một cảnh của video nào thì thử video khác trước, rồi mới thử chỗ khác của video đó
-- [~] Video chỉ gần đúng thì tối đa hai lần, cảnh mượn từ đồ dư một lần
-- [~] Câu phủ định: tả điều có thật, thứ bị phủ định vào ô `never`
-- [~] Chọn báo: tít nói thẳng về sự kiện đứng trước, bài chỉ nhắc qua thì thôi
-- [~] Phim tư liệu khung gần vuông được dùng cho lời kể chuyện ngày xưa
-- [~] Tối đa 12 lệnh tìm YouTube cùng lúc cho cả app. Tính từ mã: bản 28 lúc cao nhất khoảng 24 lệnh, bản 29 không có trần sẽ lên khoảng 28
-- [~] Mở đầu ưu tiên hình động trong 20 giây (trước là 15)
-- [~] Cảnh chỉ dựa vào tên video mới coi là đúng: mỗi video một cảnh, ở mọi vòng
-- [~] Chọn bài báo xét cả chú thích ảnh đầu bài; bài không có chú thích thì không bị trừ
+- [x] (29) Cảnh đã chấm đạt thì không đem chấm lại ở lượt cắt sau (đoạn 9 bản 28: 90 điểm rồi mất, thành thẻ chữ 11 giây)
+- [x] (29) Lỗi của cả video (chữ chìm, viền, phim cũ) thì đoạn đó bỏ luôn cả video; hai đoạn khác nhau cùng thấy thì bỏ cho cả bài
+- [x] (29) Đoạn đã loại một cảnh của video nào thì thử video khác trước, rồi mới thử chỗ khác của video đó
+- [x] (29) Video chỉ gần đúng thì tối đa hai lần, cảnh mượn từ đồ dư một lần
+- [x] (29) Câu phủ định: tả điều có thật, thứ bị phủ định vào ô `never`
+- [x] (29) Chọn báo: tít nói thẳng về sự kiện đứng trước, bài chỉ nhắc qua thì thôi
+- [x] (29) Phim tư liệu khung gần vuông được dùng cho lời kể chuyện ngày xưa
+- [x] (29) Tối đa 12 lệnh tìm YouTube cùng lúc cho cả app. Tính từ mã: bản 28 lúc cao nhất khoảng 24 lệnh, bản 29 không có trần sẽ lên khoảng 28
+- [x] (29) Mở đầu ưu tiên hình động trong 20 giây (trước là 15)
+- [x] (29) Cảnh chỉ dựa vào tên video mới coi là đúng: mỗi video một cảnh, ở mọi vòng
+- [x] (29) Chọn bài báo xét cả chú thích ảnh đầu bài; bài không có chú thích thì không bị trừ
 - [ ] (Bản 30) Giảm token, làm sau khi có nhật ký bản 29, mỗi lần một việc và so lại chất lượng. Mốc so: 22,5 nghìn token một đoạn, 61 % đoạn dùng được ngay
   - [ ] Đo trước: cộng token theo từng loại câu hỏi (chọn khung, đọc báo, soát cảnh, chia bài) từ nhật ký; ghi thêm số token shop báo là đã nhớ sẵn, nếu có
   - [ ] Chọn khung: gửi 5-6 tấm sáng giá nhất trước, còn đoạn chưa có cảnh tốt mới gửi các tấm sau (nay gửi tới 14 tấm một lượt; câu duy nhất đọc được số là 21,6 nghìn token, cả bài có 21 câu)
@@ -61,22 +61,22 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
 - [ ] So cảnh trùng giữa hai video khác nhau bằng SigLIP: cần đo ngưỡng trên ảnh thật trước
 
 - [ ] (Để sau) Ghi sổ từ cảnh đã soát: khóa shop không xem cả video nên sổ luôn trống. Ghi từ lời tả của bước soát; cảnh lấy lại từ sổ vẫn soát như thường
-- [~] Cảnh của lượt sau nằm cùng một hàng với lượt trước: mỗi lượt bấm Tự tìm và cắt đang tạo một hàng mới (`Laying.lane` bắt đầu là `None`), nên bài làm
+- [x] (29) Cảnh của lượt sau nằm cùng một hàng với lượt trước: mỗi lượt bấm Tự tìm và cắt đang tạo một hàng mới (`Laying.lane` bắt đầu là `None`), nên bài làm
       hai lượt bị xé thành hai hàng xen kẽ. Cần: tìm lại hàng cũ, kể cả khi mở lại dự án (`laid_on` chỉ nhớ khi app đang mở); chỗ trống thì đặt vào đó;
       chỗ đã có cảnh (đổi cảnh khác) mới đặt lên hàng trên, không xóa cảnh người dùng đã sửa. Thử: hai lượt, mở lại rồi làm tiếp, đổi một cảnh, Hoàn tác
-- [~] Dòng tiến độ đứng một số lâu làm người dùng tưởng app treo (bài đo bản 28: im 91 giây đầu chặng `Akin`). Ghi rõ hơn: đang tìm kênh thứ mấy,
+- [x] (29) Dòng tiến độ đứng một số lâu làm người dùng tưởng app treo (bài đo bản 28: im 91 giây đầu chặng `Akin`). Ghi rõ hơn: đang tìm kênh thứ mấy,
       đã bao nhiêu giây, và "22/36 đoạn" khác "26/26 cảnh" ở chỗ nào
-- [ ] (Chốt 29/12) Hạn giờ cho mỗi lô: quá hạn thì cất các đoạn khó xuống cuối, làm đoạn khác trước, cuối bài quay lại. Không bỏ hẳn đoạn nào.
+- [x] (29) (Chốt 29/12) Hạn giờ cho mỗi lô: quá hạn thì cất các đoạn khó xuống cuối, làm đoạn khác trước, cuối bài quay lại. Không bỏ hẳn đoạn nào.
       Thêm model chạy song song không giúp nhiều vì phần lớn thời gian là tìm YouTube và ảnh; có thể cho luồng rảnh tìm ảnh trong lúc luồng kia tìm video
-- [ ] (Chốt 29/12) Đoạn đã tìm hai lượt không ra: gom lại hỏi model việc khó một câu, nghĩ cách khác để kể đoạn đó và từ khóa mới. Hiện `reword`
+- [x] (29) (Chốt 29/12) Đoạn đã tìm hai lượt không ra: gom lại hỏi model việc khó một câu, nghĩ cách khác để kể đoạn đó và từ khóa mới. Hiện `reword`
       dùng model việc thường. Đo: bao nhiêu đoạn được cứu so với token tốn thêm
-- [~] Nút "Gộp về một hàng" cho dự án cũ đã bị xé; hai cảnh chồng giờ nhau thì để nguyên
+- [x] (29) Nút "Gộp về một hàng" cho dự án cũ đã bị xé; hai cảnh chồng giờ nhau thì để nguyên
 - [ ] (Để sau: bản 28 chỉ 2 đoạn ra thẻ ở cuối, một đoạn là do lỗi chấm lại) Kéo một cảnh dài qua đoạn sau khi cùng ý và hợp cả hai (`APART` 4 giây đang cấm). Tính là một lần dùng video
 - [ ] Hết chỗ cho chữ thì kéo dài cảnh bên cạnh thay vì vẽ thẻ ở bước cuối: bản 28 thà vượt trần còn hơn để trống
 - [ ] Nhìn lại cả bài ở cuối: cảnh trùng từ hai video khác nhau (đo ngưỡng trước), ba hình tĩnh liền nhau; có cảnh tốt hơn mới thay
 - [ ] Chữa chấm nhầm theo cảnh sai thật, trong đó có lễ mở đại sứ quán cho câu nói về Washington (đoạn 13 bài đo bản 27)
-- [~] Trang báo mở đầu bằng mảng quảng cáo trống màu xám (đoạn 6, 15, 16), và một bài báo hiện ba lần khi có cảnh từ lượt trước
-- [~] Hai cảnh đúng như nhau thì lấy nguồn nét hơn 720p (đoạn 13)
+- [x] (29) Trang báo mở đầu bằng mảng quảng cáo trống màu xám (đoạn 6, 15, 16), và một bài báo hiện ba lần khi có cảnh từ lượt trước
+- [x] (29) Hai cảnh đúng như nhau thì lấy nguồn nét hơn 720p (đoạn 13)
 - [ ] Dải mờ ở mép phải còn nhìn thấy (đoạn 31)
 
 **Nhanh hơn**: đo từ nhật ký bài thật bản 27 (20 phút, 25 đoạn). Chờ lệnh tìm YouTube và tìm ảnh cộng lại khoảng 7,7 phút, xếp hàng nối nhau:
@@ -90,23 +90,23 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
 
 Làm theo thứ tự này, đo lại sau mỗi việc:
 
-- [ ] 1. Ghi giây từng bước trong `lot()`: tìm từng kênh, tìm chung, đọc trang, tìm ảnh theo từng nguồn, AI chọn, tải, cắt, soát
-- [~] 1b. Đếm số lệnh `yt-dlp` theo loại (tìm chung, tìm kênh, mở trang) và ghi số đó lúc YouTube chặn lần đầu. Có số của vài bài mới đặt trần
-- [ ] 2. Tìm ảnh chạy nền ngay từ đầu lô, cùng lúc với tìm và mở video. Trong một lô, các từ khóa và các nguồn hỏi song song
-- [ ] 3. GDELT đi riêng một hàng: có trước lúc hỏi AI thì dùng, chưa có thì thôi, không ai đứng chờ. Không đặt hạn 5 giây: nguồn này bắt cách nhau 5,6 giây nên hạn đó gần như tắt hẳn nó
-- [ ] 4. Bộ nhớ từ khóa ảnh (`Asker::pictured`) đã có và dùng chung, nhưng khóa ghép cả từ tiếng Anh: cùng câu tiếng Việt, khác chữ tiếng Anh thì vẫn hỏi lại. Nhớ riêng từng nguồn theo đúng chữ gửi cho nguồn đó; gộp các đoạn cùng câu tiếng Việt
-- [ ] 5. Xếp video vào bảng hình trước, ảnh sau. `choose()` đang xếp ảnh trước, trần 14 bảng (`SHEETS`), nên lô nhiều ảnh có thể đẩy video đã đọc ra ngoài, AI không được nhìn
-- [~] 6. Quét kênh ưa thích ít hơn mà không bỏ: `videos()` quét hết kênh, 4 kênh một lượt, cho từng cách viết của từng chủ đề. Chỉ quét bằng một cách viết; tìm chung YouTube cùng lúc chứ không chờ; kênh hai lần không có gì đúng chuyện thì thôi hỏi trong lượt đó. Bật "Chỉ lấy trong kênh ưa thích" thì giữ như cũ
+- [x] (29) 1. Ghi giây từng bước trong `lot()`: tìm từng kênh, tìm chung, đọc trang, tìm ảnh theo từng nguồn, AI chọn, tải, cắt, soát
+- [x] (29) 1b. Đếm số lệnh `yt-dlp` theo loại (tìm chung, tìm kênh, mở trang) và ghi số đó lúc YouTube chặn lần đầu. Có số của vài bài mới đặt trần
+- [x] (29) 2. Tìm ảnh chạy nền ngay từ đầu lô, cùng lúc với tìm và mở video. Trong một lô, các từ khóa và các nguồn hỏi song song
+- [x] (29) 3. GDELT đi riêng một hàng: có trước lúc hỏi AI thì dùng, chưa có thì thôi, không ai đứng chờ. Không đặt hạn 5 giây: nguồn này bắt cách nhau 5,6 giây nên hạn đó gần như tắt hẳn nó
+- [x] (29) 4. Bộ nhớ từ khóa ảnh (`Asker::pictured`) đã có và dùng chung, nhưng khóa ghép cả từ tiếng Anh: cùng câu tiếng Việt, khác chữ tiếng Anh thì vẫn hỏi lại. Nhớ riêng từng nguồn theo đúng chữ gửi cho nguồn đó; gộp các đoạn cùng câu tiếng Việt
+- [x] (29) 5. Xếp video vào bảng hình trước, ảnh sau. `choose()` đang xếp ảnh trước, trần 14 bảng (`SHEETS`), nên lô nhiều ảnh có thể đẩy video đã đọc ra ngoài, AI không được nhìn
+- [x] (29) 6. Quét kênh ưa thích ít hơn mà không bỏ: `videos()` quét hết kênh, 4 kênh một lượt, cho từng cách viết của từng chủ đề. Chỉ quét bằng một cách viết; tìm chung YouTube cùng lúc chứ không chờ; kênh hai lần không có gì đúng chuyện thì thôi hỏi trong lượt đó. Bật "Chỉ lấy trong kênh ưa thích" thì giữ như cũ
 - [ ] 7. Có số của việc 6 rồi mới xét tìm nhiều chủ đề một lúc. Còn quét nhiều kênh thì không tăng
-- [~] 8. Video đã một lần không chép nguyên được thì các cảnh sau đọc thẳng luồng gốc luôn (bản 27: 6 lần ở 2 video, tổng khoảng 13 giây)
+- [x] (29) 8. Video đã một lần không chép nguyên được thì các cảnh sau đọc thẳng luồng gốc luôn (bản 27: 6 lần ở 2 video, tổng khoảng 13 giây)
 - [ ] (Để sau: chỉ đỡ vài giây mỗi bài) 9. Giữ mẩu video vừa tải tới khi cảnh được duyệt, để cắt lại vì logo hay dải chữ khỏi tải lại (bản 27: chắc chắn 2 lần)
 - [ ] 10. Mở ít trang hơn (`Topic::most` 3 đến 5): chỉ làm khi có số
 
 Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý, sai việc; không cảnh nào bị bỏ vì chữ chìm hay hình dọc):
 
 - [x] 11. (Đã có sẵn: bước chọn đã hỏi đúng lần, có tên và ngày đăng) Hỏi "có đúng lần này không" ngay ở bước chọn khung, kèm ngày đăng và tên video, thay vì cắt xong mới hỏi
-- [~] 12. Video bị hai đoạn cùng sự kiện báo sai lần thì thôi dùng cho cả sự kiện đó (bản 28 mới bỏ theo từng đoạn). Một đoạn báo thì chưa đủ: AI có lúc chấm nhầm
-- [~] 13. Lượt tìm trang báo thứ hai (`papered(…, false)`) đang chạy trước `Same`. Đoạn kể sự kiện thì để video trước, báo sau; đoạn số liệu, chính sách vẫn báo trước
+- [x] (29) 12. Video bị hai đoạn cùng sự kiện báo sai lần thì thôi dùng cho cả sự kiện đó (bản 28 mới bỏ theo từng đoạn). Một đoạn báo thì chưa đủ: AI có lúc chấm nhầm
+- [x] (29) 13. Lượt tìm trang báo thứ hai (`papered(…, false)`) đang chạy trước `Same`. Đoạn kể sự kiện thì để video trước, báo sau; đoạn số liệu, chính sách vẫn báo trước
 
 Đã xét, không làm:
 

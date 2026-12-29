@@ -10,6 +10,8 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 
 Chưa đủ các ô này thì chưa đẩy lên `main`.
 
+Bản 29 (29/12/2026): đủ các ô. Kiểm tra mã 319 + 84 + 358 đạt; bài thử thường đạt hết; bài 80 đoạn với shop im 5 lần và YouTube chặn đạt hết, 80/80 đoạn có cảnh.
+
 Bản 28 (29/12/2026): đủ các ô. Kiểm tra mã 313 + 84 + 354 đạt; bài thử thường đạt hết; bài 80 đoạn với shop im 7 lần và YouTube chặn đạt hết.
 
 - [ ] Đã đọc lại tệp này; phần vừa sửa không đụng lại lỗi cũ nào.
