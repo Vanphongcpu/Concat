@@ -24,6 +24,8 @@ Trước khi bắt đầu một bản và trước khi đẩy lên `main` đều
 
 ## Bản 29
 
+Chỉ bắt đầu khi đã có kết quả bài thật của bản 28 (người dùng dặn); có số rồi thì xếp lại thứ tự bên dưới.
+
 - [ ] Ghi sổ từ cảnh đã soát: khóa shop không xem cả video nên sổ luôn trống. Ghi từ lời tả của bước soát; cảnh lấy lại từ sổ vẫn soát như thường
 - [ ] Cảnh của lượt sau nằm cùng một hàng với lượt trước: mỗi lượt bấm Tự tìm và cắt đang tạo một hàng mới (`Laying.lane` bắt đầu là `None`), nên bài làm
       hai lượt bị xé thành hai hàng xen kẽ. Cần: tìm lại hàng cũ, kể cả khi mở lại dự án (`laid_on` chỉ nhớ khi app đang mở); chỗ trống thì đặt vào đó;
