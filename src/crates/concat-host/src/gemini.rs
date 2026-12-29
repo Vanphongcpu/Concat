@@ -3372,6 +3372,9 @@ pub struct Verdict {
     pub reads: String,
     /// Said by a model whose word is enough.
     pub sure: bool,
+    /// Turned down, and yet the very thing: only that there are words over it
+    /// or more than one picture in it.
+    pub nearly: bool,
 }
 
 /// The most of a picture that may be cut away with the words along its side,
@@ -3747,7 +3750,10 @@ fn verdict(entry: &Value, scene: &Needed) -> Option<Verdict> {
     if !wrong.is_empty() {
         seen = format!("{seen}, wrong {}", wrong.join(", "));
     }
+    const SMALL: [&str; 2] = ["words over it", "mixed"];
+    let small = !wrong.is_empty() && wrong.iter().all(|one| SMALL.contains(one));
     entry["ok"].as_bool().map(|ok| Verdict {
+        nearly: small && fit >= 80.0,
         ok: ok && wrong.is_empty() && fit >= 60.0,
         seen,
         reads,
@@ -4828,6 +4834,7 @@ mod tests {
                 weak: doubt,
                 reads: String::new(),
                 sure: true,
+                nearly: false,
             })
         };
         let right = vec![
@@ -4878,6 +4885,16 @@ mod tests {
         );
         assert!(one("bottom", 30, false).2);
         assert!(!one("middle", 10, false).0);
+        // The very thing all the same, sooner than words alone.
+        let nearly = |more: Value| {
+            let mut told = json!({"ok": true, "fit": 90, "band": "middle", "size": 10});
+            for (key, value) in more.as_object().into_iter().flatten() {
+                told[key] = value.clone();
+            }
+            verdict(&told, &Needed::default()).expect("said").nearly
+        };
+        assert!(nearly(json!({})) && nearly(json!({"mixed": true})));
+        assert!(!nearly(json!({"fit": 70})) && !nearly(json!({"drawn": true})));
     }
 
     #[test]

@@ -68,6 +68,11 @@ Chưa đủ các ô này thì chưa đẩy lên `main`.
   mở đầu trước; đoạn khác chờ sau video.
 - Tìm ảnh rất lâu: nguồn ảnh báo thế giới chỉ cho hỏi 5,6 giây một lần, ba nhánh cùng xếp hàng nên mỗi lần chờ 17 giây, lại hỏi trùng từ. Bài thử
   "ngày xấu" (80 đoạn) mới được 17 đoạn sau 25 phút. Từ bản 27: mỗi từ chỉ hỏi một lần trong một lượt; đã có 6 ảnh trở lên thì không xếp hàng chờ thêm.
+- Cảnh cắt bị loại vẫn bị tính là đã dùng, nên video thử hỏng 3–4 lần là hết lượt dù chưa hiện cảnh nào: một lý do ít video. Từ bản 27: loại thì trả
+  lại lượt (video hỏng quá 5 lần mới tính), đoạn đó không thử lại đúng chỗ ấy, đoạn khác vẫn được.
+- 25 đoạn đứng chờ hơn 10 phút trong lúc 5 đoạn được chấm đi chấm lại, 9 cảnh đều bị loại (bài 39 đoạn). Từ bản 27: một lần chấm quá 45 giây thì không
+  cắt lại nữa, đoạn chưa có cảnh sang bước sau.
+- Cảnh đúng 90 và 85 điểm bị bỏ, chỉ vì chữ đè lên hoặc lẫn cảnh, rồi thay bằng tấm chữ. Từ bản 27: giữ lại, dùng trước tấm chữ và ghi "nên xem lại".
 - Một bài báo hiện 3 lần trong một video. Từ bản 27: mỗi bài báo nhiều nhất 2 lần.
 - "So thử model" bắt phải có bài với 3 cảnh YouTube, và lấy cảnh app tự chọn làm đáp án. Từ bản 27: đề có sẵn, đáp án biết trước.
 - Chia lời đọc 45 câu một lần hỏi: cả glm-5.3-flash lẫn 3.8 Flash đều quá 121 giây hai lần liền, app đành tự chia. Câu hỏi bắt viết nhiều thì phải

@@ -117,6 +117,12 @@ const UNWATCHED: f64 = 8.0;
 /// How many scenes are cut and looked at together: no more, so that the
 /// first are on the timeline soon.
 const CUT: usize = 6;
+/// With cuts looked at more slowly than this many seconds nobody waits for
+/// another: nine of them held up twenty-five passages for ten minutes.
+const SLOWLY: u64 = 45;
+/// How many cuts of one video may be turned down before each of them counts
+/// as if it had been used.
+const REFUSED: usize = 5;
 /// How often a scene that does not show what it was taken for is given
 /// another.
 const TRIES: usize = 3;
@@ -577,6 +583,15 @@ fn often(held: &Held, id: &str, most: usize) -> bool {
     held.get(id).map_or(0, Vec::len) >= most
 }
 
+/// Takes back that `at` in video `id` was taken.
+fn released(held: &mut Held, id: &str, at: f64) {
+    if let Some(taken) = held.get_mut(id)
+        && let Some(nth) = taken.iter().position(|(from, _)| (from - at).abs() < 0.01)
+    {
+        taken.remove(nth);
+    }
+}
+
 /// Whether nothing of `each` seconds from there was taken before.
 fn free(held: &Held, (id, at): (&str, f64), each: f64) -> bool {
     (held.get(id).into_iter().flatten())
@@ -783,6 +798,8 @@ fn by_sight(
         most: AtomicUsize::new(OFTEN),
         count: tasks.len(),
         paged: Mutex::default(),
+        refused: Mutex::default(),
+        nearly: Mutex::default(),
     };
     let mut open: Vec<Open> = (tasks.into_iter())
         .map(|task| Open {
@@ -887,6 +904,7 @@ fn by_sight(
             // A photograph of it past what they are allowed, then a few true
             // words, sooner than a film of something like it.
             open = sieve.pictured(asker, open, Sort::Event)?;
+            open = sieve.nearly(open);
             open = sieve.carded(asker, open, Cards::Any)?;
             if open.is_empty() {
                 break;
@@ -1113,6 +1131,11 @@ struct Sieve<'a> {
     count: usize,
     /// The pieces of papers shown, and the words marked in them.
     paged: Mutex<Vec<(String, String)>>,
+    /// The cuts turned down: for which passage, of which video and where.
+    refused: Mutex<Vec<(i32, String, f64)>>,
+    /// The best of those that were the very thing but for the words over
+    /// them, for each passage.
+    nearly: Mutex<HashMap<i32, Chosen>>,
 }
 
 /// Which passages are shown by a few words: those best shown so, those
@@ -1869,6 +1892,16 @@ impl Sieve<'_> {
                     still.worth -= THIRD;
                 }
             }
+            // Turned down for this passage before; another may have it.
+            let refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+            for one_of in offered.iter_mut() {
+                let (id, at) = one_of.place();
+                let was = (refused.iter())
+                    .any(|(task, of, from)| *task == one.task.id && of == id && *from == at);
+                if was && let Shot::Tube(chosen) = &mut one_of.shot {
+                    chosen.until = chosen.at + 0.01;
+                }
+            }
         }
         dealt(
             scenes,
@@ -1881,6 +1914,58 @@ impl Sieve<'_> {
 
     fn most(&self) -> usize {
         self.most.load(Ordering::Relaxed)
+    }
+
+    /// Gives back the place of a cut that passage `id` will not have: counted
+    /// as used it would shut out a video nothing was shown of.
+    fn refuse(&self, id: i32, chosen: &Chosen) {
+        if chosen.still() {
+            return;
+        }
+        let video = &chosen.details.video.id;
+        let mut refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+        refused.push((id, video.clone(), chosen.at));
+        let often = refused.iter().filter(|(_, of, _)| of == video).count();
+        drop(refused);
+        if often <= REFUSED {
+            released(&mut lock(self.used), video, chosen.at);
+        }
+    }
+
+    /// The very thing with words over it, sooner than words alone: said to be
+    /// looked at.
+    fn nearly(&self, open: Vec<Open>) -> Vec<Open> {
+        let mut lacking = Vec::new();
+        for one in open {
+            let mut nearly = self.nearly.lock().unwrap_or_else(PoisonError::into_inner);
+            let chosen = nearly.remove(&one.task.id);
+            drop(nearly);
+            let seconds = one.task.sought.seconds;
+            let mut used = lock(self.used);
+            let chosen = chosen.filter(|chosen| {
+                let id = chosen.details.video.id.as_str();
+                (chosen.until <= 0.0 || chosen.until - chosen.at >= seconds - 0.7)
+                    && free(&used, (id, chosen.at), seconds)
+                    && !often(&used, id, self.most())
+            });
+            let Some(mut chosen) = chosen else {
+                lacking.push(one);
+                continue;
+            };
+            (used.entry(chosen.details.video.id.clone()).or_default())
+                .push((chosen.at, chosen.at + seconds));
+            drop(used);
+            log::info!(
+                "footage: passage {}: {} at {:.1} s, not certain, nearly",
+                one.task.id,
+                chosen.details.video.id,
+                chosen.at
+            );
+            chosen.sure = false;
+            chosen.why = t("footage.fitNearly");
+            self.settle(one.task.id, Settled::Found(chosen, Vec::new(), Vec::new()));
+        }
+        lacking
     }
 
     fn left(&self) -> MutexGuard<'_, f64> {
@@ -2687,6 +2772,7 @@ impl Sieve<'_> {
                         seen: format!("{like:?} by this machine"),
                         reads: String::new(),
                         sure: false,
+                        nearly: false,
                     }
                 })
             })
@@ -2784,6 +2870,8 @@ impl Sieve<'_> {
             let mut bands: HashSet<(i32, usize)> = HashSet::new();
             self.doing(tf("footage.doCut", &[&few.len()]));
             for turn in 0..TRIES {
+                // No other turn after this one.
+                let mut last = turn + 1 == TRIES;
                 // Of a library's film a small one does to look at: it is
                 // fetched as it is to be when it is laid.
                 let work: Vec<(usize, usize, Shot, (f64, f64))> = (few.iter().enumerate())
@@ -2870,7 +2958,9 @@ impl Sieve<'_> {
                         scenes.push(scene);
                         places.push((place, path, fresh));
                     }
+                    let since = Instant::now();
                     let said = self.judged(asker, &scenes, &plain)?;
+                    last |= since.elapsed().as_secs() >= SLOWLY;
                     for ((place, path, fresh), mut said) in places.iter().zip(said) {
                         let one = &mut few[place.0];
                         // Only a small model saw it: laid, and to be looked at.
@@ -2889,7 +2979,7 @@ impl Sieve<'_> {
                             && bands.insert((one.open.task.id, place.1))
                         {
                             let id = one.offered[place.1].place().0.to_owned();
-                            let other = turn + 1 < TRIES
+                            let other = !last
                                 && (one.offered.iter().enumerate()).any(|(at, other)| {
                                     !one.tried.contains(&at) && other.place().0 == id
                                 });
@@ -2924,6 +3014,7 @@ impl Sieve<'_> {
                                 }
                                 None => {
                                     said.ok = false;
+                                    said.nearly = true;
                                     one.same = Some(id);
                                     said.seen.push_str(", its words cannot be cut away");
                                 }
@@ -2941,7 +3032,7 @@ impl Sieve<'_> {
                             && said.ok
                             && *fresh
                             && asker.reframe
-                            && turn + 1 < TRIES
+                            && !last
                             && one.framed.insert(place.1)
                             && let Shot::Tube(chosen) = &mut one.offered[place.1].shot
                             && let Some(crop) = Crop::without(chosen.details.video.crop, edge)
@@ -2952,6 +3043,15 @@ impl Sieve<'_> {
                         }
                         if !said.ok {
                             turned.insert(*place);
+                            if let Shot::Tube(chosen) = &one.offered[place.1].shot {
+                                self.refuse(one.open.task.id, chosen);
+                                if said.nearly && !chosen.still() {
+                                    (self.nearly.lock())
+                                        .unwrap_or_else(PoisonError::into_inner)
+                                        .entry(one.open.task.id)
+                                        .or_insert_with(|| chosen.clone());
+                                }
+                            }
                             // One the user had before is theirs.
                             if *fresh {
                                 super::forget_cut(path);
@@ -2977,7 +3077,7 @@ impl Sieve<'_> {
                     *self.left() += each * gone.count() as f64;
                     one.taken.retain(|at| !turned.contains(&(nth, *at)));
                     if one.taken.len() == whole {
-                        one.done = !std::mem::take(&mut one.again) || turn + 1 == TRIES;
+                        one.done = !std::mem::take(&mut one.again) || last;
                         continue;
                     }
                     one.again = false;
@@ -2985,8 +3085,8 @@ impl Sieve<'_> {
                     let long = |at: &usize| one.offered[*at].reach() >= each - 0.7;
                     if !one.taken.is_empty() && one.taken.iter().all(long) {
                         // Fewer scenes, each longer: enough, and cut anew.
-                        one.done = turn + 1 == TRIES;
-                    } else if turn + 1 < TRIES {
+                        one.done = last;
+                    } else if !last {
                         let each = one.open.task.sought.seconds / (one.taken.len() + 1) as f64;
                         let mut used = lock(self.used);
                         let next = (0..one.offered.len())
@@ -4760,6 +4860,18 @@ mod tests {
             dealt.iter().filter(|given| !given.is_empty()).count(),
             OFTEN
         );
+    }
+
+    #[test]
+    fn a_cut_turned_down_is_not_counted_as_used() {
+        let mut held = Held::new();
+        held.insert("a".into(), vec![(10.0, 15.0), (40.0, 45.0), (70.0, 75.0)]);
+        assert!(often(&held, "a", 3) && !free(&held, ("a", 40.0), 5.0));
+        released(&mut held, "a", 40.0);
+        assert!(!often(&held, "a", 3) && free(&held, ("a", 40.0), 5.0));
+        released(&mut held, "a", 41.0);
+        released(&mut held, "b", 1.0);
+        assert_eq!(held["a"], [(10.0, 15.0), (70.0, 75.0)]);
     }
 
     #[test]
