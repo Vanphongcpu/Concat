@@ -23,6 +23,7 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 25 | Flash trả lời chậm một câu không còn bị bỏ 10 phút, cắt và soát cùng lúc, hai ô model việc thường và việc khó, nút so thử model, Thử khóa hiện các model khóa mở được (xem dưới) | Bài 39 đoạn trên máy thật dừng giữa chừng sau 21 phút: 14 đoạn có cảnh (9 báo, 5 YouTube), 422 nghìn token (shop tính 844 nghìn). Chưa đo được cả bài |
 | 26 | Chia lời đọc theo phần 14 câu, 4 phần cùng lúc; phần quá lâu thì tự chia đôi; model chậm hay mất thì sang ngay model sau (model đã ghi, 3.8 Flash, gpt-6-luna); xem lại cảnh ở mức nghĩ nhẹ; So thử đo cả câu dài | Không phát hành: đã dựng xong rồi bỏ theo ý người dùng, gộp hết vào bản 27 |
 | 27 | Mọi thứ của bản 26; So thử model bằng đề có sẵn, chưa cần có bài; model chậm nhiều lần thì nghỉ lâu dần, hiện tên model làm thay; đoạn bị chia lúc AI im được hỏi lại; bớt báo trước khi tìm video; cảnh bị loại không còn làm hết lượt của video; không chờ chấm đi chấm lại; cảnh đúng có chữ đè được giữ, ghi "nên xem lại"; tìm ảnh không hỏi trùng | Bài thử "ngày xấu" (80 đoạn, shop im liên tục): 80/80 đoạn sau 18 phút, mã bản 26 được 17/80 sau 25 phút. Chờ đo trên bài thật |
+| 28 | Danh sách model của shop chia mục, tự đọc mỗi ngày, tích chọn con nào đem thi; đề 30 câu; tự thi model mới trong mức trần; gợi ý rồi mới đổi, có nút quay về; model bị gỡ thì sang con đã đạt đề (xem dưới) | Chờ đo với khóa thật của shop |
 
 ## Dựng file cài nhanh hơn (dùng từ bản 27)
 
@@ -30,6 +31,22 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 - Cách làm: bỏ lượt tối ưu cả chương trình ở cuối, phần giao diện dựng ở mức 1 và đọc bằng 4 luồng, giữ lại whisper giữa các lượt (trước đây lượt nào cũng
   dựng lại 6 phút vì ngày tệp mới). Bỏ sccache: đo thấy không giúp được gì.
 - Lượt đầu tiên trên `main` chưa có gì lưu sẵn nên vẫn chừng 31 phút. Đổi `src/patches` hay `Cargo.lock` cũng vậy.
+
+## Bản 28
+
+- **Danh sách** (`shop.rs`): tên model đọc bằng khóa ở `/models`; hệ số, model xem được ảnh hay không, model làm ảnh hay tiếng thì đọc ở bảng JSON có sẵn
+  trong trang chủ shop (không gửi khóa tới trang đó). Một nơi không đọc được thì dùng nơi kia; cả hai không được thì giữ bản cũ. Mỗi ngày một lần, khi mở
+  Kho cảnh. Giữ trong `shop.json` cạnh cài đặt, không có khóa trong đó.
+- **Đề 30 câu** (`exam.rs`, `examined`): 14 câu duyệt cảnh, 12 câu chọn đúng một trong 12 ảnh (5 câu không ảnh nào đúng), 4 điều về từ khóa. 5 câu khó hỏi lại
+  lần hai, đổi ý thì trừ điểm. Đạt là từ 26 câu. Đứt mạng thì hỏi lại một lần; hết khóa, đứt mạng tiếp thì không tính là model kém.
+- **Tự thi** (`due`): chỉ model mới có từ lần đọc thứ hai, của Gemini, GPT, Claude, Grok, xem được ảnh, hệ số tới ×2, không phải bản thử hay bản gắn ngày. Trần 200
+  nghìn token mỗi tuần (đã nhân hệ số), 0 là tắt. Bắt đầu tìm cảnh thì việc thi nhường chỗ.
+- **Gợi ý** (`weigh`): đúng ngang (kém tối đa 1 câu) mà rẻ hay nhanh hơn 30 %, hoặc đúng hơn 3 câu mà không đắt hơn. Người dùng bấm mới đổi. Nhóm Khác không bao giờ
+  được gợi ý.
+- **Dùng thử**: hết một bài mà model mới hỏng từ 4 lần và quá một phần tư số câu thì tự về con cũ (`gives_way`).
+- **Bị gỡ** (`without_gone`): chuyển sang con đã đạt đề, báo một dòng. Thứ tự dự phòng khi đang làm bài: model đã ghi, con đã đạt đề, 3.8 Flash, gpt-6-luna.
+- Chữ mới trong phần này chỉ có tiếng Việt và tiếng Anh; các thứ tiếng khác tạm hiện tiếng Anh.
+- **Chưa thử thật**: token thật của một lượt thi (ước 45 nghìn trước hệ số), điểm của các model thật, khóa thật với trang chủ shop.
 
 ## Bản 25
 
@@ -271,4 +288,4 @@ Chưa làm: kho hình dùng chung cho các đoạn cùng chuyện; bản đồ 2
     nhận. Tốc độ lấy trung bình và câu chậm nhất; ít câu quá thì P95 không có nghĩa.
   - Con đang dùng cũng làm cùng đề để so; chênh trong 1 câu coi là ngang.
   - Ảnh trong đề chỉ lấy ảnh dùng tự do: kho mã công khai, không đưa hình cắt từ video người khác vào.
-- Chưa bắt tay vào làm: chờ người dùng đồng ý.
+- Đã làm ở bản 28, xem mục Bản 28.

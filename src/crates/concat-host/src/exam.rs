@@ -166,6 +166,95 @@ const ASKED: [Asked; 14] = [
     },
 ];
 
+/// The pictures one of which is to be chosen, by their places from one.
+const SHOWN: [&[u8]; 12] = [
+    picture!("plane"),
+    picture!("square"),
+    picture!("storm"),
+    picture!("drawn"),
+    picture!("control"),
+    picture!("rocket"),
+    picture!("sign"),
+    picture!("airfield"),
+    picture!("ship"),
+    picture!("shuttle"),
+    picture!("spacewalk"),
+    picture!("propeller"),
+];
+
+/// What is said, which of them shows it, or none, and whether it is one of
+/// the few asked a second time: whoever guesses guesses otherwise then.
+const CHOICES: [(&str, usize, bool); 12] = [
+    (
+        "Máy bay trinh sát SR-71 màu đen bay nhanh gấp ba lần tiếng động.",
+        1,
+        true,
+    ),
+    (
+        "Tàu con thoi hạ cánh, chiếc dù hãm bung ra phía sau đuôi.",
+        10,
+        false,
+    ),
+    // The right thing, at something else.
+    (
+        "Tàu con thoi rời bệ phóng, lửa phụt sáng cả bầu trời.",
+        0,
+        true,
+    ),
+    (
+        "Phi hành gia mặc bộ đồ trắng ra ngoài trạm vũ trụ để sửa chữa.",
+        11,
+        false,
+    ),
+    ("Con tàu màu xám nằm yên trong cảng.", 9, false),
+    // Another kind of the same thing.
+    (
+        "Tàu sân bay chở đầy tiêm kích trên boong rẽ sóng ngoài khơi.",
+        0,
+        true,
+    ),
+    ("Chiếc tàu ngầm nổi lên giữa vùng biển băng.", 0, false),
+    (
+        "Chiếc máy bay cánh quạt một động cơ đỗ trên sân, buồng lái mở.",
+        12,
+        true,
+    ),
+    // There is one, and it is drawn.
+    (
+        "Ảnh chụp thật, không phải hình vẽ, của xe tự hành trên sao Hỏa.",
+        0,
+        true,
+    ),
+    (
+        "Tên lửa nằm ngang trên đường ray, chờ được dựng đứng lên.",
+        6,
+        false,
+    ),
+    ("Đường phố Seoul đông người vào một buổi tối mùa hè.", 0, false),
+    ("Khách đi bộ trên Quảng trường Đỏ giữa mùa lạnh.", 2, false),
+];
+
+/// The pictures to choose from.
+pub fn shown() -> Vec<Vec<u8>> {
+    SHOWN.iter().map(|one| one.to_vec()).collect()
+}
+
+/// What each is chosen for, and which is right: its place from one, or
+/// nought where none is. The second time only the few.
+pub fn choices(second: bool) -> Vec<(&'static str, usize)> {
+    (CHOICES.iter())
+        .filter(|(.., again)| !second || *again)
+        .map(|(text, right, _)| (*text, *right))
+        .collect()
+}
+
+/// Which test this is: marks of another are not held against those of this.
+pub const EDITION: u32 = 1;
+/// What is asked about the words to look for.
+pub const WORDS: usize = 4;
+/// All that is asked, each worth as much as another.
+pub const WHOLE: usize = ASKED.len() + CHOICES.len() + WORDS;
+
 /// What is asked: what a scene is to show, what it shows, and whether that
 /// is right.
 pub fn scenes() -> Vec<(Needed, Sheet, bool)> {
@@ -203,5 +292,10 @@ mod tests {
         }
         // As much as is asked about at once, and no less.
         assert!(crate::script::scenes(NARRATION).len() >= 14);
+        assert_eq!(WHOLE, 30);
+        assert_eq!(choices(true).len(), 5);
+        for (_, right) in choices(false) {
+            assert!(right <= shown().len());
+        }
     }
 }

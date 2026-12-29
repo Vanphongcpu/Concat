@@ -1903,7 +1903,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     {
         use concat_host::footage::Tongue;
 
-        use crate::panes::footage::{FootageMsg, ScriptMsg, ShareMsg};
+        use crate::panes::footage::{FootageMsg, ModelsMsg, ScriptMsg, ShareMsg};
         let page = app.global::<ui::Footage>();
         page.on_script_edited(on_window!(|state, text: SharedString| {
             let msg = ScriptMsg::TextEdited(text.to_string());
@@ -2142,8 +2142,25 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         page.on_relay_hard_set(on_window!(|state, text: SharedString| {
             state.handle(Msg::Footage(FootageMsg::RelayHard(text.to_string())));
         }));
-        page.on_models_compared(on_window!(|state| {
-            state.handle(Msg::Footage(FootageMsg::Compare));
+        page.on_models_asked(on_window!(|state, what: i32| {
+            let msg = match what {
+                0 => ModelsMsg::Read,
+                1 => ModelsMsg::Compare,
+                2 => ModelsMsg::Stop,
+                3 => ModelsMsg::Take,
+                4 => ModelsMsg::Decline,
+                5 => ModelsMsg::Keep,
+                _ => ModelsMsg::GiveBack,
+            };
+            state.handle(Msg::Footage(FootageMsg::Models(msg)));
+        }));
+        page.on_model_ticked(on_window!(|state, name: slint::SharedString, on: bool| {
+            let msg = ModelsMsg::Tick(name.to_string(), on);
+            state.handle(Msg::Footage(FootageMsg::Models(msg)));
+        }));
+        page.on_models_allowance_set(on_window!(|state, text: slint::SharedString| {
+            let msg = ModelsMsg::Allowance(text.to_string());
+            state.handle(Msg::Footage(FootageMsg::Models(msg)));
         }));
         page.on_keys_used(on_window!(|state, kind: i32, on: bool| {
             state.handle(Msg::Footage(FootageMsg::KeysUsed(kind, on)));

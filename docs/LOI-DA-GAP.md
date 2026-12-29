@@ -78,6 +78,12 @@ Chưa đủ các ô này thì chưa đẩy lên `main`.
   trống. Thứ tự hỏi khi model im và mốc 45 giây chỉ có bài chạy thật `--bad-day` thử, vì phải chờ thật mới thấy.
 - Một bài báo hiện 3 lần trong một video. Từ bản 27: mỗi bài báo nhiều nhất 2 lần.
 - "So thử model" bắt phải có bài với 3 cảnh YouTube, và lấy cảnh app tự chọn làm đáp án. Từ bản 27: đề có sẵn, đáp án biết trước.
+- "So thử model" ở bản 25–27 tự so một danh sách ghi cứng, người dùng không chọn được con nào và không biết trước tốn bao nhiêu; lại có thể tự điền GLM, Kimi,
+  Hunyuan là những con người dùng không tin. Từ bản 28: người dùng tích, thấy số token ước tính trước khi bấm; chỉ gợi ý model của Gemini, GPT, Claude, Grok; bấm mới đổi
+  (kiểm tra `what_is_as_good_for_less_is_offered_and_can_be_given_back`).
+- Ghi cứng tên và giá model của shop trong mã: shop đổi hệ số, gỡ model hằng tuần là sai ngay. Đọc danh sách của shop, đừng ghi bảng giá vào mã.
+- Shop không có `/api/pricing` hay `/api/status`. Hệ số nằm trong JSON ở trang chủ. Không gửi khóa tới trang đó.
+- Shop mất mạng một lúc không có nghĩa là model bị gỡ: chỉ coi là gỡ khi đọc được danh sách mà không thấy tên (kiểm tra `one_that_is_gone_gives_way_to_one_that_passed`).
 - Chia lời đọc 45 câu một lần hỏi: cả glm-5.3-flash lẫn 3.8 Flash đều quá 121 giây hai lần liền, app đành tự chia. Câu hỏi bắt viết nhiều thì phải
   chia nhỏ và hỏi cùng lúc; đừng tăng giờ chờ. Hai model cùng kẹt một chỗ thì xem lại câu hỏi trước khi chê model.
 - glm-5.3-flash trả lời câu ngắn trong 13 giây nhưng câu chia cả bài thì hai lần 121 giây không xong; 3.8 Flash làm xong trong 36 giây, viết

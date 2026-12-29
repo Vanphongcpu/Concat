@@ -481,6 +481,8 @@ def main():
                 if check(made, f"có tệp {kind}"):
                     subprocess.run([cutter, "-y", "-loglevel", "error", "-ss", str(at), "-i", made, "-frames:v", "1", out / f"5-{'chu' if at == 3 else 'bao'}.png"], check=False)
             journal(text)
+
+        shop_days(screen, exe, work / "bai-ba", out, logs, config)
     finally:
         for log in glob.glob(str(logs / "*.log")):
             shutil.copy(log, out)
@@ -514,6 +516,44 @@ def run(screen, exe, where, out, logs, minutes, name, script=SCRIPT, first="TOPI
     check(colours(seen, (400, 120, 1040, 470)) > 20, "khung xem trước có hình")
     check(child.poll() is None, "app còn chạy")
     return check(ended(screen, child), "đóng app được sau khi chạy xong")
+
+
+def shop_days(screen, exe, where, out, logs, config):
+    """The shop has a new model on one day, and on the next no longer has one
+    that is in use."""
+    env = {"CONCAT_GEMINI_TEST_SERVER": "http://127.0.0.1:8765", "CONCAT_PRESS_TEST_SERVER": "http://127.0.0.1:8770"}
+    file = config / "shop.json"
+    if not check(file.is_file(), "đã đọc danh sách model của shop"):
+        return
+    held = lambda path: json.loads(read(path) or "{}")
+    check(any(one["name"] == "gpt-6-luna" and one["times"] == 0.3 for one in held(file)["sold"]), "đọc được hệ số từng model")
+    check(not held(file)["marks"], "lần đầu không tự tốn token cho model nào làm đề")
+    new = "gpt-7-mini"
+    for day, true, words in (
+        ("shop có model mới", lambda: (held(file).get("offer") or {}).get("ordinary") == new, "app tự cho model mới làm đề rồi gợi ý"),
+        ("shop gỡ model việc khó đang dùng", lambda: held(config / "settings.json").get("geminiRelayHard") == new, "app tự chuyển sang model đã đạt đề"),
+    ):
+        say(day)
+        if "gỡ" in day:
+            may_chu_gia.SOLD.pop("model-viec-kho")
+        else:
+            may_chu_gia.SOLD[new] = 0.1
+        file.write_text(json.dumps({**held(file), "read": 0}), encoding="utf-8")
+        child, there = opened(screen, exe, ["--project", str(where)], env)
+        if not there:
+            child.poll() is None and child.kill()
+            return
+        time.sleep(5)
+        screen.click(119, 66)
+        check(until(true, 60), words)
+        same = held(config / "settings.json").get("geminiRelayModels", "") == ""
+        check(same, "model việc thường không bị tự đổi")
+        time.sleep(2)
+        screen.click(38, 397)
+        time.sleep(2)
+        screen.picture(out / f"6-shop-{'go' if 'gỡ' in day else 'moi'}.png")
+        check(ended(screen, child), "đóng app được")
+    journal(read(newest(logs)))
 
 
 def bad_day(screen, exe, work, out, logs, config, minutes):

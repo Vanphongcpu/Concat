@@ -503,6 +503,8 @@ pub struct Preferences {
     /// And of the model for the few questions that are hard; empty for the
     /// same.
     pub gemini_relay_hard: String,
+    /// One that passed the test, to go on with where those stop.
+    pub gemini_relay_spare: String,
     /// The kinds that are not to be used, of the free ones, those paid for
     /// and those of a shop, and in what order the rest are, a place in
     /// `Order::ALL`.
@@ -973,6 +975,7 @@ impl Preferences {
             gemini_relay_base: self.gemini_relay_base.clone(),
             gemini_relay_models: self.gemini_relay_models.clone(),
             gemini_relay_hard: self.gemini_relay_hard.clone(),
+            gemini_relay_spare: self.gemini_relay_spare.clone(),
             // What may be paid for is not changed behind anyone's back.
             gemini_off: self.gemini_off,
             gemini_order: self.gemini_order,
@@ -1013,6 +1016,22 @@ impl Preferences {
             .collect()
     }
 
+    /// `models` as the user wrote them, and after them the one that passed the
+    /// test, where there is one.
+    fn with_spare(&self, models: &str) -> String {
+        let spare = self.gemini_relay_spare.trim();
+        let models = models.trim();
+        if spare.is_empty() {
+            return models.to_owned();
+        }
+        let models = if models.is_empty() {
+            concat_host::gemini::FIRST
+        } else {
+            models
+        };
+        format!("{models},{spare}")
+    }
+
     /// Every key that opens Gemini, whichever way it does. One to a server
     /// that passes questions on is of no use without its address.
     pub fn gemini(&self) -> Vec<concat_host::gemini::Key> {
@@ -1029,8 +1048,12 @@ impl Preferences {
                 (held(relay, Service::GeminiRelay).into_iter())
                     .filter_map(|key| Key::relay(key, base))
                     .map(|key| {
-                        key.named(&self.gemini_relay_models)
-                            .hard(&self.gemini_relay_hard)
+                        let (models, hard) = (&self.gemini_relay_models, &self.gemini_relay_hard);
+                        key.named(&self.with_spare(models)).hard(
+                            &(!hard.trim().is_empty())
+                                .then(|| self.with_spare(hard))
+                                .unwrap_or_default(),
+                        )
                     }),
             )
             .map(|key| key.ordered(order))

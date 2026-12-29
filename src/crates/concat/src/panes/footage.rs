@@ -37,8 +37,10 @@ use crate::panes::Msg;
 use crate::prefs::Service;
 use crate::studio::Studio;
 mod auto;
+mod models;
 mod script;
 mod share;
+pub use models::ModelsMsg;
 pub use script::ScriptMsg;
 pub use share::{FILMS, PICTURES, ShareMsg};
 
@@ -122,8 +124,9 @@ pub enum FootageMsg {
     RelayModels(String),
     /// And the one asked what is hard.
     RelayHard(String),
-    /// The shop's models are held against each other.
-    Compare,
+    /// The shop's models: their list, the test they are put to, and which
+    /// to use.
+    Models(ModelsMsg),
     /// Whether the keys to a place in `Service::ALL` open anything, and what
     /// came of asking.
     KeysTried(i32),
@@ -291,6 +294,14 @@ pub struct FootagePane {
     /// The keys that were paid for are being tried, and what came of it.
     trying: bool,
     tried: (i32, String),
+    /// What the shop sells and how it did, and whether its list is being
+    /// read, or could not be.
+    shop: Option<concat_host::shop::Shop>,
+    reading: bool,
+    shop_silent: bool,
+    testing: Option<models::Testing>,
+    /// The last that did not come to the end of its test, and why.
+    untested: Option<String>,
     /// The small pictures here, and those asked for. Behind a cell, since
     /// a picture is asked for by the row that shows it.
     pictures: RefCell<HashMap<String, slint::Image>>,
@@ -381,6 +392,9 @@ impl FootagePane {
                     }
                     self.read_kept();
                     self.tidy(studio);
+                }
+                if on {
+                    self.look_at_shop(studio);
                 }
             }
             FootageMsg::Shelf(shelf) => {
@@ -476,36 +490,15 @@ impl FootagePane {
                 text.trim()
                     .clone_into(&mut studio.prefs.gemini_relay_models);
                 studio.prefs.save(&studio.host.dirs);
+                self.models_changed(true, studio);
             }
             FootageMsg::RelayHard(text) => {
                 self.tried.1.clear();
                 text.trim().clone_into(&mut studio.prefs.gemini_relay_hard);
                 studio.prefs.save(&studio.host.dirs);
+                self.models_changed(true, studio);
             }
-            FootageMsg::Compare => {
-                if self.trying {
-                    return;
-                }
-                const RELAY: i32 = 4;
-                let mut held = studio.prefs.clone();
-                held.gemini_off = [false; 3];
-                let Some(key) = held.gemini().into_iter().find(|key| key.is_relayed()) else {
-                    self.tried = (RELAY, t("footage.relayMissing"));
-                    return;
-                };
-                self.trying = true;
-                self.tried = (RELAY, String::new());
-                std::thread::spawn(move || {
-                    let (said, picked) = auto::held_together(&key);
-                    crate::host::on_ui(move |studio, _, _| {
-                        if let Some((ordinary, hard)) = picked {
-                            studio.handle(Msg::Footage(FootageMsg::RelayModels(ordinary)));
-                            studio.handle(Msg::Footage(FootageMsg::RelayHard(hard)));
-                        }
-                        studio.handle(Msg::Footage(FootageMsg::KeysAnswered(RELAY, said)));
-                    });
-                });
-            }
+            FootageMsg::Models(msg) => self.update_models(msg, studio),
             FootageMsg::KeysTried(service) => {
                 if self.trying {
                     return;
@@ -1653,6 +1646,7 @@ impl FootagePane {
         );
         page.set_relay_models(studio.prefs.gemini_relay_models.as_str().into());
         page.set_relay_hard(studio.prefs.gemini_relay_hard.as_str().into());
+        self.sync_models(page, studio);
         let [free, paid, relay] = studio.prefs.gemini_off.map(|off| !off);
         page.set_uses_free(free);
         page.set_uses_bought(paid);

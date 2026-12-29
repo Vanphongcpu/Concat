@@ -1019,6 +1019,7 @@ impl FootagePane {
             return;
         };
         self.stop_looking();
+        self.make_way();
         // How long each is said for, by the narration where there is one:
         // that much of a video is looked for.
         if self.hear(After::Choose, studio) {
@@ -1115,6 +1116,7 @@ impl FootagePane {
 
     fn auto_ended(&mut self, why: Failed, studio: &mut Studio) {
         self.script.running = None;
+        self.trial_over(studio);
         self.script.doing.clear();
         // What was cut on the way is on the kept shelf too.
         self.read_kept();

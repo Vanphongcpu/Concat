@@ -89,6 +89,20 @@ export struct KeyData {
     refused: bool,
 }
 
+/// One of a shop's models: what is known of it, and whether it is to be put
+/// to the test.
+export struct ShopModelData {
+    name: string,
+    note: string,
+    on: bool,
+}
+
+/// Those of one maker.
+export struct ShopModelGroup {
+    label: string,
+    rows: [ShopModelData],
+}
+
 export struct PassageData {
     id: int,
     number: int,
@@ -167,8 +181,23 @@ export global Footage {
     /// The one asked the few questions that are hard; empty for the same.
     in property <string> relay-hard;
     callback relay-hard-set(text: string);
-    /// The shop's models are held against each other, by scenes chosen.
-    callback models-compared();
+    /// The shop's models by who makes them, what is new of them, what is
+    /// offered in place of those in use, and what is on trial.
+    in property <[ShopModelGroup]> model-groups;
+    in property <string> models-note;
+    in property <string> models-offer;
+    in property <string> models-trial;
+    in property <string> models-estimate;
+    in property <int> models-ticked;
+    in property <bool> models-reading;
+    in property <bool> models-testing;
+    in property <string> models-allowance;
+    /// 0 the list is read again, 1 those ticked are tested, 2 the test is
+    /// stopped, 3 what is offered is taken, 4 or not, 5 what is on trial is
+    /// kept, 6 or given back.
+    callback models-asked(what: int);
+    callback model-ticked(name: string, on: bool);
+    callback models-allowance-set(text: string);
     /// Whether they open anything is being asked, and what came of it.
     in property <bool> trying;
     in property <string> tried;
@@ -1373,11 +1402,6 @@ component Bought inherits VerticalLayout {
         }
     }
     if root.keys.length > 0: Tries { service: root.service; }
-    if root.keys.length > 0 && root.service == 4: Button {
-        label: I18n.t("footage.compare");
-        enabled: !Footage.trying;
-        clicked => { Footage.models-compared(); }
-    }
     if root.service == 3: Button {
         label: I18n.t("footage.boughtPage");
         glyph: Glyph.link;
@@ -1596,6 +1620,70 @@ component WhereToLook inherits VerticalLayout {
     }
 }
 
+// The models of the shop the keys are of, and which to use.
+component ShopModels inherits VerticalLayout {
+    spacing: 6px;
+    if Footage.models-offer != "": Note { text: Footage.models-offer; }
+    if Footage.models-offer != "": HorizontalLayout {
+        spacing: 6px;
+        Button {
+            label: I18n.t("footage.modelsTake");
+            primary: true;
+            clicked => { Footage.models-asked(3); }
+        }
+        Button {
+            label: I18n.t("footage.modelsDecline");
+            clicked => { Footage.models-asked(4); }
+        }
+    }
+    if Footage.models-trial != "": Note { text: Footage.models-trial; }
+    if Footage.models-trial != "": HorizontalLayout {
+        spacing: 6px;
+        Button {
+            label: I18n.t("footage.modelsKeep");
+            clicked => { Footage.models-asked(5); }
+        }
+        Button {
+            label: I18n.t("footage.modelsBack");
+            clicked => { Footage.models-asked(6); }
+        }
+    }
+    if Footage.models-note != "": Words { text: Footage.models-note; }
+    for group in Footage.model-groups: Folded {
+        label: group.label;
+        for model in group.rows: Choice {
+            text: model.name + "\n" + model.note;
+            on: model.on;
+            idle: Footage.models-testing;
+            toggled(on) => { Footage.model-ticked(model.name, on); }
+        }
+    }
+    Button {
+        block: true;
+        label: Footage.models-reading ? I18n.t("footage.modelsReading") : I18n.t("footage.modelsRefresh");
+        enabled: !Footage.models-reading;
+        clicked => { Footage.models-asked(0); }
+    }
+    if Footage.model-groups.length > 0: Words { text: Footage.models-estimate; }
+    if Footage.model-groups.length > 0: Button {
+        block: true;
+        label: Footage.models-testing ? I18n.t("footage.modelsStop") : I18n.t("footage.compare");
+        enabled: Footage.models-testing || Footage.models-ticked > 0;
+        clicked => { Footage.models-asked(Footage.models-testing ? 2 : 1); }
+    }
+    Words { text: I18n.t("footage.modelsAllowance"); }
+    Field {
+        technical: true;
+        value: Footage.models-allowance;
+        commits: true;
+        committed(text) => { Footage.models-allowance-set(text); }
+    }
+    Words {
+        text: I18n.t("footage.modelsHint");
+        color: Theme.fg-dim;
+    }
+}
+
 // The keys to Gemini.
 component GeminiPanel inherits VerticalLayout {
     spacing: 8px;
@@ -1644,6 +1732,7 @@ component GeminiPanel inherits VerticalLayout {
             paste: I18n.t("footage.relayPaste");
             hint: I18n.t("footage.relayHint");
         }
+        if Footage.relay-keys.length > 0: ShopModels { }
     }
     Words { text: I18n.t("footage.keysMix"); }
     Choice {

@@ -40,15 +40,9 @@ const STRONG: [&str; 2] = ["gemini-3.8-flash", "gemini-3.6-flash"];
 const CHOOSERS: [&str; 2] = [STRONG[1], STRONG[0]];
 /// What those who pass questions on have, whatever else they sell: the second
 /// stands in where the first is long or gone. It costs less and sees pictures.
-const RELAYED: [&str; 2] = ["gemini-3.8-flash", "gpt-6-luna"];
-/// Others a shop may have that see pictures, to be held against each other.
-const OTHERS: [&str; 5] = [
-    "glm-5.3-flash",
-    "gpt-6-luna",
-    "kimi-k3.2-flash",
-    "hy4.1-flash",
-    "gpt-6-sol",
-];
+const RELAYED: [&str; 2] = [FIRST, "gpt-6-luna"];
+/// The one a shop is asked for where the user wrote down none.
+pub const FIRST: &str = "gemini-3.8-flash";
 const SERVER: &str = "https://generativelanguage.googleapis.com";
 /// The most scenes asked about at once: an answer has a length too, and a
 /// long one goes wrong more often.
@@ -171,6 +165,14 @@ impl Key {
     #[must_use]
     pub fn ordered(self, order: Order) -> Key {
         Key { order, ..self }
+    }
+
+    /// Where it goes, where that is somebody who passes questions on.
+    pub fn shop(&self) -> Option<&str> {
+        match &self.way {
+            Way::Relay(base) => Some(base),
+            _ => None,
+        }
     }
 
     pub fn is_relayed(&self) -> bool {
@@ -1213,6 +1215,7 @@ fn answered_by<T>(
                     Some(found) => {
                         mind.last = Some(name);
                         if relayed {
+                            fares(name, true);
                             answers_again(&key.secret, name);
                             *STANDS_IN
                                 .lock()
@@ -1238,6 +1241,9 @@ fn answered_by<T>(
                 begun.elapsed().as_secs_f64(),
                 mind.weight
             );
+            if relayed {
+                fares(name, false);
+            }
             // One that took its time over saying nothing would again.
             let slow = begun.elapsed() > Duration::from_secs(45);
             // A line that was cut is there again a moment later.
@@ -1481,14 +1487,12 @@ fn names_in(whole: &Value) -> Vec<String> {
     names
 }
 
-/// Some sentences of `about` asked about as a narration's are, for how long
-/// it takes and nothing else.
-fn written_up(server: &str, key: &[Key], about: &str, stop: &AtomicBool) -> Result<(), Trouble> {
+/// Some sentences of the test's narration asked about as any narration's
+/// are: how many of the four things asked of the words to look for are so.
+fn written_up(server: &str, key: &[Key], stop: &AtomicBool) -> Result<usize, Trouble> {
+    let about = crate::exam::NARRATION;
     let units = script::scenes(about);
     let part = &units[..units.len().min(SCENES_PAID)];
-    if part.is_empty() {
-        return Ok(());
-    }
     let topics = crate::exam::TOPICS.map(|(vi, en)| Topic {
         name: vi.to_owned(),
         vi: vi.to_owned(),
@@ -1497,136 +1501,237 @@ fn written_up(server: &str, key: &[Key], about: &str, stop: &AtomicBool) -> Resu
         nation: String::new(),
     });
     let mut model = Mind::of(Weight::Heavy);
-    part_of(server, key, part, about, &topics, &mut model, stop).map(|_| ())
+    let found = part_of(server, key, part, about, &topics, &mut model, stop)?;
+    let words: Vec<Vec<String>> = (found.iter())
+        .map(|(_, one)| one.signs.split(',').next().unwrap_or_default())
+        .map(|first| first.split_whitespace().map(str::to_lowercase).collect())
+        .collect();
+    let most = |is: &dyn Fn(&Vec<String>) -> bool| {
+        words.iter().filter(|one| is(one)).count() * 10 >= part.len() * 8
+    };
+    let again = (words.windows(2))
+        .filter(|two| !two[0].is_empty() && two[0] == two[1])
+        .count();
+    Ok([
+        found.len() == part.len(),
+        most(&|one| !one.is_empty() && one.iter().all(|word| word.is_ascii())),
+        most(&|one| (1..=4).contains(&one.len())),
+        !words.is_empty() && again <= 2,
+    ]
+    .into_iter()
+    .filter(|so| *so)
+    .count())
 }
 
-/// How one model did where it is known what is right.
+/// Which of the test's pictures goes with each of what is said, none of them
+/// being an answer too; nothing where it left one out.
+fn chosen_of(
+    server: &str,
+    key: &[Key],
+    said: &[(&str, usize)],
+    stop: &AtomicBool,
+) -> Result<Vec<Option<usize>>, Trouble> {
+    let shown = crate::exam::shown();
+    let mut question = format!(
+        "ĐỀ CHỌN ẢNH. Có {} ảnh đánh số từ 1 và {} câu lời đọc. Với mỗi câu, chọn đúng MỘT ảnh cho thấy điều câu ấy nói: \
+         đúng vật, đúng nơi, đúng việc đang làm. Không ảnh nào đúng thì ghi 0; đừng chọn ảnh na ná cho xong.\n",
+        shown.len(),
+        said.len()
+    );
+    for (nth, (text, _)) in said.iter().enumerate() {
+        question.push_str(&format!("CÂU {}: {text}\n", nth + 1));
+    }
+    question.push_str(
+        "Trả về JSON: {\"passages\":[{\"n\":số câu,\"picture\":số ảnh hay 0}]}, đủ mọi câu.\n",
+    );
+    let mut parts = vec![json!({"text": question})];
+    for (nth, jpeg) in shown.iter().enumerate() {
+        parts.push(json!({"text": format!("ẢNH {}", nth + 1)}));
+        parts.push(json!({"inlineData": {"mimeType": "image/jpeg", "data": base64(jpeg)}}));
+    }
+    let piece = json!({
+        "type": "object",
+        "properties": {"n": {"type": "integer"}, "picture": {"type": "integer"}},
+        "required": ["n", "picture"],
+    });
+    let read = |answer: &str| {
+        let mut found = vec![None; said.len()];
+        for entry in listed(answer)? {
+            let nth = entry["n"]
+                .as_u64()
+                .and_then(|n| (n as usize).checked_sub(1));
+            if let Some(held) = nth.and_then(|nth| found.get_mut(nth)) {
+                *held = entry["picture"].as_u64().map(|picture| picture as usize);
+            }
+        }
+        found.iter().any(Option::is_some).then_some(found)
+    };
+    let mut mind = Mind::of(Weight::Light);
+    answered(
+        server,
+        key,
+        &Value::Array(parts),
+        &piece,
+        &mut mind,
+        stop,
+        read,
+    )
+}
+
+/// How one model did in the test the app brings.
 #[derive(Clone, Debug)]
 pub struct Compared {
     pub model: String,
-    /// Of the scenes that are right how many it let through, and of those
-    /// that are wrong how many it turned down; or why it said nothing.
-    pub said: Result<(usize, usize), Trouble>,
+    /// How many of [`crate::exam::WHOLE`] it had right; or why it did not
+    /// come to an end.
+    pub right: Result<usize, Trouble>,
+    /// How many it answered otherwise the second time: taken off already.
+    pub wavered: usize,
+    /// How long it was over a question, and over the longest.
     pub seconds: f64,
-    /// How long it was over some sentences of the narration, for which it has
-    /// much to write; none where it did not come to an end.
-    pub long: Option<f64>,
-    /// Read and written together.
+    pub longest: f64,
+    /// Read and written together, before what the shop counts them as.
     pub tokens: u64,
 }
 
-impl Compared {
-    /// How well it did: a wrong scene let through is worse than a right one
-    /// turned down, for which there is another.
-    fn worth(&self) -> Option<usize> {
-        (self.said.as_ref().ok()).map(|(kept, turned)| kept + 2 * turned)
-    }
+/// `model` of the shop `key` is for put to the test, one question after
+/// another. A line that is cut is no fault of the model: each is asked once
+/// more.
+pub fn examined(key: &Key, model: &str, stop: &AtomicBool) -> Compared {
+    examined_at(&server(), key, model, stop)
 }
 
-/// The models to use after `found`, for what is ordinary and for what is
-/// hard, where `right` scenes fitted and `wrong` did not: the least dear of
-/// those as good as the best but for a point or two, and the best. None
-/// where none of them is to be relied on.
-pub fn picked(found: &[Compared], right: usize, wrong: usize) -> Option<(String, String)> {
-    /// From the least dear to the dearest, as shops count their tokens.
-    const PRICED: [&str; 6] = [
-        "hy4.1-flash",
-        "kimi-k3.2-flash",
-        "glm-5.3-flash",
-        "gpt-6-luna",
-        "gpt-6-sol",
-        "gemini-3.8-flash",
-    ];
-    /// Longer than this for a question and a whole narration takes too long.
-    const SLOW: f64 = 60.0;
-    let price = |one: &Compared| {
-        (PRICED.iter().position(|name| *name == one.model)).unwrap_or(PRICED.len())
+fn examined_at(server: &str, key: &Key, model: &str, stop: &AtomicBool) -> Compared {
+    let key = [key.only(model)];
+    let mut took: Vec<f64> = Vec::new();
+    let mut tokens = 0;
+    let mut heard = |ask: &mut dyn FnMut() -> Result<(), Trouble>| {
+        let mut again = true;
+        loop {
+            let begun = std::time::Instant::now();
+            LAST_TOOK.set((0, 0));
+            let said = ask();
+            let (read, written) = LAST_TOOK.get();
+            tokens += read + written;
+            match said {
+                Err(Trouble::Busy | Trouble::Offline(_) | Trouble::Other(_))
+                    if again && !stop.load(Ordering::Relaxed) =>
+                {
+                    again = false;
+                }
+                said => {
+                    took.push(begun.elapsed().as_secs_f64());
+                    return said;
+                }
+            }
+        }
     };
-    let best = found.iter().filter_map(Compared::worth).max()?;
-    if best * 4 < (right + 2 * wrong) * 3 {
-        return None;
-    }
-    // Of several as good the one known to think the furthest.
-    let hard = (found.iter())
-        .filter(|one| one.worth() == Some(best))
-        .min_by_key(|one| (one.model != "gpt-6-sol", one.seconds as u64))?;
-    let ordinary = (found.iter())
-        .filter(|one| one.worth().is_some_and(|worth| worth + 2 >= best))
-        // Most of what is ordinary is much to write: one that does not come
-        // to an end of that is no use, however well it sees.
-        .filter(|one| one.long.is_some())
-        .min_by_key(|one| {
-            let slow = one.seconds > SLOW || one.long.is_some_and(|long| long > SLOW);
-            (slow, price(one), one.seconds as u64)
-        })?;
-    Some((ordinary.model.clone(), hard.model.clone()))
-}
-
-/// `scenes` shown to several models of the shop `key` is for, all at once:
-/// each is right or not, as told beside it.
-pub fn compared(
-    key: &Key,
-    about: &str,
-    scenes: &[(Needed, Sheet, bool)],
-    stop: &AtomicBool,
-) -> Vec<Compared> {
-    let mut models = key.models();
-    models.extend(RELAYED.iter().chain(&OTHERS).copied());
-    let mut seen = std::collections::HashSet::new();
-    models.retain(|model| seen.insert(*model));
-    // Those it does not sell are not asked, where it says what it does.
-    let offered = on_offer(key);
-    if !offered.is_empty() {
-        models.retain(|model| offered.iter().any(|one| one == model));
-    }
+    let scenes = crate::exam::scenes();
     let shown: Vec<(Needed, Sheet)> = (scenes.iter())
         .map(|(needed, sheet, _)| (needed.clone(), sheet.clone()))
         .collect();
-    let server = server();
-    std::thread::scope(|scope| {
-        let asked: Vec<_> = (models.iter())
-            .map(|model| {
-                let (server, shown) = (&server, &shown);
-                scope.spawn(move || {
-                    let key = [key.only(model)];
-                    let begun = std::time::Instant::now();
-                    LAST_TOOK.set((0, 0));
-                    let said = checked_at(server, &key, about, shown, Weight::Light, stop);
-                    let (read, written) = LAST_TOOK.get();
-                    let said = said.map(|said| {
-                        let as_told = |right: bool| {
-                            (said.iter().zip(scenes))
-                                .filter(|(said, (.., is))| {
-                                    *is == right
-                                        && said.as_ref().is_some_and(|said| said.ok == right)
-                                })
-                                .count()
-                        };
-                        (as_told(true), as_told(false))
-                    });
-                    let seconds = begun.elapsed().as_secs_f64();
-                    let begun = std::time::Instant::now();
-                    LAST_TOOK.set((0, 0));
-                    let long = (said.is_ok())
-                        .then(|| written_up(server, &key, about, stop).ok())
-                        .flatten()
-                        .map(|()| begun.elapsed().as_secs_f64());
-                    let (more, wrote) = LAST_TOOK.get();
-                    Compared {
-                        model: (*model).to_owned(),
-                        said,
-                        seconds,
-                        long,
-                        tokens: read + written + more + wrote,
-                    }
+    let (whole, few) = (crate::exam::choices(false), crate::exam::choices(true));
+    let mut points = 0;
+    let mut wavered = 0;
+    let mut first = Vec::new();
+    let mut all = || -> Result<(), Trouble> {
+        heard(&mut || {
+            let about = crate::exam::NARRATION;
+            let said = checked_at(server, &key, about, &shown, Weight::Light, stop)?;
+            points += (said.iter().zip(&scenes))
+                .filter(|(said, (.., right))| said.as_ref().is_some_and(|said| said.ok == *right))
+                .count();
+            Ok(())
+        })?;
+        heard(&mut || {
+            first = chosen_of(server, &key, &whole, stop)?;
+            points += (first.iter().zip(&whole))
+                .filter(|(said, (_, right))| **said == Some(*right))
+                .count();
+            Ok(())
+        })?;
+        heard(&mut || {
+            let second = chosen_of(server, &key, &few, stop)?;
+            wavered = (few.iter().zip(&second))
+                .filter(|((text, _), said)| {
+                    let before = whole.iter().position(|(one, _)| one == text);
+                    before.and_then(|at| first[at]) != **said
                 })
-            })
-            .collect();
-        (asked.into_iter())
-            .filter_map(|one| one.join().ok())
-            .inspect(|one| log::info!("gemini: held against each other: {one:?}"))
-            .collect()
-    })
+                .count();
+            Ok(())
+        })?;
+        heard(&mut || {
+            points += written_up(server, &key, stop)?;
+            Ok(())
+        })
+    };
+    let right = all().map(|()| ());
+    Compared {
+        model: model.to_owned(),
+        right: right.map(|()| points.saturating_sub(wavered)),
+        wavered,
+        seconds: took.iter().sum::<f64>() / took.len().max(1) as f64,
+        longest: took.iter().copied().fold(0.0, f64::max),
+        tokens,
+    }
+}
+
+/// `models` of the shop `key` is for put to the test, a few at once, each
+/// told of as it comes to its end.
+pub fn compared(key: &Key, models: &[String], stop: &AtomicBool, told: impl Fn(&Compared) + Sync) {
+    const AT_ONCE: usize = 4;
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..AT_ONCE.min(models.len()) {
+            scope.spawn(|| {
+                while let Some(model) = models.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let one = examined(key, model, stop);
+                    log::info!("gemini: put to the test: {one:?}");
+                    told(&one);
+                }
+            });
+        }
+    });
+}
+
+/// How often a shop's models answered, and how often they did not, since this
+/// was last asked for each.
+static FARED: std::sync::Mutex<Vec<(&'static str, u32, u32)>> = std::sync::Mutex::new(Vec::new());
+
+fn fares(model: &'static str, well: bool) {
+    let mut held = FARED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let at = match held.iter().position(|(name, ..)| *name == model) {
+        Some(at) => at,
+        None => {
+            held.push((model, 0, 0));
+            held.len() - 1
+        }
+    };
+    if well {
+        held[at].1 += 1;
+    } else {
+        held[at].2 += 1;
+    }
+}
+
+/// How often `model` answered and how often it did not since this was last
+/// asked.
+pub fn fared(model: &str) -> (u32, u32) {
+    let mut held = FARED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    match held.iter().position(|(name, ..)| *name == model) {
+        Some(at) => {
+            let (_, well, ill) = held.swap_remove(at);
+            (well, ill)
+        }
+        None => (0, 0),
+    }
 }
 
 fn tried_at(server: &str, key: &Key) -> Result<Tried, Trouble> {
@@ -5219,33 +5324,6 @@ mod tests {
         let google = json!({"models": [{"name": "models/gemini-x"}]});
         assert_eq!(names_in(&google), ["gemini-x"]);
         assert!(names_in(&json!({"error": "no"})).is_empty());
-    }
-
-    #[test]
-    fn the_least_dear_of_the_good_ones_is_picked() {
-        let one = |model: &str, said, seconds| Compared {
-            model: model.to_owned(),
-            said,
-            seconds,
-            long: (model != "slow-writer").then_some(30.0),
-            tokens: 0,
-        };
-        let found = [
-            one("gemini-3.8-flash", Ok((6, 6)), 20.0),
-            one("glm-5.3-flash", Ok((5, 6)), 15.0),
-            one("hy4.1-flash", Ok((6, 2)), 5.0),
-            one("kimi-k3.2-flash", Ok((6, 6)), 90.0),
-            one("gpt-6-luna", Err(Trouble::Gone), 1.0),
-            one("gpt-6-sol", Ok((6, 6)), 40.0),
-        ];
-        let both = picked(&found, 6, 6).expect("some");
-        assert_eq!(both, ("glm-5.3-flash".to_owned(), "gpt-6-sol".to_owned()));
-        assert_eq!(picked(&found[2..3], 6, 6), None, "lets anything through");
-        let slow = [
-            one("slow-writer", Ok((6, 6)), 5.0),
-            one("glm-5.3-flash", Ok((6, 6)), 9.0),
-        ];
-        assert_eq!(picked(&slow, 6, 6).expect("some").0, "glm-5.3-flash");
     }
 
     #[test]

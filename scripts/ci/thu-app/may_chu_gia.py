@@ -252,6 +252,11 @@ def gemini(port, log):
                 }
                 for n in needed
             ]
+        if question.startswith("ĐỀ CHỌN ẢNH"):
+            return "CHOOSE", [
+                {"n": int(n), "picture": next((at for words, at in RIGHT.items() if words in said), 0)}
+                for n, said in re.findall(r"^CÂU (\d+): (.*)", question, re.M)
+            ]
         if "duyệt lần cuối" in question:
             # One of them has a mark left on it: it is to be cut again.
             # And those cut from videos have somebody's words along their foot,
@@ -275,7 +280,12 @@ def gemini(port, log):
 
     class Gemini(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            """What the shop sells."""
+            """What the shop sells, and its first page, which tells everybody."""
+            if self.path == "/":
+                assert not self.headers["Authorization"], "the key is not for the page"
+                told = [{"id": name, "multiplier": times, "modalities": "vt", "quality": 100, "mediaKind": ""} for name, times in SOLD.items()]
+                self.reply(200, "<html><script>m=" + json.dumps(told, separators=(",", ":")) + "</script></html>")
+                return
             good = self.path == "/v1/models" and self.headers["Authorization"] == "Bearer khoa-trung-gian-gia"
             self.reply(200 if good else 401, {"data": [{"id": name} for name in SOLD]} if good else {"error": "?"})
 
@@ -341,7 +351,7 @@ def gemini(port, log):
                              "usageMetadata": {"promptTokenCount": 1000, "candidatesTokenCount": 200, "thoughtsTokenCount": 100}})
 
         def reply(self, code, said):
-            data = json.dumps(said).encode()
+            data = said.encode() if isinstance(said, str) else json.dumps(said).encode()
             self.send_response(code)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -358,7 +368,10 @@ def gemini(port, log):
 BUSY = {"left": 0}
 # What is wrong in the test the app brings for the models of a shop.
 WRONG = "Su-35|Tokyo|cảnh quay thật|Quốc hội|phụt lửa|Hàn Quốc|container"
-SOLD = ("gemini-3.8-flash", "gpt-6-luna", "model-viec-kho", "glm-5.3-flash", "gpt-6-sol")
+# Which picture is right for what is said there; none for the rest.
+RIGHT = {"SR-71": 1, "hạ cánh": 10, "Phi hành gia": 11, "màu xám": 9, "cánh quạt": 12, "đường ray": 6, "Quảng trường Đỏ": 2}
+# What the shop sells, and how many tokens of the key one of each takes.
+SOLD = {"gemini-3.8-flash": 2, "gpt-6-luna": 0.3, "model-viec-kho": 1.5, "glm-5.3-flash": 0.2, "gpt-6-sol": 1.5, "claude-sonnet-5-6": 2, "grok-4.7": 2}
 SLOW = {"left": 0, "now": False}
 # How many more questions each model says nothing to, and how many wait now.
 MUTE = {"now": 0}

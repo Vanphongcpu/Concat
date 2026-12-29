@@ -3860,47 +3860,6 @@ fn glimpsed(asker: &Asker, item: &Item) -> Result<PathBuf, Failed> {
     }
 }
 
-/// How the shop's models do with pictures of which it is known what they are,
-/// a line for each, and which to use from here on. Nothing has to be made
-/// before.
-pub(super) fn held_together(key: &gemini::Key) -> (String, Option<(String, String)>) {
-    let scenes = concat_host::exam::scenes();
-    let right = scenes.iter().filter(|(.., right)| *right).count();
-    let wrong = scenes.len() - right;
-    let stop = std::sync::atomic::AtomicBool::new(false);
-    let mut found = gemini::compared(key, concat_host::exam::NARRATION, &scenes, &stop);
-    let score = |one: &gemini::Compared| one.said.as_ref().map_or(-1, |(a, b)| (a + b) as i64);
-    found.sort_by_key(|one| (std::cmp::Reverse(score(one)), one.seconds as u64));
-    let lines: Vec<String> = (found.iter())
-        .map(|one| match &one.said {
-            Ok((kept, turned)) => tf(
-                "footage.compareLine",
-                &[
-                    &one.model,
-                    kept,
-                    &right,
-                    turned,
-                    &wrong,
-                    &(one.seconds.round() as u64),
-                    &format!("{:.1}", one.tokens as f64 / 1000.0),
-                    &one.long.map_or_else(
-                        || t("footage.compareNever"),
-                        |long| tf("footage.compareSeconds", &[&(long.round() as u64)]),
-                    ),
-                ],
-            ),
-            Err(why) => format!("{}: {}", one.model, super::script::relay_words(why)),
-        })
-        .collect();
-    let picked = gemini::picked(&found, right, wrong);
-    let told = match &picked {
-        Some((ordinary, hard)) => tf("footage.comparePicked", &[ordinary, hard]),
-        None => t("footage.compareUnsure"),
-    };
-    let text = format!("{told}\n{}\n{}", lines.join("\n"), t("footage.compareHint"));
-    (text, picked)
-}
-
 /// What a passage is to show, in English.
 fn worded(task: &Task) -> String {
     let sign = task.signs.split(',').next().unwrap_or_default().trim();
