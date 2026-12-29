@@ -373,6 +373,10 @@ def main():
     said.add_argument("--minutes", type=float, default=12)
     said.add_argument("--bad-day", action="store_true", help="only a long narration, with a shop that is slow again and again")
     said = said.parse_args()
+    # On Windows the app keeps what it has where the user's own is: this
+    # writes settings over it, and is for GitHub's throwaway machines alone.
+    if WINDOWS and os.environ.get("GITHUB_ACTIONS") != "true":
+        sys.exit("Chỉ chạy trên máy của GitHub: bài thử ghi đè cài đặt và khóa của Concat trên máy này.")
     out = said.out.resolve()
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)

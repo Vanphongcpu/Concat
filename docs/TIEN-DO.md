@@ -47,6 +47,8 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 - **Dùng thử**: hết một bài mà model mới hỏng từ 4 lần và quá một phần tư số câu thì tự về con cũ (`gives_way`).
 - **Bị gỡ** (`without_gone`): chuyển sang con đã đạt đề, báo một dòng. Thứ tự dự phòng khi đang làm bài: model đã ghi, con đã đạt đề, 3.8 Flash, gpt-6-luna.
 - Chữ mới trong phần này chỉ có tiếng Việt và tiếng Anh; các thứ tiếng khác tạm hiện tiếng Anh.
+- **Soát mã trước khi đẩy**: hai lượt nhận xét của người dùng, chi tiết và các ý không làm ở `LOI-DA-GAP.md`. Đáng chú ý: khóa shop bị hỏi trên 8 tấm ảnh thì chia
+  đôi, ảnh tĩnh phóng 3 lần thay vì 4 (đo: nhẹ hơn khoảng 40 %, không giật hơn), cảnh gần đạt không phải cắt lại.
 - **Chưa thử thật**: token thật của một lượt thi (ước 35 nghìn trước hệ số), điểm của các model thật, khóa thật với trang chủ shop.
 - **Đo thật bằng đề 14 câu của bản 27** (khóa thật): kimi-k3.2-flash 14/14, câu ngắn 33 giây, câu dài 13 giây, 14,4 nghìn token; glm-5.3-flash 14/14, 127 và 32 giây, 12,3 nghìn;
   gpt-6-sol 14/14, 142 và 27 giây, 11,7 nghìn. gemini-3.8-flash 13/14 (cho lọt 1 ảnh sai), 32 và 21 giây, 23,3 nghìn;

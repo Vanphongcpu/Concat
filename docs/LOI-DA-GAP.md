@@ -89,8 +89,22 @@ Chưa đủ các ô này thì chưa đẩy lên `main`.
   - Tên model làm thay nhảy qua lại vì việc khó ghi đè. Nay chỉ việc thường được ghi.
   - Soát cảnh lúc shop bận hỏi lại tới 3 vòng, vòng cuối chờ 60 giây. Nay 2 vòng.
   - Thời gian đo model tính cả lúc xếp hàng chờ 60 câu một phút, và hỏi 14 cảnh một lần trong khi làm bài thật ít hơn. Nay trừ thời gian xếp hàng, hỏi 7 cảnh một lần.
+  - Model viết câu dẫn có `[1]`, rào ``` hay ghi chú ở cuối là đọc hỏng cả câu trả lời. Nay thử từng dấu ngoặc cho tới khi gặp đúng danh sách
+    (kiểm tra `a_list_is_found_whatever_is_written_about_it`).
+  - So thử model chỉ đếm token của lần hỏi cuối khi phải hỏi lại. Nay cộng dồn.
+  - Tìm chỗ chuyển cảnh chạy ffmpeg không giới hạn giờ, bấm Dừng cũng phải chờ. Nay dừng ngay, quá 60 giây thì bỏ qua (không có kiểm tra riêng: cần file hỏng thật).
+  - Đăng video quá một tiếng, xin lại phép xong vẫn tính là một lần hỏng. Nay chạy tiếp ngay; xin xong mà vẫn bị từ chối mới tính. (kiểm tra `an_hour_being_over_is_no_failure`)
+  - Cảnh gần đạt bị xóa file, cuối bài lại tải và cắt lần nữa. Nay giữ file tới cuối bài, không dùng tới mới xóa.
+  - Shop bị hỏi 14 tấm ảnh một lần nên hay quá giờ, mất trắng cả câu. Nay trên 8 tấm thì chia đôi hỏi cùng lúc, hỏng một nửa vẫn dùng nửa kia
+    (kiểm tra `what_is_said_of_two_halves_is_one_answer`). Số tấm xem cho mỗi bài không giảm.
+  - Câu đạo diễn đọc cả bài mà shop không kịp thì bài mất luôn nhân vật chính. Nay hỏng thì hỏi lại riêng 25 đoạn đầu.
+  - `thu_app.py` trên Windows ghi vào đúng thư mục cài đặt của người dùng. Nay từ chối chạy nếu không phải máy của GitHub.
+  - Ảnh tĩnh phóng 4 lần rồi mới cho máy quay lướt: nặng quá mức cần. Đo trên hai ảnh, 6 giây hình: 4 lần 5,9 giây máy, giật 0,11 đến 0,13;
+    3 lần 3,7 giây, giật 0,08 đến 0,10; 2 lần 1,8 giây nhưng giật 0,23 đến 0,25. Lấy 3 lần, đừng hạ xuống 2.
 - Nhận xét không làm theo, để khỏi sửa nhầm về sau: `Box::leak` cho tên model (mỗi tên chỉ giữ một lần, vài chục chữ); `+igndts` khi tải cảnh (bỏ mốc giải mã có thể làm
-  hình sai thứ tự, chưa thử được với YouTube thật; lỗi này đang được nén lại và cứu hết).
+  hình sai thứ tự, chưa thử được với YouTube thật; lỗi này đang được nén lại và cứu hết);
+  ép `response_format` kiểu JSON (sáu model đã đo đều trả đúng, thêm vào thì model không nhận phải hỏi hai lần); dừng ngay khi một đường báo sai khóa (có shop chỉ
+  mở khóa trên một đường, hỏi thử đường khác không mất tiền); hạ `SHEETS` cho mọi khóa (ít tấm hơn là ít hình để chọn hơn).
 - "So thử model" bắt phải có bài với 3 cảnh YouTube, và lấy cảnh app tự chọn làm đáp án. Từ bản 27: đề có sẵn, đáp án biết trước.
 - "So thử model" ở bản 25–27 tự so một danh sách ghi cứng, người dùng không chọn được con nào và không biết trước tốn bao nhiêu; lại có thể tự điền GLM, Kimi,
   Hunyuan là những con người dùng không tin. Từ bản 28: người dùng tích, thấy số token ước tính trước khi bấm; chỉ gợi ý model của Gemini, GPT, Claude, Grok; bấm mới đổi

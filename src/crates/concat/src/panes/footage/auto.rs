@@ -802,7 +802,7 @@ fn by_sight(
         count: tasks.len(),
         paged: Mutex::default(),
         refused: Mutex::default(),
-        nearly: Mutex::default(),
+        nearly: Nearly::default(),
     };
     let mut open: Vec<Open> = (tasks.into_iter())
         .map(|task| Open {
@@ -941,6 +941,43 @@ fn by_sight(
         sieve.settle(one.task.id, Settled::Nothing);
     }
     Ok(())
+}
+
+/// The right scenes with a small fault, one for a passage, each with the file
+/// it was cut to where that was made in this run. What is left when the run is
+/// over goes, however it ends.
+#[derive(Default)]
+struct Nearly(Mutex<HashMap<i32, (Chosen, Option<PathBuf>)>>);
+
+impl Nearly {
+    fn held(&self) -> MutexGuard<'_, HashMap<i32, (Chosen, Option<PathBuf>)>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Holds `chosen` for passage `id`, where nothing is held for it yet.
+    /// Whether it is.
+    fn put(&self, id: i32, chosen: &Chosen, path: Option<PathBuf>) -> bool {
+        let mut held = self.held();
+        let new = !held.contains_key(&id);
+        if new {
+            held.insert(id, (chosen.clone(), path));
+        }
+        new
+    }
+
+    fn take(&self, id: i32) -> Option<(Chosen, Option<PathBuf>)> {
+        self.held().remove(&id)
+    }
+}
+
+impl Drop for Nearly {
+    fn drop(&mut self) {
+        for (_, path) in std::mem::take(&mut *self.held()).into_values() {
+            if let Some(path) = path {
+                super::forget_cut(&path);
+            }
+        }
+    }
 }
 
 /// Writes down what was asked of Gemini and what it would cost once it goes.
@@ -1140,7 +1177,7 @@ struct Sieve<'a> {
     refused: Mutex<Vec<(i32, String, f64)>>,
     /// The best of those that were the very thing but for the words over
     /// them, for each passage.
-    nearly: Mutex<HashMap<i32, Chosen>>,
+    nearly: Nearly,
 }
 
 /// Which passages are shown by a few words: those best shown so, those
@@ -1941,9 +1978,7 @@ impl Sieve<'_> {
     fn nearly(&self, open: Vec<Open>) -> Vec<Open> {
         let mut lacking = Vec::new();
         for one in open {
-            let mut nearly = self.nearly.lock().unwrap_or_else(PoisonError::into_inner);
-            let chosen = nearly.remove(&one.task.id);
-            drop(nearly);
+            let (chosen, path) = self.nearly.take(one.task.id).unzip();
             let seconds = one.task.sought.seconds;
             let mut used = lock(self.used);
             let chosen = chosen.filter(|chosen| {
@@ -1953,6 +1988,9 @@ impl Sieve<'_> {
                     && !often(&used, id, self.most())
             });
             let Some(mut chosen) = chosen else {
+                if let Some(path) = path.flatten() {
+                    super::forget_cut(&path);
+                }
                 lacking.push(one);
                 continue;
             };
@@ -3048,18 +3086,19 @@ impl Sieve<'_> {
                             one.again = true;
                         }
                         if !said.ok {
+                            let mut held = false;
                             turned.insert(*place);
                             if let Shot::Tube(chosen) = &one.offered[place.1].shot {
                                 self.refuse(one.open.task.id, chosen);
+                                // It may be wanted after all: kept until then,
+                                // or it would be fetched and cut once more.
                                 if said.nearly && !chosen.still() {
-                                    (self.nearly.lock())
-                                        .unwrap_or_else(PoisonError::into_inner)
-                                        .entry(one.open.task.id)
-                                        .or_insert_with(|| chosen.clone());
+                                    let path = fresh.then(|| path.clone());
+                                    held = self.nearly.put(one.open.task.id, chosen, path);
                                 }
                             }
                             // One the user had before is theirs.
-                            if *fresh {
+                            if *fresh && !held {
                                 super::forget_cut(path);
                             }
                         }

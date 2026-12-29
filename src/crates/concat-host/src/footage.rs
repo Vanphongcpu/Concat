@@ -1998,8 +1998,9 @@ fn over(id: &str) -> (&'static str, &'static str) {
 
 /// The filters that make `frames` frames of a photograph `size` large.
 ///
-/// The camera goes by whole points of what it goes over, so that is four
-/// times as large as what is seen: any less, and it is seen to stutter.
+/// The camera goes by whole points of what it goes over, so that is three
+/// times as large as what is seen. Measured: at twice it stutters twice as
+/// much, and at four times no less, for two thirds more work.
 pub(crate) fn moving(
     id: &str,
     size: (u32, u32),
@@ -2008,7 +2009,7 @@ pub(crate) fn moving(
     frames: u64,
 ) -> String {
     let (width, height) = (lines * 16 / 9 / 2 * 2, lines);
-    let (wide, high) = (width * 4, height * 4);
+    let (wide, high) = (width * 3, height * 3);
     let mut filters = String::new();
     if let Some(crop) = crop {
         filters.push_str(&format!(
@@ -2361,24 +2362,51 @@ fn fetch_args(stream: &Stream, (from, until): (f64, f64), to: &Path) -> Vec<std:
     args
 }
 
+/// The longest that is looked for where one shot goes over into the next.
+const CHANGES: Duration = Duration::from_secs(60);
+
 /// When the picture of `piece` changes from one shot to another; empty
 /// where that cannot be told.
 fn changes(cutter: &Path, piece: &Path, cancel: &AtomicBool) -> Vec<f64> {
     if cancel.load(Ordering::Relaxed) {
         return Vec::new();
     }
-    let output = command(cutter)
+    let child = command(cutter)
         .args(["-hide_banner", "-nostdin", "-loglevel", "error", "-copyts"])
         .arg("-i")
         .arg(piece)
         .args(["-an", "-vf"])
         .arg("scale=320:-2,select='gt(scene,0.28)',metadata=print:file=-")
         .args(["-f", "null", "-"])
-        .output();
-    let Ok(output) = output else {
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut child) = child else {
         return Vec::new();
     };
-    String::from_utf8_lossy(&output.stdout)
+    let mut out = child.stdout.take().expect("piped");
+    let told = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = out.read_to_end(&mut bytes);
+        bytes
+    });
+    // A piece of a few seconds on this disk: one that takes longer is broken,
+    // and nobody waits for it once the user has stopped.
+    let begun = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(None) if !cancel.load(Ordering::Relaxed) && begun.elapsed() < CHANGES => {
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            Ok(Some(_)) => break,
+            _ => {
+                stop(&mut child);
+                let _ = told.join();
+                return Vec::new();
+            }
+        }
+    }
+    String::from_utf8_lossy(&told.join().unwrap_or_default())
         .lines()
         .filter_map(|line| line.split_once("pts_time:")?.1.trim().parse().ok())
         .collect()
@@ -2569,7 +2597,7 @@ mod tests {
     #[test]
     fn a_photograph_is_covered_or_stands_on_itself() {
         let wide = moving("a", (3000, 2000), None, 1080, 150);
-        assert!(wide.starts_with("scale=7680:4320:") && !wide.contains("split"));
+        assert!(wide.starts_with("scale=5760:3240:") && !wide.contains("split"));
         assert!(wide.contains("d=150:s=1920x1080:fps=30") && !wide.contains('N'));
         let tall = moving("a", (800, 1200), Some(Crop::SLIGHT), 720, 90);
         assert!(tall.starts_with("crop=") && tall.contains("overlay"));

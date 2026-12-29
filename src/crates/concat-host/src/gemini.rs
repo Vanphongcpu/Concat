@@ -477,6 +477,9 @@ static TALLIES: std::sync::Mutex<Vec<(String, Tally)>> = std::sync::Mutex::new(V
 thread_local! {
     /// What the last answer heard here took: read and written.
     static LAST_TOOK: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
+    /// What all the answers took together that were heard here since this
+    /// was last put to nought: one asked again takes as much again.
+    static ALL_TOOK: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     /// How long it stood in line here for the shop's sixty questions a
     /// minute: no fault of the model that is timed.
     static STOOD: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
@@ -489,6 +492,8 @@ fn count(model: &str, used: &Value) {
         number("promptTokenCount"),
         number("candidatesTokenCount") + number("thoughtsTokenCount"),
     ));
+    let (read, written) = LAST_TOOK.get();
+    ALL_TOOK.set(ALL_TOOK.get() + read + written);
     let mut held = TALLIES
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1637,11 +1642,10 @@ fn examined_at(server: &str, key: &Key, model: &str, stop: &AtomicBool) -> Compa
         let mut again = true;
         loop {
             let begun = std::time::Instant::now();
-            LAST_TOOK.set((0, 0));
+            ALL_TOOK.set(0);
             STOOD.set(0.0);
             let said = ask();
-            let (read, written) = LAST_TOOK.get();
-            tokens += read + written;
+            tokens += ALL_TOOK.get();
             match said {
                 Err(Trouble::Busy | Trouble::Offline(_) | Trouble::Other(_))
                     if again && !stop.load(Ordering::Relaxed) =>
@@ -1804,13 +1808,29 @@ fn tried_at(server: &str, key: &Key) -> Result<Tried, Trouble> {
     Err(why)
 }
 
-/// The list in an answer.
+/// The list in an answer, whatever else was written about it: some put a fence
+/// of backticks around it, a sentence before it or a note after it, with
+/// brackets of their own.
 fn listed(answer: &str) -> Option<Vec<Value>> {
-    // Some answers come in a fence of backticks for all that was asked.
-    let from = answer.find(['{', '['])?;
-    let to = answer.rfind(['}', ']'])?;
-    let answer: Value = serde_json::from_str(answer.get(from..=to)?).ok()?;
-    (answer["passages"].as_array().or(answer.as_array())).cloned()
+    let read = |at: usize| {
+        let mut values = serde_json::Deserializer::from_str(&answer[at..]).into_iter::<Value>();
+        values.next()?.ok()
+    };
+    let named = (answer.match_indices('{')).find_map(|(at, _)| {
+        let mut whole = read(at)?;
+        match whole["passages"].take() {
+            Value::Array(list) => Some(list),
+            _ => None,
+        }
+    });
+    if named.is_some() || answer.contains("\"passages\"") {
+        return named;
+    }
+    // The list by itself. One of numbers is a note's.
+    (answer.match_indices('[')).find_map(|(at, _)| match read(at)? {
+        Value::Array(list) if list.iter().all(Value::is_object) => Some(list),
+        _ => None,
+    })
 }
 
 /// What another channel would call a video that tells the story `about`
@@ -2688,7 +2708,19 @@ pub struct Directed {
 /// it opens, and what is up where the words have no picture of their own.
 /// Asked once, of whoever thinks longest.
 pub fn directed(keys: &[Key], scenes: &[Needed], stop: &AtomicBool) -> Result<Directed, Trouble> {
-    directed_at(&server(), keys, scenes, stop)
+    let server = server();
+    /// How many scenes are read where the whole is too much: what it is of is
+    /// told in the beginning, and that is what steering is for the most part.
+    const FIRST: usize = 25;
+    match directed_at(&server, keys, scenes, stop) {
+        Err(why @ (Trouble::Busy | Trouble::Wrong)) if scenes.len() > FIRST + 10 => {
+            log::info!("gemini: the whole was too much to steer, {why:?}: its beginning alone");
+            let mut found = directed_at(&server, keys, &scenes[..FIRST], stop)?;
+            found.steers.resize(scenes.len(), None);
+            Ok(found)
+        }
+        found => found,
+    }
 }
 
 fn directed_at(
@@ -3099,7 +3131,51 @@ pub fn seen(
     shown: &[Shown],
     stop: &AtomicBool,
 ) -> Result<Vec<Vec<Fit>>, Trouble> {
-    seen_at(&server(), keys, about, scenes, shown, stop)
+    /// How many sheets a shop is shown in one question: its own time is up
+    /// before a model is done with more, and then all of it is lost.
+    const PASSED: usize = 8;
+    let server = server();
+    if shown.len() <= PASSED || !keys.iter().all(Key::is_relayed) {
+        return seen_at(&server, keys, about, scenes, shown, stop);
+    }
+    let half = shown.len().div_ceil(2);
+    let (one, other) = shown.split_at(half);
+    let ask = |shown: &[Shown]| seen_at(&server, keys, about, scenes, shown, stop);
+    let (one, other) = std::thread::scope(|scope| {
+        let one = scope.spawn(|| ask(one));
+        let other = ask(other);
+        (one.join().unwrap_or(Err(Trouble::Wrong)), other)
+    });
+    both(one, other, half)
+}
+
+/// What was said of two halves of the same sheets, the second of which began
+/// at `half`: the best first again. One half alone is better than nothing.
+fn both(
+    one: Result<Vec<Vec<Fit>>, Trouble>,
+    other: Result<Vec<Vec<Fit>>, Trouble>,
+    half: usize,
+) -> Result<Vec<Vec<Fit>>, Trouble> {
+    let other = other.map(|mut fits| {
+        for fit in fits.iter_mut().flatten() {
+            fit.sheet += half;
+        }
+        fits
+    });
+    match (one, other) {
+        (Ok(mut one), Ok(other)) => {
+            for (held, more) in one.iter_mut().zip(other) {
+                held.extend(more);
+                held.sort_by_key(|fit| std::cmp::Reverse(fit.fit));
+            }
+            Ok(one)
+        }
+        (Ok(fits), Err(why)) | (Err(why), Ok(fits)) if why != Trouble::Cancelled => {
+            log::warn!("gemini: half of the pictures were not looked at: {why:?}");
+            Ok(fits)
+        }
+        (Err(why), _) | (_, Err(why)) => Err(why),
+    }
 }
 
 fn seen_at(
@@ -5579,6 +5655,55 @@ mod tests {
                 assert!(films.iter().all(|(keys, _)| !keys[0].is_relayed()));
             }
         }
+    }
+
+    #[test]
+    fn what_is_said_of_two_halves_is_one_answer() {
+        let fit = |sheet, fit| Fit {
+            sheet,
+            frame: 0,
+            fit,
+            right: true,
+            clean: true,
+            nation: String::new(),
+            what: String::new(),
+        };
+        let places = |found: Result<Vec<Vec<Fit>>, Trouble>| -> Vec<Vec<usize>> {
+            (found.unwrap().iter())
+                .map(|fits| fits.iter().map(|fit| fit.sheet).collect())
+                .collect()
+        };
+        let one = || Ok(vec![vec![fit(2, 70)], vec![]]);
+        let other = || Ok(vec![vec![fit(0, 90)], vec![fit(3, 50)]]);
+        assert_eq!(places(both(one(), other(), 7)), [vec![7, 2], vec![10]]);
+        assert_eq!(places(both(Err(Trouble::Busy), other(), 7)), [[7], [10]]);
+        assert_eq!(
+            places(both(one(), Err(Trouble::Busy), 7)),
+            [vec![2], vec![]]
+        );
+        assert_eq!(
+            both(one(), Err(Trouble::Cancelled), 7),
+            Err(Trouble::Cancelled)
+        );
+        assert_eq!(
+            both(Err(Trouble::Busy), Err(Trouble::Busy), 7),
+            Err(Trouble::Busy)
+        );
+    }
+
+    #[test]
+    fn a_list_is_found_whatever_is_written_about_it() {
+        let list = r#"{"passages":[{"n":1,"ideas":[{"see":"a"}]}]}"#;
+        for answer in [
+            list.to_owned(),
+            format!("Kết quả [1] cho {{bài}}:\n```json\n{list}\n```\nGhi chú [2]: xong }}"),
+            r#"Đây: [{"n":1}] [3]"#.to_owned(),
+        ] {
+            assert_eq!(listed(&answer).map(|list| list.len()), Some(1), "{answer}");
+        }
+        // One that was cut off is none, and not the list within it.
+        assert_eq!(listed(&list[..list.len() - 2]), None);
+        assert_eq!(listed("[1], [2]"), None);
     }
 
     #[test]

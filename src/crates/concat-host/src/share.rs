@@ -421,6 +421,7 @@ impl Google {
         let (mut at, mut failed) = (0_u64, 0_u32);
         // After a failure Google is asked what it has before more is sent.
         let mut unsure = false;
+        let mut renewed = false;
         loop {
             if stop.load(Ordering::Relaxed) {
                 return Err(Trouble::Stopped);
@@ -450,6 +451,7 @@ impl Google {
                         Trouble::Other("HTTP 308".into())
                     } else if has > at || unsure {
                         if has > at {
+                            renewed = false;
                             failed = 0;
                         }
                         (at, unsure) = (has, false);
@@ -466,6 +468,12 @@ impl Google {
                 Err(ureq::Error::Status(401, _)) => {
                     // An hour is over.
                     pass = self.pass(place)?;
+                    // That is no failure, unless the new one will not do
+                    // either.
+                    if !renewed {
+                        (renewed, unsure) = (true, true);
+                        continue;
+                    }
                     Trouble::SignedOut
                 }
                 Err(error) => {
@@ -1003,6 +1011,28 @@ mod tests {
         )));
         assert_eq!(asked[7].1, bytes[half + 1024..]);
         assert_eq!(told.lock().expect("held").last(), Some(&1.0));
+    }
+
+    #[test]
+    fn an_hour_being_over_is_no_failure() {
+        let mut answers = vec![pass(), (200, "Location: HERE/up/1\r\n", String::new())];
+        // One more and it would be given up.
+        answers.extend((1..TRIES).map(|_| (503, "", String::new())));
+        answers.extend([
+            (401, "", String::new()),
+            pass(),
+            (308, "", String::new()),
+            (200, "", json!({"id": "v1"}).to_string()),
+        ]);
+        let (google, _) = google(answers);
+        google.keep_client(CLIENT).expect("kept");
+        google
+            .change(|held| held.youtube = "r1".into())
+            .expect("kept");
+        let (path, _) = film(&google, 1000);
+        let stop = AtomicBool::new(false);
+        let sent = google.send(Place::YouTube, &path, &About::default(), &|_| (), &stop);
+        assert!(sent.is_ok(), "{sent:?}");
     }
 
     #[test]
