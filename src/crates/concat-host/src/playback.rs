@@ -1829,10 +1829,10 @@ fn mixed(clips: &[ActiveClip], position: f64) -> (f32, f32) {
         let index = read.floor() as i64 + clip.lead;
         let fraction = (read - read.floor()) as f32;
         let pcm = &clip.pcm;
-        left +=
-            gain * (pcm.sample(index, 0) * (1.0 - fraction) + pcm.sample(index + 1, 0) * fraction);
-        right +=
-            gain * (pcm.sample(index, 1) * (1.0 - fraction) + pcm.sample(index + 1, 1) * fraction);
+        left += gain
+            * (pcm.sample(index, 0) * (1.0 - fraction) + pcm.sample(index + 1, 0) * fraction);
+        right += gain
+            * (pcm.sample(index, 1) * (1.0 - fraction) + pcm.sample(index + 1, 1) * fraction);
     }
     (left, right)
 }

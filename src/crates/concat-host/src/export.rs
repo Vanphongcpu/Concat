@@ -12,8 +12,8 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use concat_core::Halt;
-pub use concat_export::AUDIO_ONLY_CONTAINERS;
 use concat_export::{ExportClip, ExportRequest, Reporter, render_audio, render_on};
+pub use concat_export::AUDIO_ONLY_CONTAINERS;
 pub use concat_media::{ColorRange, RateMode, VideoCodec};
 pub use concat_render::WgpuCompositor;
 
