@@ -731,6 +731,13 @@ def journal(text):
     bad = re.findall(r"^.* ERROR .*$", text, re.M)
     check(not bad, f"nhật ký không có lỗi nặng {bad[:3] if bad else ''}")
     turned = re.findall(r"^.*(?:would not be fetched as it is|would not be cut|no picture of the page).*$", text, re.M)
+    # The free libraries are the real ones, and a photograph of theirs that they
+    # are too busy to give is theirs to refuse: another is taken. Not many, or
+    # the app does not leave them alone when told to.
+    busy = [line for line in turned if line.split("  [")[0].endswith("HTTP 429")]
+    if busy:
+        say(f"{len(busy)} ảnh bị kho ngoài từ chối vì bận (HTTP 429), app lấy hình khác")
+    turned = [line for line in turned if line not in busy] + busy[3:]
     check(not turned, f"cảnh nào cũng cắt được {turned[:2] if turned else ''}")
     for line in re.findall(r"^.*(?:cut with|renderer|adapter|window did not answer).*$", text, re.M)[:12]:
         say("   " + line[:200])
