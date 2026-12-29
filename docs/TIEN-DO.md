@@ -242,3 +242,12 @@ Chưa làm: kho hình dùng chung cho các đoạn cùng chuyện; bản đồ 2
 - Model của Trung Quốc (GLM, Kimi, Hunyuan, Qwen, DeepSeek…): người dùng không tin tưởng. Không tích sẵn, không tự chọn, không tự đổi sang. Chỉ dùng khi chính
   người dùng tích hoặc ghi tên.
 - Bản 27 còn đo sẵn GLM, Kimi, hy4 và ưu tiên con rẻ nên có thể tự điền chúng vào ô: phải bỏ.
+- Người dùng nói thêm: cứ cho model Trung Quốc vào danh sách, nhưng **chia mục rõ**: Gemini, GPT, Claude, Grok, rồi mới tới nhóm khác. Vẫn không tích sẵn,
+  không tự chọn.
+- Model và hệ số của shop đổi liên tục (bảng tin của shop: có model hệ số từ 0,45 xuống 0,3 rồi 0,19; có model bị gỡ, thay bằng tên mới). Vì vậy:
+  - Tên model: đọc từ `GET {địa chỉ shop}/models` bằng khóa, mỗi ngày nhiều nhất một lần và khi bấm làm mới; giữ bản đọc được gần nhất.
+  - Hệ số: không có trong câu trả lời đó thì đọc phần công khai trên trang shop nếu được; không đọc được thì ghi "chưa rõ", không đoán.
+  - Model đang dùng biến mất: chuyển sang con đã đạt trong lần so gần nhất, báo cho người dùng một dòng.
+  - Có model mới cùng nhóm: chỉ báo và gợi ý so thử. Không tự tốn token để so, không tự đổi sang con chưa đo.
+  - Gợi ý: chỉ xét con đã đạt đề, rồi xếp theo giá thật một lần so (token × hệ số) và số giây.
+- Chưa bắt tay vào làm: chờ người dùng đồng ý.
