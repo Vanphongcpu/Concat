@@ -371,6 +371,7 @@ def main():
     said.add_argument("--exe", type=pathlib.Path)
     said.add_argument("--out", type=pathlib.Path, required=True)
     said.add_argument("--minutes", type=float, default=12)
+    said.add_argument("--bad-day", action="store_true", help="only a long narration, with a shop that is slow again and again")
     said = said.parse_args()
     out = said.out.resolve()
     shutil.rmtree(out, ignore_errors=True)
@@ -413,6 +414,9 @@ def main():
         may_chu_gia.gemini(8765, str(out / "gemini-gia.log"))
         config.mkdir(parents=True, exist_ok=True)
         (config / "settings.json").write_text(json.dumps(SETTINGS), encoding="utf-8")
+        if said.bad_day:
+            bad_day(screen, exe, work, out, logs, config, said.minutes)
+            return
         where = work / "bai-thu"
         project(where)
 
@@ -512,6 +516,34 @@ def run(screen, exe, where, out, logs, minutes, name, script=SCRIPT, first="TOPI
     return check(ended(screen, child), "đóng app được sau khi chạy xong")
 
 
+def bad_day(screen, exe, work, out, logs, config, minutes):
+    """More than thirty passages, a shop's key and no other, its first model
+    mute for good and the second one now and then."""
+    only = {key: value for key, value in SETTINGS.items() if key not in ("geminiKey", "geminiRelayHard")}
+    (config / "settings.json").write_text(json.dumps(only), encoding="utf-8")
+    places = ("Hà Nội", "Đà Nẵng", "Hải Phòng", "Cần Thơ", "Nha Trang")
+    script = "\n".join(
+        f"Ngày thứ {n}, đoàn Nhật Bản tới {places[n % 5]}, gặp gỡ lãnh đạo địa phương rồi thăm một nhà máy lớn của hai nước, "
+        f"nơi {n * 100} công nhân đang làm việc mỗi ngày để giao hàng đúng hẹn cho các đối tác ở nước ngoài trong dịp cuối năm."
+        for n in range(1, 41)
+    )
+    where = work / "bai-dai"
+    project(where)
+    may_chu_gia.MUTE.update({"gemini-3.8-flash": 999, "gpt-6-luna": 2})
+    say("bài dài, shop chậm liên tục")
+    run(screen, exe, where, out, logs, minutes, "-bai-dai", script)
+    text = read(newest(logs))
+    count = len(set(re.findall(r"passage (\d+): [A-Z][a-z]+, ", text)))
+    placed = len(set(re.findall(r"passage (\d+): (?:\S+ at |a library's film|drawn here|a paper,)", text)))
+    mute = len(re.findall(r"gave nothing in \d{2,3} s", text))
+    check(count > 30, f"bài có {count} đoạn")
+    check(mute >= 3, f"shop im {mute} lần")
+    check(": Gone" not in text, "không lần nào coi model là đã mất")
+    check(placed >= count * 0.8, f"{placed}/{count} đoạn có cảnh, không dừng giữa chừng")
+    for line in re.findall(r"^.*(?:gave nothing in|planned by|come first by|scenes at once were).*$", text, re.M)[:40]:
+        say("    " + line[:170])
+
+
 def until(true, seconds):
     end = time.time() + seconds
     while time.time() < end:
@@ -533,7 +565,7 @@ def follow(screen, child, out, logs, begun, minutes):
         text = read(newest(logs))
         now = (len(text), len(read(out / "gemini-gia.log")))
         # Whoever is asked is slow on purpose: the app is waiting, not done.
-        if now != before or may_chu_gia.SLOW["now"]:
+        if now != before or may_chu_gia.SLOW["now"] or may_chu_gia.MUTE["now"]:
             quiet, before = time.time(), now
         settled = len(set(re.findall(r"passage (\d+): \S+ at ", text)))
         if nth == 12:

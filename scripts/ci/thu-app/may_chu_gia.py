@@ -299,6 +299,20 @@ def gemini(port, log):
                 refused = kind == "WATCH" and asked.count("WATCH") == 1
                 with open(log, "a", encoding="utf-8") as file:
                     file.write(f"{time.strftime('%H:%M:%S')} {kind}{' refused' if refused else ''}\n")
+            # A bad day at the shop: some of its models say nothing for longer
+            # than anyone waits, time after time.
+            if shop and kind != "COLOUR":
+                with lock:
+                    mute = MUTE.get(body["model"], 0) > 0
+                    if mute:
+                        MUTE[body["model"]] -= 1
+                        MUTE["now"] += 1
+                if mute:
+                    time.sleep(125)
+                    with lock:
+                        MUTE["now"] -= 1
+                    self.close_connection = True
+                    return
             # Once the shop is slower than the app has patience for.
             if shop and body["model"].startswith("gemini-") and kind not in ("COLOUR", "TALES"):
                 with lock:
@@ -344,6 +358,8 @@ def gemini(port, log):
 BUSY = {"left": 0}
 SOLD = ("gemini-3.8-flash", "gpt-6-luna", "model-viec-kho", "glm-5.3-flash", "gpt-6-sol")
 SLOW = {"left": 0, "now": False}
+# How many more questions each model says nothing to, and how many wait now.
+MUTE = {"now": 0}
 WORDED = {"left": 4}
 
 
