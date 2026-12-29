@@ -139,6 +139,10 @@ const TRIES: usize = 3;
 /// a word.
 const FITS: u32 = 45;
 const SURELY: u32 = 65;
+/// How many passages are between two scenes that look alike, and how many such
+/// there are, where all else would be words and nothing but words.
+const BETWEEN: i32 = 8;
+const ALIKE: usize = 3;
 /// Below this a video is not used.
 const LINES: u32 = 720;
 /// How many others are held for a scene whose video will not be cut.
@@ -832,6 +836,8 @@ fn by_sight(
         faults: Mutex::default(),
         nearly: Nearly::default(),
         shown: Mutex::default(),
+        doubles: Mutex::default(),
+        again: AtomicBool::new(false),
     };
     let mut open: Vec<Open> = (tasks.into_iter())
         .map(|task| Open {
@@ -973,6 +979,9 @@ fn by_sight(
     }
     if !open.is_empty() {
         open = sieve.symbols(asker, open, true)?;
+    }
+    if !open.is_empty() {
+        open = sieve.sooner_alike(asker, open)?;
     }
     if !open.is_empty() {
         open = sieve.carded(asker, open, Cards::Any)?;
@@ -1189,6 +1198,16 @@ fn passing(why: &gemini::Trouble) -> bool {
     matches!(why, gemini::Trouble::Wrong | gemini::Trouble::Refused)
 }
 
+/// Which of the passages that are shown by what looks like it keeps a scene
+/// from being laid at `id`. Any does, but for when it may come again: then
+/// only one that is near, or that there are enough of them.
+fn in_the_way(alike: &[i32], id: i32, again: bool) -> Option<i32> {
+    (alike.iter())
+        .find(|other| !again || (*other - id).abs() < BETWEEN)
+        .or(alike.first().filter(|_| alike.len() >= ALIKE))
+        .copied()
+}
+
 /// What every lot goes through.
 struct Sieve<'a> {
     reader: &'a Reader<'a>,
@@ -1239,6 +1258,12 @@ struct Sieve<'a> {
     nearly: Nearly,
     /// What the scenes laid look like: a room filmed by four is one room.
     shown: Mutex<Vec<Shown>>,
+    /// The cuts not laid for looking like one that is: for which passage, of
+    /// which video and where.
+    doubles: Mutex<Vec<(i32, String, f64)>>,
+    /// Whether what looks alike may come again, far from the first: there is
+    /// no more room for words.
+    again: AtomicBool,
 }
 
 /// A scene that is laid: of which passage, of what video and where, who is to
@@ -1374,19 +1399,78 @@ impl Sieve<'_> {
 
     /// Which passage is shown already by what `look` is, but for this very
     /// place in this very passage.
-    fn up_already(shown: &[Shown], one: &Open, place: (&str, f64), look: &Look) -> Option<i32> {
-        (shown.iter())
+    /// With `again` it may be, some way from here and not for long.
+    fn up_already(
+        shown: &[Shown],
+        one: &Open,
+        place: (&str, f64),
+        look: &Look,
+        again: bool,
+    ) -> Option<i32> {
+        let alike: Vec<i32> = (shown.iter())
             .filter(|held| {
                 held.id != one.task.id || held.place.0 != place.0 || held.place.1 != place.1
             })
-            .find(|held| look.alike(&held.look) >= one_scene((&one.task.who, &held.who), one.near))
+            .filter(|held| {
+                look.alike(&held.look) >= one_scene((&one.task.who, &held.who), one.near)
+            })
             .map(|held| held.id)
+            .collect();
+        in_the_way(&alike, one.task.id, again)
+    }
+
+    /// Whether what looks alike may come again.
+    fn again(&self) -> bool {
+        self.again.load(Ordering::Relaxed)
+    }
+
+    /// Gives back the place of a cut that looks like what is up already.
+    fn double(&self, id: i32, chosen: &Chosen) {
+        let video = &chosen.details.video.id;
+        (self.doubles.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((id, video.clone(), chosen.at));
+        released(&mut lock(self.used), video, chosen.at);
+    }
+
+    /// Those of `open` that words have no room for any more are looked for
+    /// once again, and may look like what is up some way from them: a whole
+    /// row of words is worse. Those with words of their own keep the room.
+    fn sooner_alike(&self, asker: &mut Asker, open: Vec<Open>) -> Result<Vec<Open>, Failed> {
+        let mut room = *self.words.lock().unwrap_or_else(PoisonError::into_inner);
+        let doubled: HashSet<i32> = (self.doubles.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .map(|(id, ..)| *id)
+            .collect();
+        let mut open = open;
+        open.sort_by_key(|one| (one.plan.card.is_none(), one.task.id));
+        let (words, over): (Vec<Open>, Vec<Open>) = open.into_iter().partition(|one| {
+            let fits = room >= one.task.sought.seconds;
+            if fits {
+                room -= one.task.sought.seconds;
+            }
+            fits || !doubled.contains(&one.task.id)
+        });
+        let mut open = words;
+        if !over.is_empty() {
+            log::info!(
+                "footage: {} passages may be shown by what looks alike: words have no room",
+                over.len()
+            );
+            self.again.store(true, Ordering::Relaxed);
+            let found = self.all(asker, topics(over));
+            self.again.store(false, Ordering::Relaxed);
+            open.extend(found?);
+        }
+        open.sort_by_key(|one| one.task.id);
+        Ok(open)
     }
 
     /// Takes `look` for `one`, where nothing like it is up.
     fn show(&self, one: &Open, place: (&str, f64), look: Look) -> Result<(), i32> {
         let mut shown = self.shown();
-        if let Some(id) = Self::up_already(&shown, one, place, &look) {
+        if let Some(id) = Self::up_already(&shown, one, place, &look, self.again()) {
             return Err(id);
         }
         let id = one.task.id;
@@ -1439,8 +1523,23 @@ impl Sieve<'_> {
         let (directed, plans) = std::thread::scope(|scope| {
             let directed = scope.spawn(|| gemini::directed(&keys, &needed, &stop));
             let plans = abreast(asker, parts, |asker, few| {
-                let plans = gemini::planned(&asker.gemini, self.about, few, &asker.stop);
+                let mut plans = gemini::planned(&asker.gemini, self.about, few, &asker.stop);
                 halted(asker)?;
+                // Without it there are neither papers nor good words: whoever
+                // hung up is there again by now, and is asked for less.
+                if matches!(
+                    plans,
+                    Err(gemini::Trouble::Busy
+                        | gemini::Trouble::Offline(_)
+                        | gemini::Trouble::Wrong)
+                ) {
+                    log::info!("footage: what is to be drawn is asked for once more, in halves");
+                    plans = (few.chunks(few.len().div_ceil(2).max(1)))
+                        .map(|few| gemini::planned(&asker.gemini, self.about, few, &asker.stop))
+                        .collect::<Result<Vec<_>, _>>()
+                        .map(|halves| halves.concat());
+                    halted(asker)?;
+                }
                 match plans {
                     Ok(plans) => Ok(plans),
                     Err(why) => {
@@ -2341,7 +2440,13 @@ impl Sieve<'_> {
                 }
             }
             // Turned down for this passage before; another may have it.
-            let refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut refused = (self.refused.lock())
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            if !self.again() {
+                let doubles = self.doubles.lock().unwrap_or_else(PoisonError::into_inner);
+                refused.extend(doubles.iter().cloned());
+            }
             let faults = self.faults.lock().unwrap_or_else(PoisonError::into_inner);
             for one_of in offered.iter_mut() {
                 let (id, at) = one_of.place();
@@ -3447,8 +3552,14 @@ impl Sieve<'_> {
                                 let least = one_scene((&task.who, &task.who), one.open.near);
                                 let beside = (looks.iter())
                                     .any(|((of, _), held)| of == nth && look.alike(held) >= least);
-                                let up = Self::up_already(&self.shown(), &one.open, place, &look)
-                                    .or(beside.then_some(task.id));
+                                let up = Self::up_already(
+                                    &self.shown(),
+                                    &one.open,
+                                    place,
+                                    &look,
+                                    self.again(),
+                                )
+                                .or(beside.then_some(task.id));
                                 if let Some(up) = up {
                                     log::info!(
                                         "footage: passage {}: {} looks like what passage {up} is shown by",
@@ -3456,7 +3567,7 @@ impl Sieve<'_> {
                                         place.0
                                     );
                                     if let Shot::Tube(chosen) = &one.offered[*at].shot {
-                                        self.refuse(task.id, chosen);
+                                        self.double(task.id, chosen);
                                     }
                                     if fresh {
                                         super::forget_cut(&path);
@@ -5607,6 +5718,15 @@ mod tests {
         assert_eq!(one_scene(("Trump, Rubio", "rubio"), near), eye::ONE_SCENE);
         assert_eq!(one_scene(("Putin", "Lavrov"), near), eye::ONE_PICTURE);
         assert_eq!(one_scene(("", ""), Near::Kind), eye::ONE_PICTURE);
+    }
+
+    #[test]
+    fn what_looks_alike_comes_again_only_far_off_and_not_for_long() {
+        assert_eq!(in_the_way(&[], 20, false), None);
+        assert_eq!(in_the_way(&[3], 20, false), Some(3));
+        assert_eq!(in_the_way(&[3], 20, true), None);
+        assert_eq!(in_the_way(&[3, 14], 20, true), Some(14));
+        assert_eq!(in_the_way(&[1, 9, 40], 20, true), Some(1));
     }
 
     #[test]

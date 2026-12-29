@@ -210,10 +210,14 @@ trả lời; model có nhận ra hay không thì phải đo trên bài thật.
   hỏi lại, vẫn đứt thì chỉ bỏ bước đó; sáu lần liền mới dừng.
 - (Bản 29, bản 30 đã sửa, có bài thử giả đúng kiểu rớt) Shop nhận câu hỏi, im 151 giây rồi rớt kết nối. App coi "mất kết nối sau hơn 45 giây" là hết cách và trả lỗi luôn, không hỏi model kia
   (`answered_by` trong `gemini.rs`). Cả 35 đoạn mất kế hoạch, bài không có trang báo nào. Bài thử cũ chỉ giả shop im hẳn và từ chối, chưa giả rớt giữa chừng.
+- (Bắt được khi thử bản 30, đã sửa) Rớt dây rồi model kế tiếp cũng báo bận: câu lập kế hoạch vẫn mất cho cả một nhóm đoạn. Giờ hỏi lại thêm một lượt, chia đôi nhóm
+  cho câu ngắn hơn, rồi mới dùng kế hoạch dự phòng.
 
 ## Cắt và xếp
 - (Bản 28 và 29, bản 30 đã viết, chờ đo) Hình trùng: 26/41 cảnh bản 29 và 24/41 cảnh bản 28 nằm trong 7 nhóm nhìn giống nhau. App chỉ so mã video,
   nên một phòng họp báo ở 4 video vẫn lọt 7 lần. Việc này đã có trong `CAN-LAM.md` nhưng để "đo ngưỡng trước" rồi không làm. Người dùng dặn luật nào thì phải xếp làm trước.
+- (Bắt được khi thử bản 30, đã sửa) Loại hình trùng gắt quá thì ngược lại thành một dãy tấm chữ: 75/80 đoạn của bài thử (YouTube bị chặn, phim giả ít kiểu). Giờ khi tấm chữ
+  hết phần thời lượng thì cho hình giống quay lại, cách ít nhất 8 đoạn và tối đa 3 lần. Khi đo bài thật phải đếm cả số tấm chữ, không chỉ số hình trùng.
 - (Bản 29, bản 30 trả lại như cũ) Đẩy trang báo của đoạn sự kiện ra sau video: trái với luật "tin thì ưu tiên báo". Không đổi thứ tự mà người dùng đã chốt.
 - (Bản 29, bản 30 đã sửa) Một đoạn trống 14,9 giây: lời đọc nhiều hơn 8 vế thì `Card::spoken` trả về rỗng, và cả 3 video tìm được bị loại vì sai thời gian, rồi không có gì thế vào.
 - (Bản 29, bản 30 đã sửa) Cảnh bị cắt mất đầu được ghi là "gần đạt" dù còn sai nước, sai cờ. Vì thế video tàu chiến bị loại hai lần cho một đoạn, lần sau vẫn được nhận cho chính đoạn đó.
