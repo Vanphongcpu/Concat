@@ -110,7 +110,9 @@ Chưa đủ các ô này thì chưa đẩy lên `main`.
 - YouTube chặn 37 lần mà app cứ hỏi tiếp (bài thật bản 27). Có sẵn cách nghỉ sau 4 lần chặn, nhưng trên Windows dấu nháy trong "you’re not a bot" tới app
   thành ký tự lạ nên không bao giờ nhận ra. Nay chỉ tìm "not a bot", và bảo yt-dlp viết UTF-8 bằng `--encoding utf-8` (đã thử với yt-dlp thật: không có thì ra byte 0x92) (kiểm tra `a_complaint_is_understood` dùng đúng byte của Windows). Đừng so chữ có dấu nháy cong.
 - Nhận ra bị chặn rồi thì chỗ khác lại coi là lý do dừng cả bài. Nay YouTube chặn thì làm tiếp bằng báo, ảnh, thẻ chữ, xong báo cho người dùng một câu
-  (`youtube_turning_everyone_away_is_no_end`; bài "ngày xấu" cho YouTube giả chặn từ video thứ 21).
+  (`youtube_turning_everyone_away_is_no_end`; bài "ngày xấu" cho YouTube giả chặn từ trang thứ 9).
+- Bài thử "YouTube chặn" đặt mức chặn từ trang thứ 21 mà cả bài app chỉ mở 16 trang, nên không thử được gì. Nay chặn từ trang thứ 9, và bài thử tự kiểm rằng
+  mình đã tới lúc bị chặn. Bài thử giả lập một lỗi thì phải kiểm trước là lỗi ấy có xảy ra.
 - Video của lần khác (họp báo tháng 4) bị loại vì sai lúc, vài giây sau đoạn khác của chính nó lại được nhận. Nay một khoảnh khắc bị loại vì sai lần thì cả
   video đó không dùng cho đoạn ấy nữa (`elsewhen`).
 - Báo và thẻ chữ chiếm 57 % bài thật bản 27: thẻ được vẽ trước vòng tìm hình rộng hơn, bước cuối bỏ qua mọi giới hạn, không có trần chung, cảnh chữ có sẵn không

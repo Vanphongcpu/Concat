@@ -577,7 +577,7 @@ def bad_day(screen, exe, work, out, logs, config, minutes):
     project(where)
     may_chu_gia.MUTE.update({"gemini-3.8-flash": 999, "gpt-6-luna": 2})
     os.environ["CONCAT_THU_ROBOT"] = str(work / "robot.txt")
-    say("bài dài, shop chậm liên tục, YouTube chặn từ video thứ 21")
+    say("bài dài, shop chậm liên tục, YouTube chặn từ trang thứ 9")
     run(screen, exe, where, out, logs, minutes, "-bai-dai", script)
     text = read(newest(logs))
     count = len(set(re.findall(r"passage (\d+): [A-Z][a-z]+, ", text)))
@@ -586,6 +586,10 @@ def bad_day(screen, exe, work, out, logs, config, minutes):
     check(count > 30, f"bài có {count} đoạn")
     check(mute >= 3, f"shop im {mute} lần")
     refused = text.count("not a bot")
+    # The trial's own: a day on which nobody is turned away proves nothing.
+    robot = pathlib.Path(os.environ["CONCAT_THU_ROBOT"])
+    opened = len(robot.read_text(encoding="utf-8").splitlines()) if robot.is_file() else 0
+    check(opened > 8, f"bài thử có tới lúc bị chặn, đã mở {opened} trang video")
     check("takes this for a robot" in text, "nhận ra là YouTube đang chặn")
     check(4 <= refused <= 20, f"YouTube chặn thì nghỉ hỏi, chỉ bị từ chối {refused} lần")
     check(": Gone" not in text, "không lần nào coi model là đã mất")

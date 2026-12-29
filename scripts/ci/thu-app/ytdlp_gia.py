@@ -26,7 +26,7 @@ robot = os.environ.get("CONCAT_THU_ROBOT")
 if robot and "watch?v=" in url:
     with open(robot, "a", encoding="utf-8") as told:
         told.write(url + "\n")
-    if len(pathlib.Path(robot).read_text(encoding="utf-8").splitlines()) > 20:
+    if len(pathlib.Path(robot).read_text(encoding="utf-8").splitlines()) > 8:
         sys.stderr.buffer.write(b"ERROR: [youtube] x: Sign in to confirm you\x92re not a bot. Use --cookies\n")
         sys.exit(1)
 if "watch?v=" in url:
