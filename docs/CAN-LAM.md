@@ -52,6 +52,10 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
 - [x] (29) Mở đầu ưu tiên hình động trong 20 giây (trước là 15)
 - [x] (29) Cảnh chỉ dựa vào tên video mới coi là đúng: mỗi video một cảnh, ở mọi vòng
 - [x] (29) Chọn bài báo xét cả chú thích ảnh đầu bài; bài không có chú thích thì không bị trừ
+- [ ] (Bản 30, lỗi đo được ở bản 29, làm trước) Câu hỏi rớt mạng sau khi chờ lâu thì hỏi tiếp model khác, không bỏ luôn. Bài thử phải giả đúng kiểu rớt này
+- [ ] (Bản 30, lỗi đo được ở bản 29, làm trước) Không đoạn nào được để trống: hết cách thì ảnh, trang báo, thẻ chữ, sau cùng là kéo dài cảnh bên cạnh
+- [ ] (Bản 30, lỗi đo được ở bản 29) Video đã bị loại cho một đoạn thì không nhận lại cho chính đoạn đó
+- [ ] (Bản 30, lỗi đo được ở bản 29) Không quá 2 thẻ chữ liền nhau: bản 29 có 3 thẻ, 20,6 giây
 - [ ] (Bản 30) Giảm token, làm sau khi có nhật ký bản 29, mỗi lần một việc và so lại chất lượng. Mốc so: 22,5 nghìn token một đoạn, 61 % đoạn dùng được ngay
   - [ ] Đo trước: cộng token theo từng loại câu hỏi (chọn khung, đọc báo, soát cảnh, chia bài) từ nhật ký; ghi thêm số token shop báo là đã nhớ sẵn, nếu có
   - [ ] Chọn khung: gửi 5-6 tấm sáng giá nhất trước, còn đoạn chưa có cảnh tốt mới gửi các tấm sau (nay gửi tới 14 tấm một lượt; câu duy nhất đọc được số là 21,6 nghìn token, cả bài có 21 câu)
@@ -60,6 +64,8 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
   - [ ] Chờ gộp cảnh ở lượt soát 2 và 3: lượt đầu đã gộp tới 6 cảnh, các lượt sau thường chỉ 1-3 cảnh một câu; gộp thêm thì phải chờ lâu hơn, cân với thời gian
 - [ ] (Bản 30, người dùng đề nghị) Chia đoạn và viết từ khóa bằng model việc khó; nay model việc thường làm theo 4 phần cùng lúc, model việc khó chỉ đọc lại cả bài.
       Thử trước: cùng một bài cho hai model chia, so chỗ cắt câu, từ khóa, tên nước. Phải có đường lui sang model việc thường: model mạnh viết dài hay chậm (bản 26 từng kẹt ở bước này)
+- [ ] (Bản 30) Đổi tên hiển thị và biểu tượng của app: logo HBH (Hiểu Biết Hơn), lấy hình ghép nhiều màu trong ảnh người dùng gửi. Tên HBHStudio (xem mục dưới) hỏi lại người dùng cho chắc.
+      Cho xem biểu tượng trước khi đưa vào. Giữ nguyên thư mục dữ liệu và mã cài đặt, thử cài đè bản 29: không thành hai app, khóa và dự án còn nguyên
 - [ ] (Bản 30, người dùng đã chốt) Mục API chỉ còn hai ô, ô nào cũng dán được nhiều khóa:
       (1) **Khóa API chính hãng**: dán là dùng, app nhìn dạng khóa mà biết Gemini, OpenAI hay Claude, tự điền địa chỉ và model; không chắc thì hỏi một câu, không đoán bừa.
       Khóa Gemini miễn phí và trả tiền trông giống nhau: mặc định coi là miễn phí, có nút tích "khóa trả tiền" ở từng khóa.

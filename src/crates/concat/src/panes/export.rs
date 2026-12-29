@@ -795,35 +795,39 @@ impl ExportPane {
                 AudioMode::Wav => "WAV · PCM 16-bit".into(),
                 AudioMode::Mp3 | AudioMode::M4a => format!(
                     "{} {} kbps",
-                    if self.audio == AudioMode::Mp3 { "MP3" } else { "AAC" },
+                    if self.audio == AudioMode::Mp3 {
+                        "MP3"
+                    } else {
+                        "AAC"
+                    },
                     self.audio.kbps(self.sound_kbps).unwrap_or(0)
                 )
                 .into(),
                 AudioMode::Video => {
-                // "HEVC 10-bit · hardware": the standard, the depth when it
-                // is the deeper one, and whether the platform's own encoder
-                // will be doing it.
-                let codec = self.codec(studio);
-                let mut words = vec![codec.label().to_owned()];
-                if self.deep(studio) {
-                    words.push("10-bit".to_owned());
-                }
-                if self.hdr(studio) {
-                    words.push(
-                        match frame.color {
-                            ColorSpace::Pq => "PQ",
-                            _ => "HLG",
-                        }
-                        .to_owned(),
-                    );
-                }
-                if codec
-                    .hardware_encoded_known(true, self.deep(studio))
-                    .unwrap_or(false)
-                {
-                    words.push(format!("· {}", t("export.hardware")));
-                }
-                words.join(" ").into()
+                    // "HEVC 10-bit · hardware": the standard, the depth when it
+                    // is the deeper one, and whether the platform's own encoder
+                    // will be doing it.
+                    let codec = self.codec(studio);
+                    let mut words = vec![codec.label().to_owned()];
+                    if self.deep(studio) {
+                        words.push("10-bit".to_owned());
+                    }
+                    if self.hdr(studio) {
+                        words.push(
+                            match frame.color {
+                                ColorSpace::Pq => "PQ",
+                                _ => "HLG",
+                            }
+                            .to_owned(),
+                        );
+                    }
+                    if codec
+                        .hardware_encoded_known(true, self.deep(studio))
+                        .unwrap_or(false)
+                    {
+                        words.push(format!("· {}", t("export.hardware")));
+                    }
+                    words.join(" ").into()
                 }
             },
             size_chosen: bytes(self.size_bytes(studio)).into(),
@@ -845,7 +849,10 @@ impl ExportPane {
             // The average the file came to, sound and all, over its
             // length: what was written, to set beside what was asked.
             done_mbps: if self.written_bytes > 0 {
-                format!("{:.1}", self.written_bytes as f32 * 8.0 / studio.duration().max(0.001) / 1_000_000.0)
+                format!(
+                    "{:.1}",
+                    self.written_bytes as f32 * 8.0 / studio.duration().max(0.001) / 1_000_000.0
+                )
             } else {
                 String::new()
             }
@@ -928,7 +935,12 @@ impl AudioMode {
 /// upload rung for the frame, or the footage's own richness
 /// (`footage_bpp`, see [`footage_bpp`]) where that is more, up to twice
 /// the rung. Rounded to half a megabit.
-fn recommended_kbps((width, height): (u32, u32), fps: f32, factor: f32, footage_bpp: Option<f32>) -> u32 {
+fn recommended_kbps(
+    (width, height): (u32, u32),
+    fps: f32,
+    factor: f32,
+    footage_bpp: Option<f32>,
+) -> u32 {
     let rung = match width.min(height) {
         0..=480 => 2_500.0,
         481..=720 => 5_000.0,

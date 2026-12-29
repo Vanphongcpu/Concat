@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::exam;
-use crate::gemini::{Compared, Key, Trouble};
+use crate::gemini::{Compared, Key, Maker, Trouble};
 
 const FILE: &str = "shop.json";
 /// What the tests of a week may take at the most, as the shop counts it.
@@ -208,6 +208,11 @@ pub struct Shop {
     declined: Vec<Pair>,
 }
 
+/// Where what is known of the shop at `base` is kept.
+fn file_of(base: &str) -> String {
+    format!("shop-{:016x}.json", crate::media::fnv1a(base.as_bytes()))
+}
+
 /// The day it is, from the first of 1970.
 pub fn today() -> u64 {
     std::time::SystemTime::now()
@@ -218,15 +223,21 @@ pub fn today() -> u64 {
 impl Shop {
     /// What is kept of the shop at `base`; nothing of another.
     pub fn of(config: &Path, base: &str) -> Shop {
-        let held = std::fs::read(config.join(FILE))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Shop>(&bytes).ok());
-        match held {
-            Some(shop) if shop.of == base => shop,
-            held => Shop {
+        let read = |file: &str| {
+            std::fs::read(config.join(file))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Shop>(&bytes).ok())
+        };
+        let last = read(FILE);
+        if let Some(shop) = last.clone().filter(|shop| shop.of == base) {
+            return shop;
+        }
+        match read(&file_of(base)).filter(|shop| shop.of == base) {
+            Some(shop) => shop,
+            None => Shop {
                 of: base.to_owned(),
                 // What the user set is the user's, whichever shop it is.
-                allowance: held.and_then(|shop| shop.allowance),
+                allowance: last.and_then(|shop| shop.allowance),
                 ..Shop::default()
             },
         }
@@ -241,11 +252,16 @@ impl Shop {
     pub fn save(&self, config: &Path) {
         let written = serde_json::to_vec_pretty(self).map_err(|error| error.to_string());
         let done = written.and_then(|bytes| {
-            let beside = config.join(format!("{FILE}.new"));
-            std::fs::create_dir_all(config)
-                .and_then(|()| std::fs::write(&beside, bytes))
-                .and_then(|()| std::fs::rename(&beside, config.join(FILE)))
-                .map_err(|error| error.to_string())
+            // One of its own, for there may be several shops, and the one that
+            // was there before there were.
+            std::fs::create_dir_all(config).map_err(|error| error.to_string())?;
+            for file in [file_of(&self.of).as_str(), FILE] {
+                let beside = config.join(format!("{file}.new"));
+                std::fs::write(&beside, &bytes)
+                    .and_then(|()| std::fs::rename(&beside, config.join(file)))
+                    .map_err(|error| error.to_string())?;
+            }
+            Ok(())
         });
         if let Err(why) = done {
             log::warn!("shop: not kept: {why}");
@@ -564,7 +580,8 @@ impl Shop {
 /// What the shop tells everybody of its models, on its own first page: a
 /// list as programs write them, among all else. Nothing where it has none.
 pub fn told_by(key: &Key) -> Vec<Sold> {
-    let Some(base) = key.shop() else {
+    // Those who make models tell nobody there what they count.
+    let Some(base) = key.shop().filter(|base| Maker::at(base).is_none()) else {
         return Vec::new();
     };
     let Some(root) = root_of(base) else {

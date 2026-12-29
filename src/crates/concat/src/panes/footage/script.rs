@@ -985,7 +985,7 @@ impl FootagePane {
         }
         let keys = studio.prefs.gemini();
         if keys.is_empty() || text.trim().is_empty() {
-            let none = studio.prefs.keys(Service::Gemini).is_empty();
+            let none = studio.prefs.ai_keys.is_empty();
             let why = if none {
                 "footage.geminiNoKey"
             } else {

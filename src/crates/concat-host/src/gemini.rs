@@ -71,6 +71,93 @@ pub enum Way {
     Relay(String),
 }
 
+/// Where OpenAI and Anthropic are asked with keys of their own.
+pub const OPENAI: &str = "https://api.openai.com/v1";
+/// The same of Anthropic.
+pub const CLAUDE: &str = "https://api.anthropic.com/v1";
+
+/// Who a key was bought of, where that is whoever makes the models.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Maker {
+    /// Google, whose keys go nowhere else.
+    Google,
+    /// OpenAI.
+    OpenAi,
+    /// Anthropic.
+    Claude,
+}
+
+impl Maker {
+    /// As the page numbers them.
+    pub const ALL: [Maker; 3] = [Maker::Google, Maker::OpenAi, Maker::Claude];
+
+    /// Whose `key` looks to be; none where it looks like nobody's. Only a
+    /// guess: many a shop's begin as OpenAI's do.
+    pub fn of(key: &str) -> Option<Maker> {
+        if key.starts_with("AIza") || key.starts_with("AQ.") {
+            Some(Maker::Google)
+        } else if key.starts_with("sk-ant-") {
+            Some(Maker::Claude)
+        } else if key.starts_with("sk-") {
+            Some(Maker::OpenAi)
+        } else {
+            None
+        }
+    }
+
+    /// Whose server is at `base`; none for a shop's.
+    pub fn at(base: &str) -> Option<Maker> {
+        Maker::ALL.into_iter().find(|maker| maker.base() == base)
+    }
+
+    /// Where its keys go; nothing for Google's, which need no telling.
+    pub fn base(self) -> &'static str {
+        match self {
+            Maker::Google => "",
+            Maker::OpenAi => OPENAI,
+            Maker::Claude => CLAUDE,
+        }
+    }
+
+    /// What it is called on the page.
+    pub fn name(self) -> &'static str {
+        match self {
+            Maker::Google => "Gemini",
+            Maker::OpenAi => "OpenAI",
+            Maker::Claude => "Claude",
+        }
+    }
+
+    /// Which of the models `there` to begin with, for what is ordinary and
+    /// for what is hard: the newest of its quick ones and of the next.
+    pub fn first(self, there: &[String]) -> Option<(String, String)> {
+        let newest = |kind: &str| {
+            (there.iter())
+                .filter(|name| name.split('-').any(|part| part == kind))
+                .max_by_key(|name| (edition(name), std::cmp::Reverse(name.len())))
+                .cloned()
+        };
+        let (quick, deep) = match self {
+            Maker::Google => return None,
+            Maker::OpenAi => ("luna", "sol"),
+            Maker::Claude => ("haiku", "sonnet"),
+        };
+        let quick = newest(quick)?;
+        let deep = newest(deep).unwrap_or_else(|| quick.clone());
+        Some((quick, deep))
+    }
+}
+
+/// The numbers in a model's name that say which edition it is; the day it was
+/// made is none of them.
+fn edition(name: &str) -> Vec<u32> {
+    (name.split(['-', '.']))
+        .filter_map(|part| part.parse::<u32>().ok())
+        // A year, and the month and the day after it.
+        .take_while(|part| *part < 1000)
+        .collect()
+}
+
 /// In what order the user's keys are used, where there are several kinds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Order {
@@ -131,22 +218,28 @@ impl Key {
     #[must_use]
     pub fn named(self, names: &str) -> Key {
         Key {
-            named: names_of(names),
+            named: self.names_of(names),
             ..self
         }
+    }
+
+    /// Whoever makes models sells their own alone: none of those that are
+    /// known of shops stands in there.
+    fn names_of(&self, names: &str) -> &'static [&'static str] {
+        names_of(names, self.shop().and_then(Maker::at).is_none())
     }
 
     /// Asked for `names` where a question is hard: what the whole is to show,
     /// and a second look at what the others were not sure of.
     #[must_use]
     pub fn hard(self, names: &str) -> Key {
-        let hard = (!names.trim().is_empty()).then(|| names_of(names));
+        let hard = (!names.trim().is_empty()).then(|| self.names_of(names));
         Key { hard, ..self }
     }
 
     /// Asked for `model` and for no other.
     fn only(&self, model: &str) -> Key {
-        let named = &names_of(model)[..1];
+        let named = &self.names_of(model)[..1];
         Key {
             named,
             hard: None,
@@ -214,7 +307,7 @@ impl From<&str> for Key {
 
 /// `names` and after them those that are known, kept for good: a narration
 /// or a hundred are asked with the same few.
-fn names_of(names: &str) -> &'static [&'static str] {
+fn names_of(names: &str, shop: bool) -> &'static [&'static str] {
     static HELD: std::sync::Mutex<Vec<(String, &'static [&'static str])>> =
         std::sync::Mutex::new(Vec::new());
     let fits = |name: &&str| {
@@ -232,7 +325,7 @@ fn names_of(names: &str) -> &'static [&'static str] {
     let mut held = HELD
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let of = own.join(",");
+    let of = format!("{shop} {}", own.join(","));
     if let Some((_, names)) = held.iter().find(|(held, _)| *held == of) {
         return names;
     }
@@ -241,7 +334,7 @@ fn names_of(names: &str) -> &'static [&'static str] {
         all.push(Box::leak(name.to_owned().into_boxed_str()));
     }
     for name in RELAYED {
-        if !all.contains(&name) {
+        if shop && !all.contains(&name) {
             all.push(name);
         }
     }
@@ -343,10 +436,13 @@ fn asked_in_turn(weight: Weight, keys: &[Key], films: bool) -> Vec<Group<'_>> {
         of(|way| matches!(way, Way::Relay(_)))
     };
     let order = keys.first().map(|key| key.order).unwrap_or_default();
-    let shops = relay.first().map_or(&RELAYED[..], |key| match weight {
+    // One seller's models are not another's: each is a group of its own,
+    // made below of the one that stands for them all.
+    let models_of = |key: &Key| match weight {
         Weight::Deep | Weight::Judge => key.hard.unwrap_or(key.named),
         _ => key.named,
-    });
+    };
+    let shops = &RELAYED[..];
     let strong: &'static [&'static str] = if weight == Weight::Chosen {
         &CHOOSERS
     } else {
@@ -405,7 +501,22 @@ fn asked_in_turn(weight: Weight, keys: &[Key], films: bool) -> Vec<Group<'_>> {
         ],
     };
     groups.retain(|(keys, _)| !keys.is_empty());
-    groups
+    let mut apart: Vec<Group<'_>> = Vec::new();
+    for (keys, models) in groups {
+        if !keys[0].is_relayed() {
+            apart.push((keys, models));
+            continue;
+        }
+        let from = apart.len();
+        for key in keys {
+            let held = (apart[from..].iter_mut()).find(|(held, _)| held[0].way == key.way);
+            match held {
+                Some((held, _)) => held.push(key),
+                None => apart.push((vec![key], models_of(key))),
+            }
+        }
+    }
+    apart
 }
 
 /// How much hangs on a question, and the model that answered last, which is
@@ -1474,7 +1585,12 @@ pub fn on_offer(key: &Key) -> Vec<String> {
         return Vec::new();
     };
     let root = less(base, &["/", "/v1"]);
-    let mut asked = vec![format!("{base}/models")];
+    let road = Road::all(base)[0];
+    let mut asked = vec![match road {
+        // Twenty at a time else, the newest first.
+        Road::Claude => format!("{base}/models?limit=1000"),
+        _ => format!("{base}/models"),
+    }];
     if root == *base {
         asked.push(format!("{root}/v1/models"));
     }
@@ -1484,7 +1600,7 @@ pub fn on_offer(key: &Key) -> Vec<String> {
             Duration::from_secs(10),
             Duration::from_secs(20),
             crate::net::Trust::System,
-            &|request| request.set("Authorization", &format!("Bearer {}", key.secret.trim())),
+            &|request| road.opened(request, key.secret.trim()),
         );
         let whole = (answer.ok())
             .and_then(|response| response.into_string().ok())
@@ -4315,10 +4431,31 @@ enum Road {
     /// The same where that ends in no version.
     OpenAiV1,
     Google,
+    /// Anthropic itself, in its own way: no shop is asked so.
+    Claude,
 }
 
 impl Road {
-    const ALL: [Road; 3] = [Road::OpenAi, Road::OpenAiV1, Road::Google];
+    /// The ways to try of whoever is at `base`: those who make models have
+    /// one, and a key of theirs is sent nowhere else.
+    fn all(base: &str) -> &'static [Road] {
+        match Maker::at(base) {
+            Some(Maker::OpenAi) => &[Road::OpenAi],
+            Some(Maker::Claude) => &[Road::Claude],
+            _ => &[Road::OpenAi, Road::OpenAiV1, Road::Google],
+        }
+    }
+
+    /// `request` with the key where this way has it.
+    fn opened(self, request: ureq::Request, key: &str) -> ureq::Request {
+        match self {
+            Road::Claude => (request.set("x-api-key", key)).set("anthropic-version", "2023-06-01"),
+            Road::Google => {
+                (request.set("Authorization", &format!("Bearer {key}"))).set("x-goog-api-key", key)
+            }
+            Road::OpenAi | Road::OpenAiV1 => request.set("Authorization", &format!("Bearer {key}")),
+        }
+    }
 
     /// Where a question to `model` goes; none where another way is the same.
     fn url(self, base: &str, model: &str) -> Option<String> {
@@ -4330,6 +4467,7 @@ impl Road {
                 Some(format!("{root}/v1/chat/completions")).filter(|url| *url != first)
             }
             Road::Google => Some(format!("{root}/v1beta/models/{model}:generateContent")),
+            Road::Claude => Some(format!("{base}/messages")),
         }
     }
 }
@@ -4355,7 +4493,7 @@ fn ask_relay(
         (held.iter().find(|(of, _)| of == base)).map(|(_, road)| *road)
     };
     let mut why: Option<Trouble> = None;
-    for road in Road::ALL {
+    for road in Road::all(base).iter().copied() {
         if known.is_some_and(|known| known != road) {
             continue;
         }
@@ -4370,9 +4508,17 @@ fn ask_relay(
                 json!({"contents": contents}),
             ]
         } else {
-            let plain = as_openai(model, contents);
-            let mut thought = plain.clone();
-            thought["reasoning_effort"] = json!(weight.effort());
+            let (plain, thought) = if road == Road::Claude {
+                let plain = as_claude(model, contents);
+                let mut thought = plain.clone();
+                thought["output_config"] = json!({"effort": weight.effort()});
+                (plain, thought)
+            } else {
+                let plain = as_openai(model, contents);
+                let mut thought = plain.clone();
+                thought["reasoning_effort"] = json!(weight.effort());
+                (plain, thought)
+            };
             // One that would not hear of it is not told again.
             let heard = !DEAF
                 .lock()
@@ -4446,6 +4592,25 @@ fn as_openai(model: &str, contents: &Value) -> Value {
     json!({"model": model, "stream": false, "messages": [{"role": "user", "content": content}]})
 }
 
+/// The same as Anthropic has them.
+fn as_claude(model: &str, contents: &Value) -> Value {
+    let parts = contents[0]["parts"].as_array().cloned().unwrap_or_default();
+    let content: Vec<Value> = (parts.iter())
+        .filter_map(|part| {
+            if let Some(text) = part["text"].as_str() {
+                return Some(json!({"type": "text", "text": text}));
+            }
+            let picture = &part["inlineData"];
+            let (kind, data) = (picture["mimeType"].as_str()?, picture["data"].as_str()?);
+            Some(json!({"type": "image", "source": {
+                "type": "base64", "media_type": kind, "data": data,
+            }}))
+        })
+        .collect();
+    // What it thinks counts against the most it may write.
+    json!({"model": model, "max_tokens": 16_000, "messages": [{"role": "user", "content": content}]})
+}
+
 fn send_relay(
     url: &str,
     key: &str,
@@ -4460,13 +4625,7 @@ fn send_relay(
         Duration::from_secs(15),
         Duration::from_secs(patience),
         crate::net::Trust::System,
-        &|request| {
-            let request = request.set("Authorization", &format!("Bearer {key}"));
-            match road {
-                Road::Google => request.set("x-goog-api-key", key),
-                Road::OpenAi | Road::OpenAiV1 => request,
-            }
-        },
+        &|request| road.opened(request, key),
         &body.to_string(),
     );
     let response = match answer {
@@ -4501,6 +4660,28 @@ fn send_relay(
             .filter(|part| part["thought"] != true)
             .filter_map(|part| part["text"].as_str())
             .collect::<String>()
+        }
+        Road::Claude => {
+            let used = &whole["usage"];
+            let read = [
+                "input_tokens",
+                "cache_creation_input_tokens",
+                "cache_read_input_tokens",
+            ]
+            .iter()
+            .filter_map(|of| used[*of].as_u64())
+            .sum::<u64>();
+            count(
+                &name,
+                &json!({"promptTokenCount": read, "candidatesTokenCount": used["output_tokens"]}),
+            );
+            if whole["stop_reason"] == "refusal" {
+                return Err(Trouble::Refused);
+            }
+            (whole["content"].as_array().into_iter().flatten())
+                .filter(|part| part["type"] == "text")
+                .filter_map(|part| part["text"].as_str())
+                .collect::<String>()
         }
         Road::OpenAi | Road::OpenAiV1 => {
             let used = &whole["usage"];
@@ -4572,16 +4753,16 @@ fn refusal_relayed(code: u16, said: &str) -> Trouble {
 /// minute of each model, and one asked too soon is one lost. What is paid
 /// for is held to far less.
 fn paced(key: &Key, model: &'static str, stop: &AtomicBool) {
-    static NEXT: std::sync::Mutex<Vec<(u8, &str, std::time::Instant)>> =
+    static NEXT: std::sync::Mutex<Vec<(u64, &str, std::time::Instant)>> =
         std::sync::Mutex::new(Vec::new());
     if cfg!(test) {
         return;
     }
-    let (of, apart) = match key.way {
+    let (of, apart) = match &key.way {
         Way::Free => (0, 4200),
         Way::Paid => (1, 400),
         // Sixty a minute, whatever is asked: of all its models together.
-        Way::Relay(_) => (2, 1100),
+        Way::Relay(base) => (crate::media::fnv1a(base.as_bytes()), 1100),
     };
     let model = if key.is_relayed() { "" } else { model };
     let turn = {
@@ -5606,6 +5787,87 @@ mod tests {
     }
 
     #[test]
+    fn whose_a_key_is_is_told_by_how_it_begins() {
+        assert_eq!(Maker::of("AIzaSy-x"), Some(Maker::Google));
+        assert_eq!(Maker::of("sk-ant-api03-x"), Some(Maker::Claude));
+        assert_eq!(Maker::of("sk-proj-x"), Some(Maker::OpenAi));
+        assert_eq!(Maker::of("star-x"), None);
+        assert_eq!(Maker::at(OPENAI), Some(Maker::OpenAi));
+        assert_eq!(Maker::at("https://a.vn/v1"), None);
+    }
+
+    #[test]
+    fn the_newest_quick_one_and_the_next_are_begun_with() {
+        let there = |names: &[&str]| {
+            names
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect::<Vec<_>>()
+        };
+        let held = there(&[
+            "claude-haiku-4-5-20251001",
+            "claude-3-5-haiku-20241022",
+            "claude-sonnet-4-6",
+            "claude-sonnet-5",
+            "claude-opus-4-8",
+        ]);
+        let pair = Maker::Claude.first(&held).expect("a pair");
+        assert_eq!(pair.0, "claude-haiku-4-5-20251001");
+        assert_eq!(pair.1, "claude-sonnet-5");
+        let held = there(&["gpt-6-luna", "gpt-6-sol", "gpt-6-luna-2026-08-01", "tts-1"]);
+        let pair = Maker::OpenAi.first(&held).expect("a pair");
+        assert_eq!(pair, ("gpt-6-luna".to_owned(), "gpt-6-sol".to_owned()));
+        assert!(Maker::OpenAi.first(&there(&["tts-1"])).is_none());
+    }
+
+    #[test]
+    fn a_key_of_a_maker_goes_nowhere_else_and_for_its_own_models() {
+        assert_eq!(Road::all(OPENAI), [Road::OpenAi]);
+        assert_eq!(Road::all(CLAUDE), [Road::Claude]);
+        assert_eq!(Road::all("https://a.vn/v1").len(), 3);
+        assert_eq!(
+            Road::Claude.url(CLAUDE, "m").as_deref(),
+            Some("https://api.anthropic.com/v1/messages")
+        );
+        let key = (Key::relay("k", CLAUDE).expect("a key"))
+            .named("one")
+            .hard("two");
+        let shop = Key::relay("s", "https://a.vn/v1")
+            .expect("a key")
+            .named("three");
+        let again = Key::relay("t", "https://a.vn/v1")
+            .expect("a key")
+            .named("three");
+        let keys = [shop, key, again];
+        let asked = asked_in_turn(Weight::Deep, &keys, false);
+        assert_eq!(asked.len(), 2, "each seller by itself");
+        assert_eq!(asked[0].0.len(), 2);
+        assert_eq!(asked[0].1[0], "three");
+        assert_eq!(asked[1].1, ["two"], "and none of a shop's");
+    }
+
+    #[test]
+    fn anthropic_is_asked_and_heard_in_its_own_way() {
+        let said = json!({"content": [{"type": "thinking", "thinking": ""},
+            {"type": "text", "text": "{\"passages\": []}"}], "stop_reason": "end_turn",
+            "usage": {"input_tokens": 7, "output_tokens": 3}});
+        let no = json!({"content": [], "stop_reason": "refusal", "usage": {}});
+        let (at, asked) = server(vec![(200, said.to_string()), (200, no.to_string())]);
+        let contents = json!([{"parts": [{"text": "xem"},
+            {"inlineData": {"mimeType": "image/jpeg", "data": "QUJD"}}]}]);
+        let body = as_claude("m", &contents);
+        assert_eq!(body["messages"][0]["content"][1]["source"]["data"], "QUJD");
+        assert!(body["max_tokens"].as_u64().is_some_and(|most| most > 0));
+        let url = format!("{at}/v1/messages");
+        let ask = || send_relay(&url, "a-key", "m", Road::Claude, &body, 5);
+        assert_eq!(ask().expect("answered"), "{\"passages\": []}");
+        assert_eq!(ask(), Err(Trouble::Refused));
+        let asked = asked.lock().expect("held")[0].to_lowercase();
+        assert!(asked.contains("x-api-key: a-key") && asked.contains("anthropic-version: "));
+        assert!(!asked.contains("bearer"));
+    }
+
+    #[test]
     fn nobody_is_looked_for_whom_the_narration_does_not_name() {
         let script = crate::footage::heard("Bộ trưởng Phan Văn Giang đến Tokyo gặp ông Koizumi.");
         assert_eq!(
@@ -5673,9 +5935,9 @@ mod tests {
             url(Road::Google, "https://a.vn/v1").as_deref(),
             Some("https://a.vn/v1beta/models/m:generateContent")
         );
-        assert_eq!(names_of(" "), RELAYED);
+        assert_eq!(names_of(" ", true), RELAYED);
         assert_eq!(
-            names_of("gemini-4-pro, gemini-3.1-pro"),
+            names_of("gemini-4-pro, gemini-3.1-pro", true),
             ["gemini-4-pro", "gemini-3.1-pro", RELAYED[0], RELAYED[1]]
         );
         for told in [

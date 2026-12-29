@@ -2102,8 +2102,7 @@ export component MediaPane inherits Rectangle {
                         CategoryRow {
                             height: 26px;
                             label: "API";
-                            count: Footage.gemini-keys.length + Footage.bought-keys.length + Footage.relay-keys.length
-                                + Footage.pixabay-keys.length + Footage.pexels-keys.length;
+                            count: Footage.ai-count + Footage.pixabay-keys.length + Footage.pexels-keys.length;
                             current: Footage.shelf == 8;
                             clicked => { Footage.shelf-picked(8); }
                         }

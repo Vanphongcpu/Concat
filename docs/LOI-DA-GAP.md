@@ -208,9 +208,13 @@ trả lời; model có nhận ra hay không thì phải đo trên bài thật.
 - Câu nào cũng kèm 5000 chữ của bài: chưa xong nửa bài 85 đoạn đã hết 1,5 triệu token của khóa trung gian. Chỉ gửi thứ câu đó cần.
 - Mạng tới khóa trung gian đứt đúng một lần (bản 23, phút 73) mà cả bài dừng: 9 đoạn trống, bước lấp chỗ trống không chạy. Đứt thì
   hỏi lại, vẫn đứt thì chỉ bỏ bước đó; sáu lần liền mới dừng.
+- (Bản 29, chưa sửa) Shop nhận câu hỏi, im 151 giây rồi rớt kết nối. App coi "mất kết nối sau hơn 45 giây" là hết cách và trả lỗi luôn, không hỏi model kia
+  (`answered_by` trong `gemini.rs`). Cả 35 đoạn mất kế hoạch, bài không có trang báo nào. Bài thử cũ chỉ giả shop im hẳn và từ chối, chưa giả rớt giữa chừng.
 
 ## Cắt và xếp
-
+- (Bản 29, chưa sửa) Một đoạn trống 14,9 giây: cả 3 video tìm được bị loại vì sai thời gian, rồi không có gì thế vào.
+- (Bản 29, chưa sửa) Video tàu chiến bị loại hai lần cho một đoạn, lần sau vẫn được nhận cho chính đoạn đó.
+- (Bản 29, chưa sửa) Ba thẻ chữ liền nhau, 20,6 giây.
 - Kéo chậm dư một tẹo đẩy cảnh sau sang track khác. Tính theo độ dài đã làm tròn theo khung hình.
 - Trang tìm của báo: xem `robots.txt` trước. Quân đội nhân dân, Nghệ An cấm; chỉ Dân trí cho. Báo khác thì dùng RSS.
 - Chụp trang báo hai lần để dò chỗ bôi vàng: hình tải chậm làm hai ảnh khác nhau ở chỗ khác, app tưởng bôi khắp trang (VietNamNet). Bản 19 chỉ tính đúng màu vàng của app.

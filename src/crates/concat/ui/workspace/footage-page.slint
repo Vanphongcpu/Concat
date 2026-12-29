@@ -89,6 +89,21 @@ export struct KeyData {
     refused: bool,
 }
 
+/// One of the user's keys to an AI.
+export struct AiKeyData {
+    id: int,
+    /// Whose, and its last letters.
+    name: string,
+    /// Free or paid for, or the models it is used for.
+    detail: string,
+    on: bool,
+    google: bool,
+    paid: bool,
+    refused: bool,
+    /// There is one of its box before it.
+    can-rise: bool,
+}
+
 /// One of a shop's models: what is known of it, and whether it is to be put
 /// to the test.
 export struct ShopModelData {
@@ -169,18 +184,39 @@ export global Footage {
     in property <bool> has-video: true;
     /// A key is wanted.
     in property <bool> keyless;
-    in property <[KeyData]> gemini-keys;
-    in property <[KeyData]> bought-keys;
-    in property <[KeyData]> relay-keys;
-    /// Where the last of those go.
-    in property <string> relay-base;
-    callback relay-base-set(text: string);
-    /// What they call their models; empty for what is known.
-    in property <string> relay-models;
-    callback relay-models-set(text: string);
-    /// The one asked the few questions that are hard; empty for the same.
-    in property <string> relay-hard;
-    callback relay-hard-set(text: string);
+    // The keys to an AI: those of whoever makes the models, and those of
+    // shops that pass questions on.
+    in property <[AiKeyData]> ai-own;
+    in property <[AiKeyData]> ai-shops;
+    in property <int> ai-count;
+    /// Whose the key just pasted is, asked of the user; and whose it looks
+    /// to be: 0 Google's, 1 OpenAI's, 2 Anthropic's, -1 nobody's known.
+    in property <string> ai-question;
+    in property <int> ai-looks: -1;
+    /// 3 is a shop's, and 4 none of them.
+    callback ai-answered(who: int);
+    callback ai-pasted(text: string);
+    /// Where the next of a shop's goes, and one that waits for that.
+    in property <string> ai-address;
+    in property <string> ai-waiting;
+    callback ai-address-set(text: string);
+    callback ai-shop-pasted(text: string);
+    callback ai-used(id: int, on: bool);
+    callback ai-paid(id: int, on: bool);
+    callback ai-raised(id: int);
+    callback ai-removed(id: int);
+    callback ai-tried();
+    /// Whose models are shown, where they are, and which are used.
+    in property <[string]> ai-sellers;
+    in property <int> ai-seller;
+    in property <bool> ai-seller-is-shop;
+    in property <string> ai-seller-base;
+    callback ai-seller-picked(index: int);
+    callback ai-seller-moved(text: string);
+    in property <string> ai-models;
+    callback ai-models-set(text: string);
+    in property <string> ai-hard;
+    callback ai-hard-set(text: string);
     /// The shop's models by who makes them, what is new of them, what is
     /// offered in place of those in use, and what is on trial.
     in property <[ShopModelGroup]> model-groups;
@@ -202,12 +238,8 @@ export global Footage {
     in property <bool> trying;
     in property <string> tried;
     callback keys-tried(service: int);
-    /// Which kinds are used: 0 free, 1 paid for, 2 a shop's; and in what
-    /// order: 0 as each is best, 1 to pay least, 2 the best first.
-    in property <bool> uses-free: true;
-    in property <bool> uses-bought: true;
-    in property <bool> uses-relay: true;
-    callback keys-used(kind: int, on: bool);
+    /// In what order they are used: 0 as each is best, 1 to pay least, 2 the
+    /// best first.
     in property <int> keys-order;
     callback keys-ordered(order: int);
     /// There are keys, and none is to be used.
@@ -1372,44 +1404,7 @@ component Keys inherits VerticalLayout {
     }
     if root.keys.length > 0: Tries { service: root.service; }
     Words {
-        text: root.service == 0 ? I18n.t("footage.keysHint") : I18n.t("footage.libraryKeysHint");
-        color: Theme.fg-dim;
-    }
-}
-
-// Keys that were paid for: those held, room for one more, and a way to ask
-// whether they open anything.
-component Bought inherits VerticalLayout {
-    in property <int> service;
-    in property <[KeyData]> keys;
-    in property <string> paste;
-    in property <string> hint;
-    spacing: 6px;
-    for key[i] in root.keys: Listed {
-        text: key.tail;
-        remark: key.refused ? I18n.t("footage.keyRefused") : "";
-        removes: I18n.t("footage.forgetKey");
-        removed => { Footage.key-removed(root.service, i); }
-    }
-    Field {
-        technical: true;
-        secret: true;
-        placeholder: root.paste;
-        commits: true;
-        committed(text) => {
-            if (text != "") {
-                Footage.keys-added(root.service, text);
-            }
-        }
-    }
-    if root.keys.length > 0: Tries { service: root.service; }
-    if root.service == 3: Button {
-        label: I18n.t("footage.boughtPage");
-        glyph: Glyph.link;
-        clicked => { Footage.key-page(root.service); }
-    }
-    Words {
-        text: root.hint;
+        text: I18n.t("footage.libraryKeysHint");
         color: Theme.fg-dim;
     }
 }
@@ -1509,6 +1504,117 @@ component Choice inherits HorizontalLayout {
         text: root.text;
         opacity: root.idle ? 0.5 : 1;
     }
+}
+
+// One of the user's keys to an AI: whether it is used, before which others,
+// and out with it.
+component AiKeyRow inherits Rectangle {
+    in property <AiKeyData> key;
+    border-radius: Theme.r;
+    background: Theme.field;
+    VerticalLayout {
+        padding: 6px;
+        padding-left: 10px;
+        padding-right: 4px;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Check {
+                    checked: root.key.on;
+                    toggled(on) => { Footage.ai-used(root.key.id, on); }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: root.key.name;
+                    color: root.key.on ? Theme.fg : Theme.fg-dim;
+                    font-size: Theme.fs-sm;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.key.refused
+                        ? root.key.detail + " · " + I18n.t("footage.keyRefused") : root.key.detail;
+                    color: root.key.refused ? Theme.danger : Theme.fg-dim;
+                    font-size: Theme.fs-sm;
+                    wrap: word-wrap;
+                }
+            }
+            if root.key.can-rise: VerticalLayout {
+                alignment: center;
+                Mini {
+                    glyph: Glyph.chevron-up;
+                    label: I18n.t("footage.aiRaise");
+                    clicked => { Footage.ai-raised(root.key.id); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Mini {
+                    glyph: Glyph.trash;
+                    danger: true;
+                    label: I18n.t("footage.forgetKey");
+                    clicked => { Footage.ai-removed(root.key.id); }
+                }
+            }
+        }
+        if root.key.google: Choice {
+            text: I18n.t("footage.aiPaidTick");
+            on: root.key.paid;
+            toggled(on) => { Footage.ai-paid(root.key.id, on); }
+        }
+    }
+}
+
+// Whose the key just pasted is.
+component AiAsks inherits VerticalLayout {
+    spacing: 6px;
+    Note { text: Footage.ai-question; }
+    if Footage.ai-looks >= 0: HorizontalLayout {
+        spacing: 6px;
+        Button {
+            label: I18n.t("footage.aiYes");
+            primary: true;
+            clicked => { Footage.ai-answered(Footage.ai-looks); }
+        }
+        Button {
+            label: I18n.t("footage.aiShopKey");
+            clicked => { Footage.ai-answered(3); }
+        }
+        Button {
+            label: I18n.t("common.cancel");
+            clicked => { Footage.ai-answered(4); }
+        }
+    }
+    if Footage.ai-looks < 0: HorizontalLayout {
+        spacing: 6px;
+        for name[i] in ["Gemini", "OpenAI", "Claude"]: Button {
+            label: name;
+            clicked => { Footage.ai-answered(i); }
+        }
+    }
+    if Footage.ai-looks < 0: HorizontalLayout {
+        spacing: 6px;
+        Button {
+            label: I18n.t("footage.aiShopKey");
+            clicked => { Footage.ai-answered(3); }
+        }
+        Button {
+            label: I18n.t("common.cancel");
+            clicked => { Footage.ai-answered(4); }
+        }
+    }
+}
+
+component Heading inherits Text {
+    color: Theme.fg;
+    font-size: Theme.fs-prose;
+    font-weight: 600;
+    wrap: word-wrap;
 }
 
 // What YouTube is searched in, and the channels it is searched in first and
@@ -1691,73 +1797,72 @@ component ShopModels inherits VerticalLayout {
     }
 }
 
-// The keys to Gemini.
+// The keys to an AI, in two boxes, and how they are used.
 component GeminiPanel inherits VerticalLayout {
     spacing: 8px;
-    if Footage.gemini-keys.length == 0: Words { text: I18n.t("footage.geminiWanted"); }
-    if Footage.gemini-keys.length > 0: Words { text: I18n.t("footage.geminiReady"); }
+    if Footage.ai-count == 0: Words { text: I18n.t("footage.geminiWanted"); }
     if Footage.models-offer != "" || Footage.models-trial != "": ShopOffer { }
-    Keys {
-        service: 0;
-        name: "Gemini";
-        keys: Footage.gemini-keys;
-    }
-    Folded {
-        label: I18n.t1("footage.bought", Footage.bought-keys.length);
-        Bought {
-            service: 3;
-            keys: Footage.bought-keys;
-            paste: I18n.t("footage.boughtPaste");
-            hint: I18n.t("footage.boughtHint");
+
+    Heading { text: I18n.t("footage.aiOwn"); }
+    for key in Footage.ai-own: AiKeyRow { key: key; }
+    if Footage.ai-question != "": AiAsks { }
+    Field {
+        technical: true;
+        secret: true;
+        placeholder: I18n.t("footage.aiPaste");
+        commits: true;
+        committed(text) => {
+            if (text != "") {
+                Footage.ai-pasted(text);
+            }
         }
     }
-    Folded {
-        label: I18n.t1("footage.relay", Footage.relay-keys.length);
-        Field {
-            technical: true;
-            value: Footage.relay-base;
-            placeholder: I18n.t("footage.relayBase");
-            commits: true;
-            committed(text) => { Footage.relay-base-set(text); }
-        }
-        Field {
-            technical: true;
-            value: Footage.relay-models;
-            placeholder: I18n.t("footage.relayModels");
-            commits: true;
-            committed(text) => { Footage.relay-models-set(text); }
-        }
-        Field {
-            technical: true;
-            value: Footage.relay-hard;
-            placeholder: I18n.t("footage.relayHard");
-            commits: true;
-            committed(text) => { Footage.relay-hard-set(text); }
-        }
-        Bought {
-            service: 4;
-            keys: Footage.relay-keys;
-            paste: I18n.t("footage.relayPaste");
-            hint: I18n.t("footage.relayHint");
-        }
-        if Footage.relay-keys.length > 0: ShopModels { }
+    Button {
+        label: I18n.t1("footage.getKey", "Gemini");
+        glyph: Glyph.link;
+        clicked => { Footage.key-page(0); }
     }
-    Words { text: I18n.t("footage.keysMix"); }
-    Choice {
-        text: I18n.t1("footage.useFree", Footage.gemini-keys.length);
-        on: Footage.uses-free;
-        toggled(on) => { Footage.keys-used(0, on); }
+    Words {
+        text: I18n.t("footage.aiOwnHint");
+        color: Theme.fg-dim;
     }
-    Choice {
-        text: I18n.t1("footage.useBought", Footage.bought-keys.length);
-        on: Footage.uses-bought;
-        toggled(on) => { Footage.keys-used(1, on); }
+
+    Rectangle { height: 4px; }
+    Heading { text: I18n.t("footage.aiShop"); }
+    for key in Footage.ai-shops: AiKeyRow { key: key; }
+    if Footage.ai-waiting != "": Note { text: Footage.ai-waiting; }
+    Field {
+        technical: true;
+        value: Footage.ai-address;
+        placeholder: I18n.t("footage.relayBase");
+        commits: true;
+        committed(text) => { Footage.ai-address-set(text); }
     }
-    Choice {
-        text: I18n.t1("footage.useRelay", Footage.relay-keys.length);
-        on: Footage.uses-relay;
-        toggled(on) => { Footage.keys-used(2, on); }
+    Field {
+        technical: true;
+        secret: true;
+        placeholder: I18n.t("footage.relayPaste");
+        commits: true;
+        committed(text) => {
+            if (text != "") {
+                Footage.ai-shop-pasted(text);
+            }
+        }
     }
+    Words {
+        text: I18n.t("footage.relayHint");
+        color: Theme.fg-dim;
+    }
+
+    Rectangle { height: 4px; }
+    if Footage.ai-count > 0: Button {
+        block: true;
+        label: Footage.trying && Footage.tried-service == 0
+            ? I18n.t("footage.keyTrying") : I18n.t("footage.keyTry");
+        enabled: !Footage.trying;
+        clicked => { Footage.ai-tried(); }
+    }
+    if Footage.tried != "" && Footage.tried-service == 0: Note { text: Footage.tried; }
     if Footage.keys-off: Words {
         text: I18n.t("footage.keysOff");
         color: Theme.danger;
@@ -1774,6 +1879,37 @@ component GeminiPanel inherits VerticalLayout {
         color: Theme.fg-dim;
     }
     if Footage.keys-spent != "": Words { text: Footage.keys-spent; }
+
+    if Footage.ai-sellers.length > 0: Folded {
+        label: I18n.t("footage.aiAdvanced");
+        if Footage.ai-sellers.length > 1: Select {
+            options: Footage.ai-sellers;
+            current: Footage.ai-seller;
+            changed(index) => { Footage.ai-seller-picked(index); }
+        }
+        if Footage.ai-seller-is-shop: Words { text: I18n.t("footage.relayBase"); }
+        if Footage.ai-seller-is-shop: Field {
+            technical: true;
+            value: Footage.ai-seller-base;
+            commits: true;
+            committed(text) => { Footage.ai-seller-moved(text); }
+        }
+        Words { text: Footage.ai-seller-is-shop ? I18n.t("footage.relayModels") : I18n.t("footage.aiModels"); }
+        Field {
+            technical: true;
+            value: Footage.ai-models;
+            commits: true;
+            committed(text) => { Footage.ai-models-set(text); }
+        }
+        Words { text: I18n.t("footage.relayHard"); }
+        Field {
+            technical: true;
+            value: Footage.ai-hard;
+            commits: true;
+            committed(text) => { Footage.ai-hard-set(text); }
+        }
+        ShopModels { }
+    }
     Words {
         text: I18n.t("footage.geminiWarning");
         color: Theme.fg-dim;
@@ -2071,12 +2207,11 @@ component ScriptShelf inherits VerticalLayout {
         }
         Button {
             block: true;
-            label: I18n.t1("footage.keysHere", Footage.gemini-keys.length + Footage.bought-keys.length
-                + Footage.relay-keys.length + Footage.pixabay-keys.length + Footage.pexels-keys.length);
+            label: I18n.t1("footage.keysHere", Footage.ai-count + Footage.pixabay-keys.length + Footage.pexels-keys.length);
             glyph: Glyph.chevron-right;
             clicked => { Footage.shelf-picked(8); }
         }
-        if Footage.gemini-keys.length + Footage.bought-keys.length + Footage.relay-keys.length == 0: Words {
+        if Footage.ai-count == 0: Words {
             text: I18n.t("footage.geminiNone");
             color: Theme.danger;
         }

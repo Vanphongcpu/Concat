@@ -10,12 +10,14 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use concat_host::gemini::{self, Compared, Key};
+use concat_host::gemini::{self, Compared, Key, Maker};
 use concat_host::shop::{self, Family, Mark, Pair, Shop, Sold};
 
+use super::keys::{is_used, sellers};
 use super::{FootageMsg, FootagePane, apart};
 use crate::i18n::{t, tf};
 use crate::panes::Msg;
+use crate::prefs::Seller;
 use crate::studio::Studio;
 use crate::ui::{Footage, ShopModelData, ShopModelGroup};
 
@@ -24,13 +26,14 @@ use crate::ui::{Footage, ShopModelData, ShopModelGroup};
 pub enum ModelsMsg {
     /// The list is read again, asked for or because it is another day.
     Read,
+    /// Whose, what the key opens, and what the shop tells of it.
     Heard(String, Vec<String>, Vec<Sold>),
     Tick(String, bool),
     /// Those ticked are put to the test.
     Compare,
     /// One came to its end, unasked for or not.
     Tested(String, Compared, bool),
-    TestsOver,
+    TestsOver(String),
     Stop,
     Take,
     Decline,
@@ -52,21 +55,25 @@ fn first_of(names: &str) -> Option<&str> {
     (names.split([',', ';', ' ', '\n']).map(str::trim)).find(|name| !name.is_empty())
 }
 
-/// The models in use, for what is ordinary and for what is hard.
-fn used(studio: &Studio) -> Pair {
-    let ordinary = first_of(&studio.prefs.gemini_relay_models).unwrap_or(gemini::FIRST);
-    let hard = first_of(&studio.prefs.gemini_relay_hard).unwrap_or(ordinary);
+/// The models in use of whoever is at `base`, for what is ordinary and for
+/// what is hard.
+fn used(studio: &Studio, base: &str) -> Pair {
+    let own = Seller::default();
+    let seller = studio.prefs.seller(base).unwrap_or(&own);
+    let ordinary = first_of(&seller.models).unwrap_or(gemini::FIRST);
+    let hard = first_of(&seller.hard).unwrap_or(ordinary);
     Pair {
         ordinary: ordinary.to_owned(),
         hard: hard.to_owned(),
     }
 }
 
-/// A key to the shop, whether its keys are used or not.
-fn shop_key(studio: &Studio) -> Option<Key> {
-    let mut held = studio.prefs.clone();
-    held.gemini_off = [false; 3];
-    held.gemini().into_iter().find(Key::is_relayed)
+/// A key to whoever is at `base`, one that is used where there is one.
+fn key_to(studio: &Studio, base: &str) -> Option<Key> {
+    let held = (studio.prefs.ai_keys.iter())
+        .filter(|key| key.base == base)
+        .min_by_key(|key| key.off)?;
+    Key::relay(held.secret.clone(), base)
 }
 
 fn thousands(tokens: f64) -> String {
@@ -74,44 +81,83 @@ fn thousands(tokens: f64) -> String {
 }
 
 impl FootagePane {
-    /// What is known of the shop the key is of; none without one.
-    fn shop(&mut self, studio: &Studio) -> Option<&mut Shop> {
+    /// What is known of the shop at `base`.
+    fn shop(&mut self, base: &str) -> Option<&mut Shop> {
         let dirs = self.dirs.as_ref()?;
-        let base = shop_key(studio)?.shop()?.to_owned();
-        if self.shop.as_ref().is_none_or(|shop| !shop.is_of(&base)) {
-            self.shop = Some(Shop::of(&dirs.config, &base));
-        }
-        self.shop.as_mut()
+        let shop =
+            (self.shops.entry(base.to_owned())).or_insert_with(|| Shop::of(&dirs.config, base));
+        Some(shop)
     }
 
-    fn keep_shop(&self) {
-        if let (Some(shop), Some(dirs)) = (&self.shop, &self.dirs) {
+    fn keep_shop(&self, base: &str) {
+        if let (Some(shop), Some(dirs)) = (self.shops.get(base), &self.dirs) {
             shop.save(&dirs.config);
         }
     }
 
-    /// Whether the shop's list is of another day.
+    /// Whose list is of another day. Nothing is asked of anybody whose keys
+    /// are not to be used.
     pub(super) fn look_at_shop(&mut self, studio: &mut Studio) {
-        // Nothing is asked of a shop whose keys are not to be used.
-        if studio.prefs.gemini_off[2] || self.reading {
+        for base in sellers(studio) {
+            // What is known of them is shown all the same.
+            let read = self.shop(&base).and_then(|shop| shop.read);
+            if !is_used(studio, &base) {
+                continue;
+            }
+            let chosen = (studio.prefs.seller(&base))
+                .is_some_and(|seller| !seller.models.trim().is_empty())
+                || Maker::at(&base).is_none();
+            if read == Some(shop::today()) && chosen {
+                self.try_new(&base, studio);
+            } else {
+                self.read_list(&base, studio);
+            }
+        }
+    }
+
+    /// Reads which models whoever is at `base` has.
+    pub(super) fn read_list(&mut self, base: &str, studio: &Studio) {
+        let Some(key) = key_to(studio, base) else {
+            return;
+        };
+        if !self.reading.insert(base.to_owned()) {
             return;
         }
-        let read = match self.shop(studio) {
-            Some(shop) => shop.read,
-            None => return,
+        let base = base.to_owned();
+        apart(
+            move || (gemini::on_offer(&key), shop::told_by(&key)),
+            move |studio, (opens, told)| {
+                let msg = ModelsMsg::Heard(base, opens, told);
+                studio.handle(Msg::Footage(FootageMsg::Models(msg)));
+            },
+        );
+    }
+
+    /// Where whoever makes the models has none chosen yet: the newest quick
+    /// one, and the next for what is hard.
+    fn begin_with(&mut self, base: &str, there: &[String], studio: &mut Studio) {
+        let Some(maker) = Maker::at(base) else {
+            return;
         };
-        if read == Some(shop::today()) {
-            self.try_new(studio);
-        } else {
-            self.update_models(ModelsMsg::Read, studio);
+        if (studio.prefs.seller(base)).is_some_and(|seller| !seller.models.trim().is_empty()) {
+            return;
         }
+        let Some((models, hard)) = maker.first(there) else {
+            return;
+        };
+        log::info!("keys: {} is begun with {models} and {hard}", maker.name());
+        let dirs = studio.host.dirs.clone();
+        studio.prefs.change_ai(&dirs, |held| {
+            let seller = held.seller_mut(base);
+            (seller.models, seller.hard) = (models, hard);
+        });
     }
 
     /// Whatever the user wrote in the boxes: what is offered is held against
     /// that, and one that passed stands ready.
-    pub(super) fn models_changed(&mut self, by_hand: bool, studio: &mut Studio) {
-        let pair = used(studio);
-        let Some(shop) = self.shop(studio) else {
+    pub(super) fn models_changed(&mut self, base: &str, by_hand: bool, studio: &mut Studio) {
+        let pair = used(studio, base);
+        let Some(shop) = self.shop(base) else {
             return;
         };
         if by_hand {
@@ -119,34 +165,49 @@ impl FootagePane {
         }
         shop.weigh(&pair);
         let spare = shop.spare(&pair).unwrap_or_default();
-        self.keep_shop();
-        if studio.prefs.gemini_relay_spare != spare {
-            studio.prefs.gemini_relay_spare = spare;
-            studio.prefs.save(&studio.host.dirs);
+        self.keep_shop(base);
+        if (studio.prefs.seller(base)).is_none_or(|seller| seller.spare != spare) {
+            let dirs = studio.host.dirs.clone();
+            (studio.prefs).change_ai(&dirs, |held| held.seller_mut(base).spare = spare);
         }
     }
 
-    fn use_pair(&mut self, pair: &Pair, studio: &mut Studio) {
+    fn use_pair(&mut self, base: &str, pair: &Pair, studio: &mut Studio) {
         // What the user left empty stays so where it comes to the same.
-        if used(studio).ordinary != pair.ordinary {
-            pair.ordinary
-                .clone_into(&mut studio.prefs.gemini_relay_models);
-        }
-        if used(studio).hard != pair.hard {
-            pair.hard.clone_into(&mut studio.prefs.gemini_relay_hard);
-        }
-        studio.prefs.save(&studio.host.dirs);
+        let was = used(studio, base);
+        let dirs = studio.host.dirs.clone();
+        studio.prefs.change_ai(&dirs, |held| {
+            let seller = held.seller_mut(base);
+            // The hard one was the ordinary one where none was written.
+            if was.ordinary != pair.ordinary {
+                pair.ordinary.clone_into(&mut seller.models);
+            }
+            if first_of(&seller.hard).unwrap_or(&pair.ordinary) != pair.hard {
+                pair.hard.clone_into(&mut seller.hard);
+            }
+        });
         for model in [&pair.ordinary, &pair.hard] {
             gemini::fared(model);
         }
-        self.models_changed(false, studio);
+        self.models_changed(base, false, studio);
     }
 
-    fn put_to_test(&mut self, models: Vec<String>, unasked: bool, studio: &Studio) {
-        let Some(key) = shop_key(studio) else {
+    /// Whose offer or trial is shown: whose models are, or else the first
+    /// there is one of.
+    fn offering(&self, studio: &Studio) -> Option<String> {
+        let has = |base: &String| {
+            (self.shops.get(base)).is_some_and(|shop| shop.offer.is_some() || shop.before.is_some())
+        };
+        (self.picked_seller(studio).into_iter())
+            .chain(sellers(studio))
+            .find(has)
+    }
+
+    fn put_to_test(&mut self, base: &str, models: Vec<String>, unasked: bool, studio: &Studio) {
+        let Some(key) = key_to(studio, base) else {
             return;
         };
-        let base = key.shop().unwrap_or_default().to_owned();
+        let (base, whose) = (base.to_owned(), base.to_owned());
         let stop = Arc::new(AtomicBool::new(false));
         self.testing = Some(Testing {
             stop: Arc::clone(&stop),
@@ -163,24 +224,34 @@ impl FootagePane {
                     });
                 });
             },
-            |studio, ()| studio.handle(Msg::Footage(FootageMsg::Models(ModelsMsg::TestsOver))),
+            move |studio, ()| {
+                studio.handle(Msg::Footage(FootageMsg::Models(ModelsMsg::TestsOver(
+                    whose,
+                ))));
+            },
         );
     }
 
     /// New models are tried, where nothing else is asked of the shop.
-    fn try_new(&mut self, studio: &mut Studio) {
-        if self.testing.is_some() || self.script.running.is_some() || studio.prefs.gemini_off[2] {
+    fn try_new(&mut self, base: &str, studio: &mut Studio) {
+        // Those who make models do not say what a test costs: only what the
+        // user asks for is tried there.
+        if self.testing.is_some()
+            || self.script.running.is_some()
+            || !is_used(studio, base)
+            || Maker::at(base).is_some()
+        {
             return;
         }
-        let pair = used(studio);
-        let due = match self.shop(studio) {
+        let pair = used(studio, base);
+        let due = match self.shop(base) {
             Some(shop) => shop.due(&pair.ordinary, shop::today()),
             None => return,
         };
-        self.keep_shop();
+        self.keep_shop(base);
         if !due.is_empty() {
             log::info!("shop: {} are tried unasked", due.join(", "));
-            self.put_to_test(due, true, studio);
+            self.put_to_test(base, due, true, studio);
         }
     }
 
@@ -194,8 +265,16 @@ impl FootagePane {
     /// A narration was gone through: a model on trial that failed time after
     /// time gives way to the one before it, and else the user is asked.
     pub(super) fn trial_over(&mut self, studio: &mut Studio) {
-        let pair = used(studio);
-        let Some(before) = self.shop(studio).and_then(|shop| shop.before.clone()) else {
+        for base in sellers(studio) {
+            if is_used(studio, &base) {
+                self.trial_over_at(&base, studio);
+            }
+        }
+    }
+
+    fn trial_over_at(&mut self, base: &str, studio: &mut Studio) {
+        let pair = used(studio, base);
+        let Some(before) = self.shop(base).and_then(|shop| shop.before.clone()) else {
             return;
         };
         let (mut well, mut ill) = gemini::fared(&pair.ordinary);
@@ -205,7 +284,7 @@ impl FootagePane {
         }
         log::info!("shop: on trial, {well} answers and {ill} times none");
         if gives_way(well, ill) {
-            self.update_models(ModelsMsg::GiveBack, studio);
+            self.give_back(base, studio);
             let said = tf(
                 "footage.modelsWentBack",
                 &[&pair.ordinary, &before.ordinary],
@@ -216,26 +295,27 @@ impl FootagePane {
         }
     }
 
+    fn give_back(&mut self, base: &str, studio: &mut Studio) {
+        let pair = used(studio, base);
+        if let Some(before) = self.shop(base).and_then(|shop| shop.give_back(pair)) {
+            self.use_pair(base, &before, studio);
+        }
+    }
+
     pub(super) fn update_models(&mut self, msg: ModelsMsg, studio: &mut Studio) {
+        let picked = self.picked_seller(studio).unwrap_or_default();
+        let offering = self.offering(studio).unwrap_or_default();
         match msg {
-            ModelsMsg::Read => {
-                let Some(key) = shop_key(studio).filter(|_| !self.reading) else {
-                    return;
-                };
-                self.reading = true;
-                let base = key.shop().unwrap_or_default().to_owned();
-                apart(
-                    move || (gemini::on_offer(&key), shop::told_by(&key)),
-                    move |studio, (opens, told)| {
-                        let msg = ModelsMsg::Heard(base, opens, told);
-                        studio.handle(Msg::Footage(FootageMsg::Models(msg)));
-                    },
-                );
-            }
+            ModelsMsg::Read => self.read_list(&picked, studio),
             ModelsMsg::Heard(base, opens, told) => {
-                self.reading = false;
-                let pair = used(studio);
-                let Some(shop) = self.shop(studio).filter(|shop| shop.is_of(&base)) else {
+                self.reading.remove(&base);
+                // Its keys may have been taken out meanwhile.
+                if !sellers(studio).contains(&base) {
+                    return;
+                }
+                self.begin_with(&base, &opens, studio);
+                let pair = used(studio, &base);
+                let Some(shop) = self.shop(&base) else {
                     return;
                 };
                 let news = shop.heard(&opens, told, shop::today());
@@ -249,7 +329,11 @@ impl FootagePane {
                     shop.ticked.dedup();
                 }
                 let instead = shop.without_gone(&pair);
-                self.shop_silent = news.count == 0;
+                if news.count == 0 {
+                    self.shops_silent.insert(base.clone());
+                } else {
+                    self.shops_silent.remove(&base);
+                }
                 if !news.fresh.is_empty() {
                     let said = tf("footage.modelsFresh", &[&news.fresh.join(", ")]);
                     studio.notify(&said, false);
@@ -271,55 +355,55 @@ impl FootagePane {
                         &instead.ordinary
                     };
                     studio.notify(&tf("footage.modelsGone", &[&gone.join(", "), now]), true);
-                    if let Some(shop) = &mut self.shop {
+                    if let Some(shop) = self.shop(&base) {
                         // There is no going back to what is not there.
                         shop.before = None;
                     }
-                    self.use_pair(&instead, studio);
+                    self.use_pair(&base, &instead, studio);
                 } else {
-                    self.models_changed(false, studio);
+                    self.models_changed(&base, false, studio);
                 }
-                self.try_new(studio);
+                self.try_new(&base, studio);
             }
             ModelsMsg::Tick(name, on) => {
-                if let Some(shop) = self.shop(studio) {
+                if let Some(shop) = self.shop(&picked) {
                     shop.ticked.retain(|held| *held != name);
                     if on {
                         shop.ticked.push(name);
                     }
-                    self.keep_shop();
+                    self.keep_shop(&picked);
                 }
             }
             ModelsMsg::Compare => {
                 if self.testing.is_some() {
                     return;
                 }
-                let ticked = self.shop(studio).map(|shop| shop.ticked.clone());
+                let ticked = self.shop(&picked).map(|shop| shop.ticked.clone());
                 if let Some(ticked) = ticked.filter(|ticked| !ticked.is_empty()) {
-                    self.put_to_test(ticked, false, studio);
+                    self.put_to_test(&picked, ticked, false, studio);
                 }
             }
             ModelsMsg::Tested(base, one, unasked) => {
                 if let Some(testing) = &mut self.testing {
                     testing.left = testing.left.saturating_sub(1);
                 }
-                if let Some(shop) = self.shop(studio).filter(|shop| shop.is_of(&base)) {
+                if let Some(shop) = self.shop(&base) {
                     shop.marked(&one, unasked);
-                    self.keep_shop();
+                    self.keep_shop(&base);
                 }
                 self.untested = match &one.right {
                     Err(why) => Some(format!(
                         "{}: {}",
                         one.model,
-                        super::script::relay_words(why)
+                        super::keys::sold_words(&base, why)
                     )),
                     Ok(_) => self.untested.take(),
                 };
             }
-            ModelsMsg::TestsOver => {
+            ModelsMsg::TestsOver(base) => {
                 let unasked = self.testing.take().is_some_and(|testing| testing.unasked);
-                self.models_changed(false, studio);
-                let offer = self.shop.as_ref().and_then(|shop| shop.offer.clone());
+                self.models_changed(&base, false, studio);
+                let offer = (self.shops.get(&base)).and_then(|shop| shop.offer.clone());
                 if let Some(offer) = offer.filter(|_| unasked) {
                     let said = tf("footage.modelsBetter", &[&offer.ordinary, &offer.hard]);
                     studio.notify(&said, false);
@@ -331,36 +415,31 @@ impl FootagePane {
                 }
             }
             ModelsMsg::Take => {
-                let pair = used(studio);
-                if let Some(taken) = self.shop(studio).and_then(|shop| shop.take(pair)) {
-                    self.use_pair(&taken, studio);
+                let pair = used(studio, &offering);
+                if let Some(taken) = self.shop(&offering).and_then(|shop| shop.take(pair)) {
+                    self.use_pair(&offering, &taken, studio);
                 }
             }
             ModelsMsg::Decline => {
-                if let Some(shop) = self.shop(studio) {
+                if let Some(shop) = self.shop(&offering) {
                     shop.decline();
                 }
-                self.models_changed(false, studio);
+                self.models_changed(&offering, false, studio);
             }
             ModelsMsg::Keep => {
-                if let Some(shop) = self.shop(studio) {
+                if let Some(shop) = self.shop(&offering) {
                     shop.before = None;
-                    self.keep_shop();
+                    self.keep_shop(&offering);
                 }
             }
-            ModelsMsg::GiveBack => {
-                let pair = used(studio);
-                if let Some(before) = self.shop(studio).and_then(|shop| shop.give_back(pair)) {
-                    self.use_pair(&before, studio);
-                }
-            }
+            ModelsMsg::GiveBack => self.give_back(&offering, studio),
             ModelsMsg::Allowance(text) => {
                 let digits: String = text.chars().filter(char::is_ascii_digit).collect();
-                if let Some(shop) = self.shop(studio) {
+                if let Some(shop) = self.shop(&picked) {
                     // Nothing written is as it comes.
                     shop.allowance =
                         (digits.parse::<u64>().ok()).map(|thousands| thousands.min(100_000) * 1000);
-                    self.keep_shop();
+                    self.keep_shop(&picked);
                 }
             }
         }
@@ -368,7 +447,8 @@ impl FootagePane {
 
     pub(super) fn sync_models(&self, page: &Footage, studio: &Studio) {
         let empty = Shop::default();
-        let shop = self.shop.as_ref().unwrap_or(&empty);
+        let picked = self.picked_seller(studio).unwrap_or_default();
+        let shop = self.shops.get(&picked).unwrap_or(&empty);
         let groups: Vec<ShopModelGroup> = (Family::ALL.into_iter())
             .map(|family| (family, shop.family(family)))
             .filter(|(_, sold)| !sold.is_empty())
@@ -389,9 +469,8 @@ impl FootagePane {
             })
             .collect();
         page.set_model_groups(slint::ModelRc::new(slint::VecModel::from(groups)));
-        let pair = used(studio);
         let mut notes = Vec::new();
-        if self.shop_silent {
+        if self.shops_silent.contains(&picked) {
             notes.push(t("footage.modelsNone"));
         }
         if !shop.fresh.is_empty() {
@@ -402,8 +481,12 @@ impl FootagePane {
         }
         notes.extend(self.untested.clone());
         page.set_models_note(notes.join("\n").into());
+        // Out in the open, whoever's models are shown below.
+        let offering = self.offering(studio).unwrap_or_default();
+        let pair = used(studio, &offering);
+        let offers = self.shops.get(&offering).unwrap_or(&empty);
         page.set_models_offer(
-            (shop.offer.as_ref())
+            (offers.offer.as_ref())
                 .map(|offer| {
                     let mut lines = vec![tf(
                         "footage.modelsOffer",
@@ -411,8 +494,9 @@ impl FootagePane {
                     )];
                     let mut told = HashSet::new();
                     for name in [&offer.ordinary, &offer.hard, &pair.ordinary, &pair.hard] {
-                        if let Some(mark) = shop.mark(name).filter(|_| told.insert(name.clone())) {
-                            lines.push(format!("{name}: {}", mark_words(shop, mark)));
+                        if let Some(mark) = offers.mark(name).filter(|_| told.insert(name.clone()))
+                        {
+                            lines.push(format!("{name}: {}", mark_words(offers, mark)));
                         }
                     }
                     lines.join("\n")
@@ -421,7 +505,7 @@ impl FootagePane {
                 .into(),
         );
         page.set_models_trial(
-            (shop.before.as_ref())
+            (offers.before.as_ref())
                 .map(|before| {
                     tf(
                         "footage.modelsTrial",
@@ -446,7 +530,7 @@ impl FootagePane {
         }
         page.set_models_estimate(estimate.into());
         page.set_models_ticked(shop.ticked.len() as i32);
-        page.set_models_reading(self.reading);
+        page.set_models_reading(self.reading.contains(&picked));
         page.set_models_testing(self.testing.is_some());
         page.set_models_allowance(format!("{}", shop.allowed() / 1000).into());
     }

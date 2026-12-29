@@ -34,9 +34,9 @@ pub mod drawn;
 #[cfg(test)]
 mod earlier_project_tests;
 pub mod enhance;
+pub mod exam;
 pub mod export;
 pub mod export_apart;
-pub mod exam;
 pub mod eye;
 pub mod footage;
 pub mod gemini;

@@ -323,25 +323,63 @@ impl PlayheadStep {
 /// Who the user has keys of their own to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Service {
-    Gemini,
     Pexels,
     Pixabay,
-    /// Google's own keys to Gemini that are paid for.
-    GeminiPaid,
-    /// Keys to a server that passes questions on to it.
-    GeminiRelay,
 }
 
 impl Service {
-    /// As the Footage page numbers them.
-    pub const ALL: [Service; 5] = [
-        Service::Gemini,
-        Service::Pexels,
-        Service::Pixabay,
-        Service::GeminiPaid,
-        Service::GeminiRelay,
-    ];
+    /// The one the Footage page has as `number`, which is its shelf's.
+    pub fn at(number: i32) -> Option<Service> {
+        match number {
+            1 => Some(Service::Pexels),
+            2 => Some(Service::Pixabay),
+            _ => None,
+        }
+    }
 }
+
+/// One of the user's keys to an AI. Kept here and nowhere else; never logged.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AiKey {
+    pub secret: String,
+    /// Whose server it opens, the only place it goes; empty for Google's.
+    pub base: String,
+    /// Of Google's: paid for as it is used.
+    pub paid: bool,
+    /// Held, and not to be used.
+    pub off: bool,
+}
+
+/// Whoever keys are of, but for Google, and which of their models are used.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Seller {
+    pub base: String,
+    /// For what is ordinary; of a shop, empty for what is known.
+    pub models: String,
+    /// For the few questions that are hard; empty for the same.
+    pub hard: String,
+    /// One that passed the test, to go on with where those stop.
+    pub spare: String,
+}
+
+/// What the settings file calls all that has to do with keys to an AI.
+const AI_FIELDS: [&str; 13] = [
+    "aiKeys",
+    "aiSellers",
+    "geminiKey",
+    "geminiMore",
+    "geminiPaidKey",
+    "geminiPaidMore",
+    "geminiRelayKey",
+    "geminiRelayMore",
+    "geminiRelayBase",
+    "geminiRelayModels",
+    "geminiRelayHard",
+    "geminiRelaySpare",
+    "geminiOff",
+];
 
 /// Remembered preferences.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -486,15 +524,18 @@ pub struct Preferences {
     /// More of them, for when one no longer opens its shelf.
     pub pexels_more: Vec<String>,
     pub pixabay_more: Vec<String>,
-    /// The user's own key to Gemini, which cuts and words a narration on
-    /// the Footage page. Kept here and nowhere else; never logged.
+    /// The user's own keys to an AI, which cuts and words a narration on the
+    /// Footage page, those asked first the first; and whom they are of.
+    pub ai_keys: Vec<AiKey>,
+    pub ai_sellers: Vec<Seller>,
+    /// The same as versions before the thirtieth have them, written along so
+    /// that going back to one of those loses nothing: Google's free ones.
     pub gemini_key: Option<String>,
     pub gemini_more: Vec<String>,
     /// Those that are paid for, the same way.
     pub gemini_paid_key: Option<String>,
     pub gemini_paid_more: Vec<String>,
-    /// Those bought of somebody who passes questions on, and their server's
-    /// address, which is the only place these go.
+    /// Those of the first shop, and its address.
     pub gemini_relay_key: Option<String>,
     pub gemini_relay_more: Vec<String>,
     pub gemini_relay_base: Option<String>,
@@ -922,7 +963,7 @@ impl Preferences {
             log::info!("settings: the saved settings read on try {tries}");
         }
         if let Ok(preferences) = serde_json::from_slice::<Self>(&bytes) {
-            return preferences.seen_as(false);
+            return preferences.seen_as(false).with_old_keys();
         }
         // One value of the wrong shape - a field an older or newer build
         // wrote differently, a hand edit - failed the whole file, and every
@@ -938,7 +979,73 @@ impl Preferences {
             "settings: wanted the saved settings in {} and only part of them read; the rest are back to their defaults, and the file is kept beside it as .json.unreadable",
             path.display()
         );
-        preferences.seen_as(false)
+        preferences.seen_as(false).with_old_keys()
+    }
+
+    /// The keys a version before the thirtieth left, among the others. Those
+    /// held already are left as they are.
+    fn with_old_keys(mut self) -> Self {
+        use concat_host::gemini::relay_at;
+        let old = |first: &Option<String>, more: &[String]| -> Vec<String> {
+            (first.iter().chain(more))
+                .filter(|key| !key.is_empty())
+                .cloned()
+                .collect()
+        };
+        let base = (self.gemini_relay_base.as_deref().and_then(relay_at)).unwrap_or_default();
+        let [free, paid, relay] = self.gemini_off;
+        let kinds = [
+            (old(&self.gemini_key, &self.gemini_more), "", false, free),
+            (
+                old(&self.gemini_paid_key, &self.gemini_paid_more),
+                "",
+                true,
+                paid,
+            ),
+            (
+                old(&self.gemini_relay_key, &self.gemini_relay_more),
+                base.as_str(),
+                false,
+                relay,
+            ),
+        ];
+        let mut found = Vec::new();
+        for (nth, (keys, base, paid, off)) in kinds.into_iter().enumerate() {
+            // A shop's without its address opens nothing: it stays where it
+            // is, and is found once there is one.
+            if nth == 2 && base.is_empty() {
+                continue;
+            }
+            for secret in keys {
+                if !self
+                    .ai_keys
+                    .iter()
+                    .chain(&found)
+                    .any(|key| key.secret == secret)
+                {
+                    let base = base.to_owned();
+                    found.push(AiKey {
+                        secret,
+                        base,
+                        paid,
+                        off,
+                    });
+                }
+            }
+        }
+        if !found.is_empty() {
+            log::info!("settings: {} keys are taken over", found.len());
+        }
+        self.ai_keys.extend(found);
+        if !base.is_empty() && self.seller(&base).is_none() {
+            self.ai_sellers.push(Seller {
+                base,
+                models: self.gemini_relay_models.clone(),
+                hard: self.gemini_relay_hard.clone(),
+                spare: self.gemini_relay_spare.clone(),
+            });
+        }
+        self
     }
 
     /// These preferences as the file holds them now; `unread` when it
@@ -966,6 +1073,8 @@ impl Preferences {
             pixabay_key: self.pixabay_key.clone(),
             pexels_more: self.pexels_more.clone(),
             pixabay_more: self.pixabay_more.clone(),
+            ai_keys: self.ai_keys.clone(),
+            ai_sellers: self.ai_sellers.clone(),
             gemini_key: self.gemini_key.clone(),
             gemini_more: self.gemini_more.clone(),
             gemini_paid_key: self.gemini_paid_key.clone(),
@@ -1004,11 +1113,8 @@ impl Preferences {
     /// The user's own keys to `service`, the one asked first the first.
     pub fn keys(&self, service: Service) -> Vec<String> {
         let (first, more) = match service {
-            Service::Gemini => (&self.gemini_key, &self.gemini_more),
             Service::Pexels => (&self.pexels_key, &self.pexels_more),
             Service::Pixabay => (&self.pixabay_key, &self.pixabay_more),
-            Service::GeminiPaid => (&self.gemini_paid_key, &self.gemini_paid_more),
-            Service::GeminiRelay => (&self.gemini_relay_key, &self.gemini_relay_more),
         };
         (first.iter().chain(more))
             .filter(|key| !key.is_empty())
@@ -1016,83 +1122,156 @@ impl Preferences {
             .collect()
     }
 
-    /// `models` as the user wrote them, and after them the one that passed the
-    /// test, where there is one.
-    fn with_spare(&self, models: &str) -> String {
-        let spare = self.gemini_relay_spare.trim();
-        let models = models.trim();
-        if spare.is_empty() {
-            return models.to_owned();
-        }
-        let models = if models.is_empty() {
-            concat_host::gemini::FIRST
-        } else {
-            models
-        };
-        format!("{models},{spare}")
+    /// What is held of whoever is at `base`.
+    pub fn seller(&self, base: &str) -> Option<&Seller> {
+        self.ai_sellers.iter().find(|seller| seller.base == base)
     }
 
-    /// Every key that opens Gemini, whichever way it does. One to a server
-    /// that passes questions on is of no use without its address.
-    pub fn gemini(&self) -> Vec<concat_host::gemini::Key> {
-        use concat_host::gemini::{Key, Order};
-        let base = self.gemini_relay_base.as_deref().unwrap_or_default();
-        let [free, paid, relay] = self.gemini_off.map(|off| !off);
+    /// The same to change, whether anything was held or not.
+    pub fn seller_mut(&mut self, base: &str) -> &mut Seller {
+        let at = (self
+            .ai_sellers
+            .iter()
+            .position(|seller| seller.base == base))
+        .unwrap_or_else(|| {
+            self.ai_sellers.push(Seller {
+                base: base.to_owned(),
+                ..Seller::default()
+            });
+            self.ai_sellers.len() - 1
+        });
+        &mut self.ai_sellers[at]
+    }
+
+    /// What opens an AI with `held`; none where nobody is there to be asked,
+    /// or none of whose models is known.
+    pub fn opens(&self, held: &AiKey) -> Option<concat_host::gemini::Key> {
+        use concat_host::gemini::{FIRST, Key, Maker, Order};
         let order = (Order::ALL.get(usize::from(self.gemini_order)))
             .copied()
             .unwrap_or_default();
-        let held = |used: bool, service| used.then(|| self.keys(service)).unwrap_or_default();
-        (held(free, Service::Gemini).into_iter().map(Key::free))
-            .chain(held(paid, Service::GeminiPaid).into_iter().map(Key::paid))
-            .chain(
-                (held(relay, Service::GeminiRelay).into_iter())
-                    .filter_map(|key| Key::relay(key, base))
-                    .map(|key| {
-                        let (models, hard) = (&self.gemini_relay_models, &self.gemini_relay_hard);
-                        key.named(&self.with_spare(models)).hard(
-                            &(!hard.trim().is_empty())
-                                .then(|| self.with_spare(hard))
-                                .unwrap_or_default(),
-                        )
-                    }),
-            )
-            .map(|key| key.ordered(order))
-            .collect()
+        let secret = held.secret.clone();
+        let key = if held.base.is_empty() {
+            if held.paid {
+                Key::paid(secret)
+            } else {
+                Key::free(secret)
+            }
+        } else {
+            let own = Seller::default();
+            let seller = self.seller(&held.base).unwrap_or(&own);
+            let of_shop = Maker::at(&held.base).is_none();
+            let models = match seller.models.trim() {
+                "" if of_shop && seller.spare.trim().is_empty() => "",
+                "" if of_shop => FIRST,
+                "" => return None,
+                models => models,
+            };
+            // The one that passed the test after what the user wrote.
+            let with_spare = |models: &str| match seller.spare.trim() {
+                "" => models.to_owned(),
+                spare => format!("{models},{spare}"),
+            };
+            let hard = match seller.hard.trim() {
+                "" => String::new(),
+                hard => with_spare(hard),
+            };
+            (Key::relay(secret, &held.base)?.named(&with_spare(models))).hard(&hard)
+        };
+        Some(key.ordered(order))
     }
 
-    /// `keys` in place of those held to `service`, in the settings set
-    /// aside by a reset as well: a key asked to be gone does not come back
-    /// with them.
-    pub fn set_keys(&mut self, service: Service, keys: Vec<String>, dirs: &AppDirs) {
-        let mut keys = keys.into_iter();
-        let (first, more): (Option<String>, Vec<String>) = (keys.next(), keys.collect());
-        let name = match service {
-            Service::Gemini => "gemini",
-            Service::Pexels => "pexels",
-            Service::Pixabay => "pixabay",
-            Service::GeminiPaid => "geminiPaid",
-            Service::GeminiRelay => "geminiRelay",
+    /// Every key to an AI that is to be used. A shop's go before those of
+    /// whoever makes the models, which cost more.
+    pub fn gemini(&self) -> Vec<concat_host::gemini::Key> {
+        let maker = |key: &AiKey| concat_host::gemini::Maker::at(&key.base).is_some();
+        let mut held: Vec<&AiKey> = self.ai_keys.iter().filter(|key| !key.off).collect();
+        held.sort_by_key(|key| !key.base.is_empty() && maker(key));
+        held.into_iter().filter_map(|key| self.opens(key)).collect()
+    }
+
+    /// Changes the keys to an AI, or whose models are used, and keeps it: as
+    /// versions before the thirtieth have it too, and in the settings a reset
+    /// set aside.
+    pub fn change_ai(&mut self, dirs: &AppDirs, change: impl FnOnce(&mut Self)) {
+        change(self);
+        self.write_along();
+        self.set_aside_too(dirs, &AI_FIELDS);
+        self.save(dirs);
+    }
+
+    /// What versions before the thirtieth read. They use all of a kind or
+    /// none: of a kind that is used only those that are go there.
+    fn write_along(&mut self) {
+        let of = |is: &dyn Fn(&AiKey) -> bool| {
+            let kind: Vec<&AiKey> = self.ai_keys.iter().filter(|key| is(key)).collect();
+            let off = !kind.is_empty() && kind.iter().all(|key| key.off);
+            let mut keys = (kind.into_iter())
+                .filter(|key| off || !key.off)
+                .map(|key| key.secret.clone());
+            ((keys.next(), keys.collect::<Vec<_>>()), off)
         };
+        let shops = |key: &&AiKey| {
+            !key.base.is_empty() && concat_host::gemini::Maker::at(&key.base).is_none()
+        };
+        let shop = (self.ai_keys.iter().filter(shops))
+            .min_by_key(|key| key.off)
+            .map(|key| key.base.clone());
+        let free = of(&|key| key.base.is_empty() && !key.paid);
+        let paid = of(&|key| key.base.is_empty() && key.paid);
+        let relay = of(&|key| shop.as_ref() == Some(&key.base));
+        let seller =
+            (shop.as_ref().and_then(|base| self.seller(base)).cloned()).unwrap_or_default();
+        self.gemini_off = [free.1, paid.1, relay.1];
+        (self.gemini_key, self.gemini_more) = free.0;
+        (self.gemini_paid_key, self.gemini_paid_more) = paid.0;
+        (self.gemini_relay_key, self.gemini_relay_more) = relay.0;
+        self.gemini_relay_base = shop;
+        self.gemini_relay_models = seller.models;
+        self.gemini_relay_hard = seller.hard;
+        self.gemini_relay_spare = seller.spare;
+    }
+
+    /// Writes `fields` as they are now into the settings a reset set aside:
+    /// a key asked to be gone does not come back with them.
+    fn set_aside_too(&self, dirs: &AppDirs, fields: &[&str]) {
         let path = dirs.config.join(BEFORE);
         let held = std::fs::read(&path)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Map<String, Value>>(&bytes).ok());
-        if let Some(mut held) = held {
-            held.insert(format!("{name}Key"), first.clone().into());
-            held.insert(format!("{name}More"), more.clone().into());
-            let written = serde_json::to_vec_pretty(&held).map_err(|error| error.to_string());
-            if let Err(why) = written.and_then(|bytes| write_whole(&path, &bytes)) {
-                log::warn!("settings: a key is left in {BEFORE}: {why}");
-            }
+        let (Some(mut held), Some(now)) = (held, as_map(self)) else {
+            return;
+        };
+        for field in fields {
+            match now.get(*field) {
+                Some(value) => held.insert((*field).to_owned(), value.clone()),
+                None => held.remove(*field),
+            };
         }
-        let (held, rest) = match service {
-            Service::Gemini => (&mut self.gemini_key, &mut self.gemini_more),
-            Service::Pexels => (&mut self.pexels_key, &mut self.pexels_more),
-            Service::Pixabay => (&mut self.pixabay_key, &mut self.pixabay_more),
-            Service::GeminiPaid => (&mut self.gemini_paid_key, &mut self.gemini_paid_more),
-            Service::GeminiRelay => (&mut self.gemini_relay_key, &mut self.gemini_relay_more),
+        let written = serde_json::to_vec_pretty(&held).map_err(|error| error.to_string());
+        if let Err(why) = written.and_then(|bytes| write_whole(&path, &bytes)) {
+            log::warn!("settings: a key is left in {BEFORE}: {why}");
+        }
+    }
+
+    /// `keys` in place of those held to `service`.
+    pub fn set_keys(&mut self, service: Service, keys: Vec<String>, dirs: &AppDirs) {
+        let mut keys = keys.into_iter();
+        let (first, more): (Option<String>, Vec<String>) = (keys.next(), keys.collect());
+        let (held, rest, fields) = match service {
+            Service::Pexels => (
+                &mut self.pexels_key,
+                &mut self.pexels_more,
+                ["pexelsKey", "pexelsMore"],
+            ),
+            Service::Pixabay => (
+                &mut self.pixabay_key,
+                &mut self.pixabay_more,
+                ["pixabayKey", "pixabayMore"],
+            ),
         };
         (*held, *rest) = (first, more);
+        self.set_aside_too(dirs, &fields);
         self.save(dirs);
     }
 
@@ -1926,7 +2105,6 @@ mod tests {
         let after = Preferences::load(&dirs);
         assert_eq!(after.locale.as_deref(), Some("vi"));
         assert_eq!(after.pexels_key.as_deref(), Some("mine"));
-        assert_eq!(after.keys(Service::Gemini), ["mine too", "another"]);
         assert_eq!(after.gemini().len(), 4, "paid for and passed on as well");
         assert_eq!(after.footage_avoided, ["VTV24"]);
         assert_eq!(after.footage_channels, ["@mine"]);
@@ -1934,27 +2112,97 @@ mod tests {
 
         assert!(Preferences::can_give_back(&dirs));
         let mut after = after;
-        after.set_keys(Service::Gemini, vec!["another".into()], &dirs);
+        after.change_ai(&dirs, |held| {
+            held.ai_keys.retain(|key| key.secret != "mine too")
+        });
         after.give_back(&dirs).expect("gives back");
         after.save(&dirs);
         assert!(Preferences::load(&dirs).magnetic);
+        let secrets = |held: &Preferences| -> Vec<String> {
+            held.ai_keys.iter().map(|key| key.secret.clone()).collect()
+        };
         assert_eq!(
-            Preferences::load(&dirs).keys(Service::Gemini),
-            ["another"],
+            secrets(&Preferences::load(&dirs)),
+            ["another", "paid", "passed on"],
             "gone for good"
         );
-        let fewer = Preferences {
-            gemini_off: [true, false, true],
-            ..after.clone()
-        };
+        let mut fewer = after.clone();
+        for key in &mut fewer.ai_keys {
+            key.off = !key.paid;
+        }
         assert_eq!(fewer.gemini().len(), 1, "only what was paid for");
         let addressless = Preferences {
             gemini_relay_key: Some("k".into()),
             ..Preferences::default()
         };
-        assert!(addressless.gemini().is_empty());
+        assert!(addressless.with_old_keys().gemini().is_empty());
         assert!(!Preferences::can_give_back(&dirs));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The keys of the twenty-ninth are all there in the thirtieth, used and
+    /// unused as they were, and there again for the twenty-ninth.
+    #[test]
+    fn keys_go_over_to_a_new_version_and_back() {
+        let dirs = scratch("settings-keys");
+        let before = serde_json::json!({
+            "locale": "vi", "geminiKey": "f1", "geminiMore": ["f2"], "geminiPaidKey": "p1",
+            "geminiRelayKey": "s1", "geminiRelayMore": ["s2"],
+            "geminiRelayBase": "https://a.example/v1/", "geminiRelayModels": "quick",
+            "geminiRelayHard": "deep", "geminiRelaySpare": "spare", "geminiOff": [true, true, false],
+            "geminiOrder": 2
+        });
+        std::fs::write(dirs.config.join(FILE), before.to_string()).expect("written");
+        let mut prefs = Preferences::load(&dirs);
+        assert_eq!(prefs.ai_keys.len(), 5);
+        let used = prefs.gemini();
+        assert_eq!(used.len(), 2, "the shop's and no other");
+        assert!(used.iter().all(concat_host::gemini::Key::is_relayed));
+        assert_eq!(used[0].models(), ["quick", "deep"]);
+        assert_eq!(
+            prefs.seller("https://a.example/v1").expect("held").spare,
+            "spare"
+        );
+        // Whatever is saved next has them in the file too.
+        prefs.magnetic = true;
+        prefs.save(&dirs);
+        assert_eq!(on_disk(&dirs)["aiKeys"].as_array().map(Vec::len), Some(5));
+        assert_eq!(on_disk(&dirs)["aiSellers"][0]["models"], "quick");
+        assert_eq!(Preferences::load(&dirs).ai_keys, prefs.ai_keys);
+
+        // One used and one not, one gone, one of another place.
+        prefs.change_ai(&dirs, |held| {
+            held.ai_keys[0].off = false;
+            held.ai_keys.retain(|key| key.secret != "s1");
+            held.ai_keys.push(AiKey {
+                secret: "o1".into(),
+                base: concat_host::gemini::OPENAI.into(),
+                ..AiKey::default()
+            });
+        });
+        let after = Preferences::load(&dirs);
+        assert_eq!(after.ai_keys, prefs.ai_keys, "nothing comes back");
+        assert_eq!(
+            after.gemini().len(),
+            2,
+            "one whose models are not known waits"
+        );
+        let file = on_disk(&dirs);
+        assert_eq!(file["geminiKey"], "f1");
+        assert_eq!(file["geminiMore"].as_array().map(Vec::len), Some(0));
+        assert_eq!(file["geminiRelayKey"], "s2");
+        assert_eq!(file["geminiOff"], serde_json::json!([false, true, false]));
+        prefs.change_ai(&dirs, |held| {
+            held.seller_mut(concat_host::gemini::OPENAI).models = "m".into();
+        });
+        let used = prefs.gemini();
+        assert_eq!(used.len(), 3);
+        assert_eq!(
+            used[2].shop(),
+            Some(concat_host::gemini::OPENAI),
+            "after the shop's"
+        );
+        let _ = std::fs::remove_dir_all(dirs.config.parent().expect("a root"));
     }
 
     #[test]

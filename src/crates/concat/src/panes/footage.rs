@@ -37,9 +37,11 @@ use crate::panes::Msg;
 use crate::prefs::Service;
 use crate::studio::Studio;
 mod auto;
+mod keys;
 mod models;
 mod script;
 mod share;
+pub use keys::KeysMsg;
 pub use models::ModelsMsg;
 pub use script::ScriptMsg;
 pub use share::{FILMS, PICTURES, ShareMsg};
@@ -114,25 +116,19 @@ pub enum FootageMsg {
     KindPicked(i32),
     ShapePicked(i32),
     LinesPicked(i32),
-    /// Keys pasted, one or several, to a place in `Service::ALL`.
+    /// Keys pasted, one or several, to one of [`Service`].
     KeysAdded(i32, String),
     KeyRemoved(i32, i32),
     KeyPage(i32),
-    /// Where the keys bought of a shop go.
-    RelayBase(String),
-    /// What they call their models.
-    RelayModels(String),
-    /// And the one asked what is hard.
-    RelayHard(String),
+    /// The keys to an AI.
+    Keys(KeysMsg),
     /// The shop's models: their list, the test they are put to, and which
     /// to use.
     Models(ModelsMsg),
-    /// Whether the keys to a place in `Service::ALL` open anything, and what
+    /// Whether the keys to one of [`Service`] open anything, and what
     /// came of asking.
     KeysTried(i32),
     KeysAnswered(i32, String),
-    /// Whether the free keys to Gemini, those paid for or a shop's are used.
-    KeysUsed(i32, bool),
     /// In what order they are, a place in `Order::ALL`.
     KeysOrder(i32),
     ChannelEdited(String),
@@ -294,11 +290,12 @@ pub struct FootagePane {
     /// The keys that were paid for are being tried, and what came of it.
     trying: bool,
     tried: (i32, String),
-    /// What the shop sells and how it did, and whether its list is being
-    /// read, or could not be.
-    shop: Option<concat_host::shop::Shop>,
-    reading: bool,
-    shop_silent: bool,
+    /// What each shop sells and how it did, by its address, and whose list
+    /// is being read, or could not be; and keys nobody said yet whose they are.
+    shops: HashMap<String, concat_host::shop::Shop>,
+    reading: HashSet<String>,
+    shops_silent: HashSet<String>,
+    keys: keys::Asked,
     testing: Option<models::Testing>,
     /// The last that did not come to the end of its test, and why.
     untested: Option<String>,
@@ -429,7 +426,7 @@ impl FootagePane {
             }
             FootageMsg::LinesPicked(lines) => self.lines = lines.max(0) as usize,
             FootageMsg::KeysAdded(service, text) => {
-                let Some(service) = Service::ALL.get(service.max(0) as usize).copied() else {
+                let Some(service) = Service::at(service) else {
                     return;
                 };
                 let Some(pasted) = concat_host::keys::parted(&text) else {
@@ -450,7 +447,7 @@ impl FootagePane {
                 }
             }
             FootageMsg::KeyRemoved(service, nth) => {
-                let Some(service) = Service::ALL.get(service.max(0) as usize).copied() else {
+                let Some(service) = Service::at(service) else {
                     return;
                 };
                 let mut keys = studio.prefs.keys(service);
@@ -465,118 +462,29 @@ impl FootagePane {
                 }
             }
             FootageMsg::KeyPage(service) => {
-                let page = match Service::ALL.get(service.max(0) as usize) {
-                    Some(Service::Gemini | Service::GeminiPaid) => {
-                        Some(concat_host::gemini::KEY_PAGE)
-                    }
+                let page = match Service::at(service) {
                     Some(Service::Pexels) => Source::Pexels.key_page(),
                     Some(Service::Pixabay) => Source::Pixabay.key_page(),
-                    Some(Service::GeminiRelay) | None => None,
+                    None => Some(concat_host::gemini::KEY_PAGE),
                 };
                 if let Some(page) = page {
                     visit(page, studio);
                 }
             }
-            FootageMsg::RelayBase(text) => {
-                let text = text.trim();
-                if !text.is_empty() && concat_host::gemini::relay_at(text).is_none() {
-                    studio.notify(&t("footage.relayBad"), true);
-                    return;
-                }
-                self.tried.1.clear();
-                studio.prefs.gemini_relay_base = (!text.is_empty()).then(|| text.to_owned());
-                studio.prefs.save(&studio.host.dirs);
-            }
-            FootageMsg::RelayModels(text) => {
-                self.tried.1.clear();
-                text.trim()
-                    .clone_into(&mut studio.prefs.gemini_relay_models);
-                studio.prefs.save(&studio.host.dirs);
-                self.models_changed(true, studio);
-            }
-            FootageMsg::RelayHard(text) => {
-                self.tried.1.clear();
-                text.trim().clone_into(&mut studio.prefs.gemini_relay_hard);
-                studio.prefs.save(&studio.host.dirs);
-                self.models_changed(true, studio);
-            }
+            FootageMsg::Keys(msg) => self.update_keys(msg, studio),
             FootageMsg::Models(msg) => self.update_models(msg, studio),
             FootageMsg::KeysTried(service) => {
                 if self.trying {
                     return;
                 }
-                let Some(of) = Service::ALL.get(service.max(0) as usize).copied() else {
+                let Some(of) = Service::at(service) else {
                     return;
                 };
-                if let Some(source) = match of {
-                    Service::Pexels => Some(Source::Pexels),
-                    Service::Pixabay => Some(Source::Pixabay),
-                    _ => None,
-                } {
-                    self.try_library(service, source, studio.prefs.keys(of));
-                    return;
-                }
-                let relay = of == Service::GeminiRelay;
-                // Whether they are used or not.
-                let mut held = studio.prefs.clone();
-                held.gemini_off = [false; 3];
-                let keys: Vec<_> = (held.gemini().into_iter())
-                    .filter(|key| match of {
-                        Service::GeminiRelay => key.is_relayed(),
-                        Service::GeminiPaid => key.is_paid(),
-                        _ => !key.is_relayed() && !key.is_paid(),
-                    })
-                    .collect();
-                if keys.is_empty() {
-                    self.tried = (service, t("footage.relayMissing"));
-                    return;
-                }
-                self.trying = true;
-                self.tried = (service, String::new());
-                std::thread::spawn(move || {
-                    // A shop's key with each of the models it is to be used for.
-                    let asked = (keys.iter()).flat_map(|key| {
-                        if key.is_relayed() {
-                            (key.models().into_iter())
-                                .map(|model| concat_host::gemini::tried_with(key, model))
-                                .collect()
-                        } else {
-                            vec![concat_host::gemini::tried(key)]
-                        }
-                    });
-                    let asked: Vec<_> = asked.collect();
-                    let many = asked.len() > 1;
-                    let mut said: Vec<String> = (asked.into_iter())
-                        .map(|tried| match tried {
-                            Ok(tried) if tried.sees => tf("footage.keyWorks", &[&tried.model]),
-                            Ok(tried) => tf("footage.keyWorksBlind", &[&tried.model]),
-                            Err(why) if relay => script::relay_words(&why),
-                            Err(why) => script::gemini_words(&why),
-                        })
-                        .enumerate()
-                        .map(|(nth, said)| {
-                            if many {
-                                format!("{}. {said}", nth + 1)
-                            } else {
-                                said
-                            }
-                        })
-                        .collect();
-                    let sold = keys.first().map(concat_host::gemini::on_offer);
-                    if let Some(sold) = sold.filter(|sold| !sold.is_empty()) {
-                        said.push(tf("footage.onOffer", &[&sold.len(), &sold.join(", ")]));
-                    }
-                    crate::host::on_ui(move |studio, _, _| {
-                        let msg = FootageMsg::KeysAnswered(service, said.join("\n"));
-                        studio.handle(Msg::Footage(msg));
-                    });
-                });
-            }
-            FootageMsg::KeysUsed(kind, on) => {
-                if let Some(off) = studio.prefs.gemini_off.get_mut(kind.max(0) as usize) {
-                    *off = !on;
-                    studio.prefs.save(&studio.host.dirs);
-                }
+                let source = match of {
+                    Service::Pexels => Source::Pexels,
+                    Service::Pixabay => Source::Pixabay,
+                };
+                self.try_library(service, source, studio.prefs.keys(of));
             }
             FootageMsg::KeysOrder(order) => {
                 studio.prefs.gemini_order = order.clamp(0, 2) as u8;
@@ -1638,28 +1546,8 @@ impl FootagePane {
         page.set_commons(self.commons);
         let source = self.source();
         page.set_keyless(self.keyless);
-        page.set_gemini_keys(key_rows(studio, Service::Gemini));
-        page.set_bought_keys(key_rows(studio, Service::GeminiPaid));
-        page.set_relay_keys(key_rows(studio, Service::GeminiRelay));
-        page.set_relay_base(
-            (studio.prefs.gemini_relay_base.clone())
-                .unwrap_or_default()
-                .into(),
-        );
-        page.set_relay_models(studio.prefs.gemini_relay_models.as_str().into());
-        page.set_relay_hard(studio.prefs.gemini_relay_hard.as_str().into());
+        self.sync_keys(page, studio);
         self.sync_models(page, studio);
-        let [free, paid, relay] = studio.prefs.gemini_off.map(|off| !off);
-        page.set_uses_free(free);
-        page.set_uses_bought(paid);
-        page.set_uses_relay(relay);
-        page.set_keys_order(i32::from(studio.prefs.gemini_order.min(2)));
-        page.set_keys_off(
-            studio.prefs.gemini().is_empty()
-                && [Service::Gemini, Service::GeminiPaid, Service::GeminiRelay]
-                    .iter()
-                    .any(|service| !studio.prefs.keys(*service).is_empty()),
-        );
         page.set_keys_spent(spent().into());
         page.set_trying(self.trying);
         page.set_tried(self.tried.1.as_str().into());
@@ -1880,12 +1768,9 @@ fn keys_of(studio: &Studio, source: Source) -> Vec<String> {
 /// was turned away.
 fn key_rows(studio: &Studio, service: Service) -> slint::ModelRc<KeyData> {
     let rows: Vec<KeyData> = (studio.prefs.keys(service).iter())
-        .map(|key| {
-            let from = key.len().saturating_sub(4);
-            KeyData {
-                tail: format!("•••• {}", key.get(from..).unwrap_or_default()).into(),
-                refused: concat_host::keys::refused(key),
-            }
+        .map(|key| KeyData {
+            tail: keys::tail(key).into(),
+            refused: concat_host::keys::refused(key),
         })
         .collect();
     slint::ModelRc::new(slint::VecModel::from(rows))

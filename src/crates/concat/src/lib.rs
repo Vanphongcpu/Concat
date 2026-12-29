@@ -1903,7 +1903,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     {
         use concat_host::footage::Tongue;
 
-        use crate::panes::footage::{FootageMsg, ModelsMsg, ScriptMsg, ShareMsg};
+        use crate::panes::footage::{FootageMsg, KeysMsg, ModelsMsg, ScriptMsg, ShareMsg};
         let page = app.global::<ui::Footage>();
         page.on_script_edited(on_window!(|state, text: SharedString| {
             let msg = ScriptMsg::TextEdited(text.to_string());
@@ -2034,9 +2034,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         page.on_key_removed(on_window!(|state, service: i32, index: i32| {
             state.handle(Msg::Footage(FootageMsg::KeyRemoved(service, index)));
         }));
-        page.on_relay_base_set(on_window!(|state, text: SharedString| {
-            state.handle(Msg::Footage(FootageMsg::RelayBase(text.to_string())));
-        }));
         page.on_mark(on_window!(|state, card: SharedString| {
             state.handle(Msg::Footage(FootageMsg::Mark(card.to_string())));
         }));
@@ -2140,11 +2137,55 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                 },
             );
         });
-        page.on_relay_models_set(on_window!(|state, text: SharedString| {
-            state.handle(Msg::Footage(FootageMsg::RelayModels(text.to_string())));
+        page.on_ai_pasted(on_window!(|state, text: SharedString| {
+            let msg = KeysMsg::Pasted(text.to_string());
+            state.handle(Msg::Footage(FootageMsg::Keys(msg)));
         }));
-        page.on_relay_hard_set(on_window!(|state, text: SharedString| {
-            state.handle(Msg::Footage(FootageMsg::RelayHard(text.to_string())));
+        page.on_ai_answered(on_window!(|state, who: i32| {
+            state.handle(Msg::Footage(FootageMsg::Keys(KeysMsg::Answered(who))));
+        }));
+        page.on_ai_address_set(on_window!(|state, text: SharedString| {
+            let msg = KeysMsg::Address(text.to_string());
+            state.handle(Msg::Footage(FootageMsg::Keys(msg)));
+        }));
+        page.on_ai_shop_pasted(on_window!(|state, text: SharedString| {
+            let msg = KeysMsg::ShopPasted(text.to_string());
+            state.handle(Msg::Footage(FootageMsg::Keys(msg)));
+        }));
+        page.on_ai_used(on_window!(|state, id: i32, on: bool| {
+            let msg = KeysMsg::Used(id.max(0) as usize, on);
+            state.handle(Msg::Footage(FootageMsg::Keys(msg)));
+        }));
+        page.on_ai_paid(on_window!(|state, id: i32, on: bool| {
+            let msg = KeysMsg::Paid(id.max(0) as usize, on);
+            state.handle(Msg::Footage(FootageMsg::Keys(msg)));
+        }));
+        page.on_ai_raised(on_window!(|state, id: i32| {
+            let msg = KeysMsg::Raised(id.max(0) as usize);
+            state.handle(Msg::Footage(FootageMsg::Keys(msg)));
+        }));
+        page.on_ai_removed(on_window!(|state, id: i32| {
+            let msg = KeysMsg::Removed(id.max(0) as usize);
+            state.handle(Msg::Footage(FootageMsg::Keys(msg)));
+        }));
+        page.on_ai_tried(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::Keys(KeysMsg::Try)));
+        }));
+        page.on_ai_seller_picked(on_window!(|state, nth: i32| {
+            let msg = KeysMsg::Seller(nth.max(0) as usize);
+            state.handle(Msg::Footage(FootageMsg::Keys(msg)));
+        }));
+        page.on_ai_seller_moved(on_window!(|state, text: SharedString| {
+            let msg = KeysMsg::Moved(text.to_string());
+            state.handle(Msg::Footage(FootageMsg::Keys(msg)));
+        }));
+        page.on_ai_models_set(on_window!(|state, text: SharedString| {
+            let msg = KeysMsg::Models(text.to_string());
+            state.handle(Msg::Footage(FootageMsg::Keys(msg)));
+        }));
+        page.on_ai_hard_set(on_window!(|state, text: SharedString| {
+            let msg = KeysMsg::Hard(text.to_string());
+            state.handle(Msg::Footage(FootageMsg::Keys(msg)));
         }));
         page.on_models_asked(on_window!(|state, what: i32| {
             let msg = match what {
@@ -2165,9 +2206,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         page.on_models_allowance_set(on_window!(|state, text: slint::SharedString| {
             let msg = ModelsMsg::Allowance(text.to_string());
             state.handle(Msg::Footage(FootageMsg::Models(msg)));
-        }));
-        page.on_keys_used(on_window!(|state, kind: i32, on: bool| {
-            state.handle(Msg::Footage(FootageMsg::KeysUsed(kind, on)));
         }));
         page.on_keys_ordered(on_window!(|state, order: i32| {
             state.handle(Msg::Footage(FootageMsg::KeysOrder(order)));
