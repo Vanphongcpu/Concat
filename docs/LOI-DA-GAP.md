@@ -103,6 +103,9 @@ Chưa đủ các ô này thì chưa đẩy lên `main`.
     3 lần 3,7 giây, giật 0,08 đến 0,10; 2 lần 1,8 giây nhưng giật 0,23 đến 0,25. Lấy 3 lần, đừng hạ xuống 2.
 - Báo "qua hết kiểm tra" khi mới đọc kết quả của phần app, còn phần `concat-host` đang trượt một bài (`shop.rs`, đáp án ghi sai, app đúng). Chỉ được báo sau khi
   đọc dòng `test result` của **cả ba** nhật ký `ca.log`, `t1.log`, `thu.log`.
+- Shop gỡ model việc khó, app đổi đúng ô đó nhưng ghi luôn tên model mặc định vào ô việc thường đang để trống. Nay ô nào không đổi thì không đụng (`use_pair`;
+  kiểm tra "model việc thường không bị tự đổi" trong `thu_app.py`).
+- Gợi ý đổi model nằm trong mục gập lại nên người dùng không thấy. Nay hiện ở đầu trang API (`ShopOffer`). Thứ cần người dùng bấm thì không để trong mục gập.
 - Nhận xét không làm theo, để khỏi sửa nhầm về sau: `Box::leak` cho tên model (mỗi tên chỉ giữ một lần, vài chục chữ); `+igndts` khi tải cảnh (bỏ mốc giải mã có thể làm
   hình sai thứ tự, chưa thử được với YouTube thật; lỗi này đang được nén lại và cứu hết);
   ép `response_format` kiểu JSON (sáu model đã đo đều trả đúng, thêm vào thì model không nhận phải hỏi hai lần); dừng ngay khi một đường báo sai khóa (có shop chỉ

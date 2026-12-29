@@ -127,9 +127,14 @@ impl FootagePane {
     }
 
     fn use_pair(&mut self, pair: &Pair, studio: &mut Studio) {
-        pair.ordinary
-            .clone_into(&mut studio.prefs.gemini_relay_models);
-        pair.hard.clone_into(&mut studio.prefs.gemini_relay_hard);
+        // What the user left empty stays so where it comes to the same.
+        if used(studio).ordinary != pair.ordinary {
+            pair.ordinary
+                .clone_into(&mut studio.prefs.gemini_relay_models);
+        }
+        if used(studio).hard != pair.hard {
+            pair.hard.clone_into(&mut studio.prefs.gemini_relay_hard);
+        }
         studio.prefs.save(&studio.host.dirs);
         for model in [&pair.ordinary, &pair.hard] {
             gemini::fared(model);

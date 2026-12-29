@@ -1620,8 +1620,9 @@ component WhereToLook inherits VerticalLayout {
     }
 }
 
-// The models of the shop the keys are of, and which to use.
-component ShopModels inherits VerticalLayout {
+// What is offered in place of the models in use, and the one on trial: out in
+// the open, for whoever has the rest folded away.
+component ShopOffer inherits VerticalLayout {
     spacing: 6px;
     if Footage.models-offer != "": Note { text: Footage.models-offer; }
     if Footage.models-offer != "": HorizontalLayout {
@@ -1648,6 +1649,11 @@ component ShopModels inherits VerticalLayout {
             clicked => { Footage.models-asked(6); }
         }
     }
+}
+
+// The models of the shop the keys are of, and which to use.
+component ShopModels inherits VerticalLayout {
+    spacing: 6px;
     if Footage.models-note != "": Words { text: Footage.models-note; }
     for group in Footage.model-groups: Folded {
         label: group.label;
@@ -1689,6 +1695,7 @@ component GeminiPanel inherits VerticalLayout {
     spacing: 8px;
     if Footage.gemini-keys.length == 0: Words { text: I18n.t("footage.geminiWanted"); }
     if Footage.gemini-keys.length > 0: Words { text: I18n.t("footage.geminiReady"); }
+    if Footage.models-offer != "" || Footage.models-trial != "": ShopOffer { }
     Keys {
         service: 0;
         name: "Gemini";
