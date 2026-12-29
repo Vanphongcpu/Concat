@@ -5,7 +5,7 @@ Trước khi bắt đầu một bản và trước khi đẩy lên `main` đều
 
 `[x]` là đã có trong mã và qua kiểm tra tự động. Việc cần bài thật mới biết thì ghi thêm "chờ đo thật".
 
-## Bản 28 (đang thử, chưa phát hành)
+## Bản 28 (đã đẩy lên `main`, chờ thử trên Windows và bài thật)
 
 - [x] Danh sách model của shop, chia nhóm, tích chọn, đề 30 câu, tự thi, gợi ý, dùng thử, tự về model cũ
 - [x] Shop gỡ model thì chuyển sang con đã đạt; ô để trống không bị ghi đè
@@ -13,14 +13,14 @@ Trước khi bắt đầu một bản và trước khi đẩy lên `main` đều
 - [x] Card màn hình không bị bỏ vĩnh viễn vì một video hỏng
 - [x] Cảnh gần đạt giữ lại tệp đã cắt, không cắt hai lần
 - [x] Khóa shop không xem được cả video thì không hỏi thử nữa
-- [ ] YouTube chặn thì nhận ra trên Windows, nghỉ hỏi, làm tiếp bằng báo, ảnh, thẻ (chờ đo thật)
-- [ ] Video bị loại vì sai lần thì không dùng lại cho đoạn đó
-- [ ] Trần 30 % thời lượng cho trang báo và thẻ chữ, tính cả cảnh có sẵn (chờ đo thật)
-- [ ] Thẻ chữ chỉ vẽ sau khi đã tìm hết video, ảnh, phim kho
-- [ ] Thẻ dài quá 8 giây thì nửa sau là ảnh, nếu có ảnh đúng
-- [ ] Thẻ bắt đầu giữa câu có dấu "…" ở đầu
-- [ ] Loại cảnh có chữ chìm của kho phim, dòng tên người làm, khung hẹp giữa viền mờ, phim cũ cho chuyện nay (chờ đo thật)
-- [ ] Loại video dọc và hình hẹp giữa hai viền đen, đo thẳng trên hình
+- [x] YouTube chặn thì nhận ra trên Windows, nghỉ hỏi, làm tiếp bằng báo, ảnh, thẻ (chờ đo thật)
+- [x] Video bị loại vì sai lần thì không dùng lại cho đoạn đó
+- [x] Trần 30 % thời lượng cho trang báo và thẻ chữ, tính cả cảnh có sẵn (chờ đo thật)
+- [x] Thẻ chữ chỉ vẽ sau khi đã tìm hết video, ảnh, phim kho
+- [x] Thẻ dài quá 8 giây thì nửa sau là ảnh, nếu có ảnh đúng
+- [x] Thẻ bắt đầu giữa câu có dấu "…" ở đầu
+- [x] Loại cảnh có chữ chìm của kho phim, dòng tên người làm, khung hẹp giữa viền mờ, phim cũ cho chuyện nay (chờ đo thật)
+- [x] Loại video dọc và hình hẹp giữa hai viền đen, đo thẳng trên hình
 
 ## Bản 29
 

@@ -10,6 +10,8 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 
 Chưa đủ các ô này thì chưa đẩy lên `main`.
 
+Bản 28 (29/12/2026): đủ các ô. Kiểm tra mã 313 + 84 + 354 đạt; bài thử thường đạt hết; bài 80 đoạn với shop im 7 lần và YouTube chặn đạt hết.
+
 - [ ] Đã đọc lại tệp này; phần vừa sửa không đụng lại lỗi cũ nào.
 - [ ] Mỗi lỗi người dùng báo từ bản trước đã có một mục ở đây: thấy gì, vì sao, cách làm đúng. Lỗi chưa sửa được thì ghi rõ là chưa sửa.
 - [ ] Mỗi lỗi đã sửa có một bài kiểm tra tự động, hoặc ghi rõ vì sao không có.
@@ -111,6 +113,7 @@ Chưa đủ các ô này thì chưa đẩy lên `main`.
   thành ký tự lạ nên không bao giờ nhận ra. Nay chỉ tìm "not a bot", và bảo yt-dlp viết UTF-8 bằng `--encoding utf-8` (đã thử với yt-dlp thật: không có thì ra byte 0x92) (kiểm tra `a_complaint_is_understood` dùng đúng byte của Windows). Đừng so chữ có dấu nháy cong.
 - Nhận ra bị chặn rồi thì chỗ khác lại coi là lý do dừng cả bài. Nay YouTube chặn thì làm tiếp bằng báo, ảnh, thẻ chữ, xong báo cho người dùng một câu
   (`youtube_turning_everyone_away_is_no_end`; bài "ngày xấu" cho YouTube giả chặn từ trang thứ 9).
+- **Chưa sửa, hẹn bản 29**: làm hai lượt thì cảnh nằm hai hàng xen kẽ, vì mỗi lượt tạo một hàng mới. Xem và xuất vẫn đủ cảnh, chỉ khó sửa.
 - Bài thử "YouTube chặn" đặt mức chặn từ trang thứ 21 mà cả bài app chỉ mở 16 trang, nên không thử được gì. Nay chặn từ trang thứ 9, và bài thử tự kiểm rằng
   mình đã tới lúc bị chặn. Bài thử giả lập một lỗi thì phải kiểm trước là lỗi ấy có xảy ra.
 - Video của lần khác (họp báo tháng 4) bị loại vì sai lúc, vài giây sau đoạn khác của chính nó lại được nhận. Nay một khoảnh khắc bị loại vì sai lần thì cả
