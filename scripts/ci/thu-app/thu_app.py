@@ -456,7 +456,9 @@ def main():
             for old in (data / "footage" / "youtube").glob(kind):
                 old.unlink()
         # Nor is what it learnt of the shop to be known on the first day.
-        (config / "shop.json").unlink(missing_ok=True)
+        # There is one for each shop, and that of the one in use.
+        for known in config.glob("shop*.json"):
+            known.unlink()
         cutter = shutil.which("ffmpeg")
     logs = data / "logs"
     work = out.parent / "thu-lam"
