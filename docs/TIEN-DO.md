@@ -42,6 +42,14 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
    không có cảnh tốt hơn thì giữ. Không đặt khuôn cứng cho phần mở đầu.
 4. **Chữa chấm nhầm** (bản 22: 17/77 cảnh sai, điểm trung bình vẫn 82): dựa trên cảnh sai thật của một bài chạy trọn, không đoán.
 
+5. **Bớt chữ, thêm hình động** (soi 39 cảnh của bài chạy thật bản 27: trang báo và thẻ chữ 57 % thời lượng, video 36 %, ảnh 7 %; 46 % thời lượng hình đứng yên):
+   - đặt trần cho cả báo lẫn thẻ chữ theo thời lượng cả bài, tính cả cảnh có sẵn từ lượt trước; không quá hai cảnh chữ liền nhau;
+   - thẻ chữ dài nhất khoảng 7 giây, phần còn lại ghép ảnh hay video (đoạn 19 và 27 đứng 14 đến 16 giây);
+   - quá trần thì tìm thêm ảnh báo, cảnh nơi chốn đúng nước, hay kéo dài video đúng ý trước khi vẽ thẻ; vẫn không lấy hình sai người, sai nước, sai lần;
+   - không lặp một bài báo ba lần; bỏ mảng quảng cáo trống ở đầu trang báo (đoạn 6, 15, 16).
+6. **Loại cảnh có chữ chìm của kho phim** phủ hình (đoạn 1, 12, 26 vẫn được 75 đến 88 điểm): câu hỏi soát hiện chỉ hỏi logo ở mép và dải chữ chèn, chưa hỏi chữ chìm.
+   Video dọc (đoạn 39), dải mờ ở mép (31), dải tên người làm (22), nguồn 720p (13) cũng phải bị trừ.
+
 Không làm: lập mục lục cả video bằng ảnh xem trước (ảnh nhỏ, cách vài giây, tả thành chữ dễ nhầm loại); lọc tên video bằng đếm chữ; bắt xen kẽ video và báo ở mở đầu.
 
 ## Kết quả bản 27 trên máy thật (29/12/2026)
