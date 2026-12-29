@@ -32,6 +32,18 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
   dựng lại 6 phút vì ngày tệp mới). Bỏ sccache: đo thấy không giúp được gì.
 - Lượt đầu tiên trên `main` chưa có gì lưu sẵn nên vẫn chừng 31 phút. Đổi `src/patches` hay `Cargo.lock` cũng vậy.
 
+## Đã chốt cho bản 29 (chưa làm)
+
+1. **Ghi sổ từ cảnh đã soát**: `remember` hiện chỉ được gọi khi AI xem cả video, khóa shop không làm được nên sổ luôn trống. Ghi thêm từ lời tả của bước soát
+   (`as_seen`, nước, chỗ trong video) cho cảnh đạt. Cảnh lấy lại từ sổ vẫn phải soát như thường.
+2. **Kéo một cảnh dài qua đoạn sau** khi hai đoạn cùng ý và cảnh hợp cả hai. `free` đang bắt hai cảnh cùng video cách nhau `APART` 4 giây nên chưa nối liền được.
+   Đoạn nối tiếp tính là một lần dùng video.
+3. **Nhìn lại cả bài ở cuối**: cảnh trùng góc quay từ hai video khác nhau (so hình bằng SigLIP 2, phải đo ngưỡng trước), 3 hình tĩnh liền nhau; thay bằng cảnh dự phòng,
+   không có cảnh tốt hơn thì giữ. Không đặt khuôn cứng cho phần mở đầu.
+4. **Chữa chấm nhầm** (bản 22: 17/77 cảnh sai, điểm trung bình vẫn 82): dựa trên cảnh sai thật của một bài chạy trọn, không đoán.
+
+Không làm: lập mục lục cả video bằng ảnh xem trước (ảnh nhỏ, cách vài giây, tả thành chữ dễ nhầm loại); lọc tên video bằng đếm chữ; bắt xen kẽ video và báo ở mở đầu.
+
 ## Bản 28
 
 - **Danh sách** (`shop.rs`): tên model đọc bằng khóa ở `/models`; hệ số, model xem được ảnh hay không, model làm ảnh hay tiếng thì đọc ở bảng JSON có sẵn
