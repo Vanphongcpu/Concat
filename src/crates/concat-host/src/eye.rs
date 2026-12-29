@@ -29,6 +29,39 @@ pub const LIKE: f32 = 0.05;
 /// So far that hardly a right one is.
 pub const UNLIKE: f32 = 0.02;
 
+/// So alike that two pictures are of one scene: the same room, the same people
+/// at the same desk, the same place from beside. Measured on 234 photographs
+/// of papers and archives; what was as alike and was not it were faces of men
+/// in suits before a flag, who are told apart by their names.
+pub const ONE_SCENE: f32 = 0.62;
+/// So alike that they are one picture, though others are said to be in it.
+pub const ONE_PICTURE: f32 = 0.75;
+
+/// What every picture has in common to it, taken away before two are held
+/// against each other: the mean of those photographs.
+const MEAN: &[u8] = include_bytes!("../assets/look-mean.f32");
+
+/// What some pictures of one scene came to.
+#[derive(Clone, Debug, Default)]
+pub struct Look(Vec<Vec<f32>>);
+
+impl Look {
+    /// How alike the two are: how near the middling one of these pictures is
+    /// to whichever of the other's is the nearest. One moment in common does
+    /// not make two scenes one.
+    pub fn alike(&self, other: &Look) -> f32 {
+        let mut near: Vec<f32> = (self.0.iter())
+            .filter_map(|one| {
+                (other.0.iter())
+                    .map(|two| one.iter().zip(two).map(|(a, b)| a * b).sum::<f32>())
+                    .max_by(f32::total_cmp)
+            })
+            .collect();
+        near.sort_by(f32::total_cmp);
+        near.get(near.len() / 2).copied().unwrap_or(0.0)
+    }
+}
+
 /// How wide and high a picture is to it, and how many tokens a line is.
 const SIDE: usize = 224;
 const TOKENS: usize = 64;
@@ -154,6 +187,20 @@ impl Eye {
             .max_by(f32::total_cmp)
     }
 
+    /// What `pictures` of one scene look like, to be held against others: the
+    /// first, the last and the one between.
+    pub fn look(&self, pictures: &[&Frame]) -> Look {
+        let last = pictures.len().saturating_sub(1);
+        let mut places = vec![0, last / 2, last];
+        places.dedup();
+        Look(
+            (places.into_iter())
+                .filter_map(|at| self.picture(pictures.get(at)?))
+                .filter_map(own)
+                .collect(),
+        )
+    }
+
     fn line(&self, words: &str) -> Option<Vec<f32>> {
         let held = || self.lines.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(line) = held().get(words) {
@@ -172,6 +219,20 @@ impl Eye {
         let input = ort::value::Tensor::from_array((vec![1, 3, SIDE, SIDE], input)).ok()?;
         pooled(&self.vision, "pixel_values", input.into_dyn())
     }
+}
+
+/// A picture less what all have in common.
+fn own(mut picture: Vec<f32>) -> Option<Vec<f32>> {
+    let mean = (MEAN.chunks_exact(4)).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+    if picture.len() * 4 != MEAN.len() {
+        return None;
+    }
+    (picture.iter_mut().zip(mean)).for_each(|(one, mean)| *one -= mean);
+    let length = picture.iter().map(|one| one * one).sum::<f32>().sqrt();
+    (length > 0.0).then(|| {
+        picture.iter_mut().for_each(|one| *one /= length);
+        picture
+    })
 }
 
 /// Tokens as the model was taught on them: an end, and nought after it.
@@ -291,6 +352,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn one_moment_in_common_does_not_make_two_scenes_one() {
+        let (a, b) = (vec![1.0, 0.0], vec![0.0, 1.0]);
+        let room = Look(vec![a.clone(), a.clone(), a.clone()]);
+        assert!(room.alike(&Look(vec![a.clone(), a.clone(), b.clone()])) > 0.99);
+        assert!(Look(vec![b.clone(), b.clone(), a.clone()]).alike(&room) < 0.01);
+        assert_eq!(Look::default().alike(&room), 0.0);
+    }
+
     /// With the model itself, where `CONCAT_EYE` is a folder with `data`'s
     /// `look-models` and a `cat.jpg`.
     #[test]
@@ -313,5 +383,27 @@ mod tests {
         assert!(like("a cat") > LIKE);
         assert!(like("a cargo ship") < UNLIKE);
         assert_eq!(eye.likeness(&[&cat], "con mèo"), None);
+    }
+
+    /// The same, where `CONCAT_EYE` has two photographs of one room taken by
+    /// two papers, `room-1.jpg` and `room-2.jpg`, and two of other places.
+    #[test]
+    fn one_room_is_one_scene_whoever_took_it() {
+        let Ok(root) = std::env::var("CONCAT_EYE") else {
+            return;
+        };
+        let root = PathBuf::from(root);
+        let eye = open(&AppDirs::under(&root)).expect("the model");
+        let look = |name: &str| {
+            let at = root.join(name);
+            let one = crate::media::still_at(&at.to_string_lossy(), 0.0, 480).expect("a picture");
+            eye.look(&[&one])
+        };
+        let (room, again) = (look("room-1.jpg"), look("room-2.jpg"));
+        let others = ["other-1.jpg", "other-2.jpg", "cat.jpg"].map(look);
+        let far: Vec<f32> = others.iter().map(|one| room.alike(one)).collect();
+        println!("{} {far:?}", room.alike(&again));
+        assert!(room.alike(&again) >= ONE_SCENE);
+        assert!(far.iter().all(|far| *far < ONE_SCENE));
     }
 }

@@ -323,6 +323,15 @@ def gemini(port, log):
                         MUTE["now"] -= 1
                     self.close_connection = True
                     return
+            # It hears what is to be drawn, thinks, and the line is cut: not
+            # busy and not refused. Whoever is next is to be asked.
+            if shop and kind == "PLAN":
+                with lock:
+                    cut, CUT["left"] = CUT["left"], 0
+                if cut:
+                    time.sleep(50)
+                    self.close_connection = True
+                    return
             # Once the shop is slower than the app has patience for.
             if shop and body["model"].startswith("gemini-") and kind not in ("COLOUR", "TALES"):
                 with lock:
@@ -375,6 +384,8 @@ SOLD = {"gemini-3.8-flash": 2, "gpt-6-luna": 0.3, "model-viec-kho": 1.5, "glm-5.
 SLOW = {"left": 0, "now": False}
 # How many more questions each model says nothing to, and how many wait now.
 MUTE = {"now": 0}
+# Whether the line is cut once when it is asked what is to be drawn.
+CUT = {"left": 0}
 WORDED = {"left": 4}
 
 

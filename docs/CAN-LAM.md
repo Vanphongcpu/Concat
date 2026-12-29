@@ -5,6 +5,23 @@ Trước khi bắt đầu một bản và trước khi đẩy lên `main` đều
 
 `[x]` là đã có trong mã và qua kiểm tra tự động. Việc cần bài thật mới biết thì ghi thêm "chờ đo thật".
 
+## Luật dựng hình người dùng đã dặn (bản nào cũng phải giữ)
+
+Mỗi luật phải có chỗ kiểm tự động. Luật nào chưa có thì ghi rõ là chưa, không được để im. Trước mỗi lần phát hành soát lại từng dòng này.
+
+| Luật | Trong mã | Kiểm tự động |
+|---|---|---|
+| Mở đầu tin tức phải có trang báo thật, bôi vàng | Bản 30: `paper_to_open`, có báo dù câu kế hoạch hỏng | `a_paper_opens_it_whatever_was_answered` và bài thử |
+| Sự kiện, số liệu: tìm báo trước khi tìm video lượt hai | Bản 30: trả lại như bản 28 | Bài thử: có trang báo |
+| Hình trùng chỉ giữ một, so bằng HÌNH chứ không bằng mã video | Bản 30: `eye::Look`, `up_already` | `two_who_are_named_are_told_apart_by_more`; ngưỡng đo trên 234 ảnh |
+| Trùng thì thay bằng video khác, trang báo, rồi mới tới ảnh chữ | Bản 30: `paper_by_words` sau lượt `Same` | Chờ đo trên bài thật |
+| Ảnh tự tạo đủ kiểu: câu lớn, con số, danh sách, mốc ngày | Bản 30: thẻ dài không còn bị ép về kiểu chạy chữ khi có ảnh nối sau | Bài thử: có thẻ con số |
+| Không đoạn nào trống | Bản 30: `Card::spoken` tới 14 dòng, chữ lặp còn hơn trống | `a_long_passage_of_short_clauses…` và bài thử |
+| Một video tối đa 3 đến 4 lần, kênh nên tránh không bao giờ dùng | Có từ trước | Có |
+| Không sai người, sai nước, sai việc; trích báo đúng nguyên văn | Có từ trước | Một phần, do model chấm |
+
+Bản 30 đo trên bài thật mà không hơn bản 28 (61 % đoạn dùng được ngay) thì quay về cách chọn hình của bản 28, chỉ giữ trang API và các sửa lỗi.
+
 ## Bản 28 (đã phát hành 29/12/2026, thử trên Windows đạt hết, đã đo bằng bài thật)
 
 - [x] Danh sách model của shop, chia nhóm, tích chọn, đề 30 câu, tự thi, gợi ý, dùng thử, tự về model cũ
@@ -52,10 +69,10 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
 - [x] (29) Mở đầu ưu tiên hình động trong 20 giây (trước là 15)
 - [x] (29) Cảnh chỉ dựa vào tên video mới coi là đúng: mỗi video một cảnh, ở mọi vòng
 - [x] (29) Chọn bài báo xét cả chú thích ảnh đầu bài; bài không có chú thích thì không bị trừ
-- [ ] (Bản 30, lỗi đo được ở bản 29, làm trước) Câu hỏi rớt mạng sau khi chờ lâu thì hỏi tiếp model khác, không bỏ luôn. Bài thử phải giả đúng kiểu rớt này
-- [ ] (Bản 30, lỗi đo được ở bản 29, làm trước) Không đoạn nào được để trống: hết cách thì ảnh, trang báo, thẻ chữ, sau cùng là kéo dài cảnh bên cạnh
-- [ ] (Bản 30, lỗi đo được ở bản 29) Video đã bị loại cho một đoạn thì không nhận lại cho chính đoạn đó
-- [ ] (Bản 30, lỗi đo được ở bản 29) Không quá 2 thẻ chữ liền nhau: bản 29 có 3 thẻ, 20,6 giây
+- [x] (Bản 30, lỗi đo được ở bản 29, làm trước) Câu hỏi rớt mạng sau khi chờ lâu thì hỏi tiếp model khác, không bỏ luôn. Bài thử phải giả đúng kiểu rớt này (đã viết, chờ đo trên bài thật)
+- [x] (Bản 30, lỗi đo được ở bản 29, làm trước) Không đoạn nào được để trống: hết cách thì ảnh, trang báo, thẻ chữ, sau cùng là kéo dài cảnh bên cạnh (đã viết, chờ đo trên bài thật)
+- [x] (Bản 30, lỗi đo được ở bản 29) Video đã bị loại cho một đoạn thì không nhận lại cho chính đoạn đó (đã viết, chờ đo trên bài thật)
+- [x] (Bản 30, lỗi đo được ở bản 29) Không quá 2 thẻ chữ liền nhau: bản 29 có 3 thẻ, 20,6 giây (đã viết, chờ đo trên bài thật)
 - [ ] (Bản 30) Giảm token, làm sau khi có nhật ký bản 29, mỗi lần một việc và so lại chất lượng. Mốc so: 22,5 nghìn token một đoạn, 61 % đoạn dùng được ngay
   - [ ] Đo trước: cộng token theo từng loại câu hỏi (chọn khung, đọc báo, soát cảnh, chia bài) từ nhật ký; ghi thêm số token shop báo là đã nhớ sẵn, nếu có
   - [ ] Chọn khung: gửi 5-6 tấm sáng giá nhất trước, còn đoạn chưa có cảnh tốt mới gửi các tấm sau (nay gửi tới 14 tấm một lượt; câu duy nhất đọc được số là 21,6 nghìn token, cả bài có 21 câu)
@@ -77,7 +94,7 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
       Dán khóa vào ô chính hãng thì hỏi "Đây là khóa ..., đúng không?" trước khi gửi đi: khóa shop cũng hay bắt đầu bằng `sk-`.
       Mỗi khóa mang địa chỉ và model riêng, để dùng hai nơi cùng lúc và nơi này hỏng thì sang nơi kia. Không đem khóa đi hỏi lần lượt nhiều nơi để dò: khóa `sk-` chỉ
       được gửi tới địa chỉ người dùng đã chọn. Thử thật với OpenAI và Claude chính hãng trước khi nói là dùng được
-- [ ] So cảnh trùng giữa hai video khác nhau bằng SigLIP: cần đo ngưỡng trên ảnh thật trước
+- [x] So cảnh trùng giữa hai video khác nhau bằng SigLIP: cần đo ngưỡng trên ảnh thật trước
 
 - [ ] (Để sau) Ghi sổ từ cảnh đã soát: khóa shop không xem cả video nên sổ luôn trống. Ghi từ lời tả của bước soát; cảnh lấy lại từ sổ vẫn soát như thường
 - [x] (29) Cảnh của lượt sau nằm cùng một hàng với lượt trước: mỗi lượt bấm Tự tìm và cắt đang tạo một hàng mới (`Laying.lane` bắt đầu là `None`), nên bài làm

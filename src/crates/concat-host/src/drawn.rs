@@ -75,6 +75,9 @@ const HOLDS: f64 = 1.8;
 /// The most letters there are in a large line, and in a small one.
 const LARGE: usize = 44;
 const SMALL: usize = 46;
+/// And the most lines there are of what is said, for a passage of twenty
+/// seconds: with eight one of fifteen was left with nothing at all.
+const LINES: usize = 14;
 
 /// A clause in lines of no more than `most` letters, or a few more: parted
 /// where a part of a sentence begins, sooner than within what belongs
@@ -246,6 +249,8 @@ impl Card {
     /// they are said: where there is nothing else to show it by.
     pub fn spoken(text: &str) -> Option<Card> {
         const MOST: usize = 34;
+        /// More lines than this are made fewer by longer ones.
+        const MANY: usize = 8;
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
         let mut lines: Vec<String> = Vec::new();
         for clause in text.split_inclusive(|c: char| ",.;:!?…–".contains(c)) {
@@ -266,6 +271,19 @@ impl Card {
                 }
             }
         }
+        // Short clauses share a line where there are too many of them.
+        while lines.len() > MANY {
+            let long = |at: usize| lines[at].chars().count() + lines[at + 1].chars().count() + 2;
+            let Some(at) = (0..lines.len() - 1)
+                .filter(|at| long(*at) <= LARGE)
+                .min_by_key(|at| long(*at))
+            else {
+                break;
+            };
+            let after = lines.remove(at + 1);
+            lines[at].push_str(", ");
+            lines[at].push_str(&after);
+        }
         // What goes on from the passage before says so.
         if let Some(first) = lines.first_mut()
             && first.chars().next().is_some_and(char::is_lowercase)
@@ -277,7 +295,7 @@ impl Card {
 
     /// Lines of what is said, one after another.
     pub fn lined(lines: Vec<String>) -> Option<Card> {
-        let fine = !lines.is_empty() && lines.len() <= 8;
+        let fine = !lines.is_empty() && lines.len() <= LINES;
         let fine = fine && lines.iter().all(|line| line.chars().count() <= LARGE);
         fine.then(|| Card::Lines {
             head: String::new(),
@@ -1758,6 +1776,26 @@ mod tests {
         assert!(
             lines.iter().all(|line| line.chars().count() <= LARGE),
             "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn a_long_passage_of_short_clauses_is_not_left_with_nothing() {
+        let text = "Ông nói, hôm qua, tại đây, mọi người, cả già lẫn trẻ, đã cùng nhau, dọn dẹp, sửa nhà, dựng lại chợ, \
+                    mở lại trường, đón học sinh, và rồi, khi trời tối, họ thắp đèn, nấu cơm, kể chuyện, chờ ngày mai tới";
+        let Some(Card::Lines { lines, .. }) = Card::spoken(text) else {
+            panic!("no card");
+        };
+        assert!(lines.len() <= LINES, "{lines:?}");
+        assert!(
+            lines.iter().all(|line| line.chars().count() <= LARGE),
+            "{lines:?}"
+        );
+        let words = |text: &str| crate::footage::heard(&text.replace('…', " "));
+        assert_eq!(
+            words(&lines.join(" ")),
+            words(text),
+            "all of it, in its order"
         );
     }
 

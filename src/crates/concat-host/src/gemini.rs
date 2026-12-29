@@ -1372,7 +1372,8 @@ fn answered_by<T>(
                 fares(name, false);
             }
             // One that took its time over saying nothing would again.
-            let slow = begun.elapsed() > Duration::from_secs(45);
+            let long = Duration::from_secs(if cfg!(test) { 1 } else { 45 });
+            let slow = begun.elapsed() > long;
             // A line that was cut is there again a moment later.
             if matches!(trouble, Trouble::Offline(_)) && wait == Some(3) && !slow {
                 let pause = if cfg!(test) { 0 } else { 15 };
@@ -1385,9 +1386,17 @@ fn answered_by<T>(
                 why = trouble;
                 continue;
             }
-            // What the other model would say too.
-            if matches!(trouble, Trouble::Key | Trouble::Offline(_)) {
+            // What the other model would say too. A shop's line that was cut
+            // after a long wait is the model's doing, not the line's: one
+            // such cut left a whole narration without a paper.
+            let dropped = relayed && slow && matches!(trouble, Trouble::Offline(_));
+            if matches!(trouble, Trouble::Key | Trouble::Offline(_)) && !dropped {
                 return Err(trouble);
+            }
+            if dropped {
+                rest(&key.secret, name, 180);
+                why = trouble;
+                break;
             }
             if !spare && trouble == Trouble::Busy {
                 rest(&key.secret, name, if slow { 180 } else { 45 });
@@ -5990,6 +5999,43 @@ mod tests {
         let (at, _) = server(vec![(200, good), (400, not_sold.clone()), (400, not_sold)]);
         assert!(ask(&at, "shop-c").is_ok());
         assert_eq!(ask(&at, "shop-c"), Err(Trouble::Gone));
+    }
+
+    #[test]
+    fn a_shop_s_line_cut_after_a_long_wait_has_the_next_model_asked() {
+        let said = json!({"choices": [{"message": {"content": "{\"passages\":[]}"}}]}).to_string();
+        let (after, asked) = server(vec![(200, said)]);
+        let listener = TcpListener::bind("127.0.0.1:0").expect("binds");
+        let at = format!("http://{}", listener.local_addr().expect("an address"));
+        let target = after.trim_start_matches("http://").to_owned();
+        std::thread::spawn(move || {
+            // The first one is heard, kept waiting and hung up on.
+            let (mut first, _) = listener.accept().expect("a caller");
+            let _ = first.read(&mut [0; 1024]);
+            std::thread::sleep(Duration::from_millis(1300));
+            drop(first);
+            // Whoever comes then is put through.
+            let (mut next, _) = listener.accept().expect("another");
+            let mut on = std::net::TcpStream::connect(target).expect("connects");
+            let (mut from, mut to) = (
+                next.try_clone().expect("a copy"),
+                on.try_clone().expect("a copy"),
+            );
+            std::thread::spawn(move || std::io::copy(&mut from, &mut to));
+            let _ = std::io::copy(&mut on, &mut next);
+        });
+        let key = Key::relay("shop-cut", &at).expect("an address");
+        let found = answered(
+            "http://127.0.0.1:9",
+            &[key],
+            &told("việc nặng"),
+            &json!({"type": "object"}),
+            &mut Mind::of(Weight::Heavy),
+            &AtomicBool::new(false),
+            |answer| Some(answer.to_owned()),
+        );
+        assert!(found.is_ok(), "{found:?}");
+        assert_eq!(asked.lock().expect("held").len(), 1);
     }
 
     #[test]

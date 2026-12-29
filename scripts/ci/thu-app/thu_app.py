@@ -576,6 +576,7 @@ def bad_day(screen, exe, work, out, logs, config, minutes):
     where = work / "bai-dai"
     project(where)
     may_chu_gia.MUTE.update({"gemini-3.8-flash": 999, "gpt-6-luna": 2})
+    may_chu_gia.CUT["left"] = 1
     os.environ["CONCAT_THU_ROBOT"] = str(work / "robot.txt")
     say("bài dài, shop chậm liên tục, YouTube chặn từ trang thứ 9")
     run(screen, exe, where, out, logs, minutes, "-bai-dai", script)
@@ -593,6 +594,11 @@ def bad_day(screen, exe, work, out, logs, config, minutes):
     check("takes this for a robot" in text, "nhận ra là YouTube đang chặn")
     check(4 <= refused <= 20, f"YouTube chặn thì nghỉ hỏi, chỉ bị từ chối {refused} lần")
     check(": Gone" not in text, "không lần nào coi model là đã mất")
+    # What left version 29 without a paper: first that it did happen here.
+    check(re.search(r"gave nothing in (?:4[6-9]|[5-9]\d) s, Heavy: Offline", text), "bài thử có đúng kiểu rớt dây giữa chừng ở câu lập kế hoạch")
+    check("nothing is to be drawn" not in text, "rớt dây thì hỏi model sau, kế hoạch trang báo và thẻ chữ không mất")
+    check(re.search(r"passage \d+: a paper, ", text), "bài dài vẫn có trang báo")
+    check("nothing will do" not in text, "không đoạn nào bị bỏ trống")
     check(placed >= count * 0.8, f"{placed}/{count} đoạn có cảnh, không dừng giữa chừng")
     for line in re.findall(r"^.*(?:gave nothing in|planned by|come first by|scenes at once were|pages and words:).*$", text, re.M)[:40]:
         say("    " + line[:170])
