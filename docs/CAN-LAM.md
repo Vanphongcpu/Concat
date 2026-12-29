@@ -64,7 +64,11 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
       (1) **Khóa API chính hãng**: dán là dùng, app nhìn dạng khóa mà biết Gemini, OpenAI hay Claude, tự điền địa chỉ và model; không chắc thì hỏi một câu, không đoán bừa.
       Khóa Gemini miễn phí và trả tiền trông giống nhau: mặc định coi là miễn phí, có nút tích "khóa trả tiền" ở từng khóa.
       (2) **Khóa trung gian**: dán khóa kèm địa chỉ shop. Khóa đang có phải tự chuyển sang ô mới, không bắt dán lại.
-      Mỗi khóa một dòng: của ai, bốn chữ cuối, dùng được hay không, nút xóa.
+      Mỗi khóa một dòng: ô tích dùng hay không, của ai, bốn chữ cuối, miễn phí hay trả tiền, model đang dùng, còn dùng được hay không, nút xóa.
+      Gọn lại mà KHÔNG bớt tính năng (người dùng dặn): ô tích ở từng khóa thay cho ba ô tích theo loại; giữ Tự động, Tiết kiệm, Tốt nhất; giữ model việc thường và
+      việc khó, Thử khóa, danh sách model của shop, đề 30 câu, trần token mỗi tuần, Dùng thử và Quay về. Phần ít đụng tới nằm trong "Nâng cao" gập lại, riêng gợi ý cần
+      bấm thì vẫn hiện ở đầu trang. Thứ tự giữa các loại do ba chế độ quyết; cùng loại thì từ trên xuống. Lựa chọn đang có phải được giữ khi lên bản mới.
+      Dán khóa vào ô chính hãng thì hỏi "Đây là khóa ..., đúng không?" trước khi gửi đi: khóa shop cũng hay bắt đầu bằng `sk-`.
       Mỗi khóa mang địa chỉ và model riêng, để dùng hai nơi cùng lúc và nơi này hỏng thì sang nơi kia. Không đem khóa đi hỏi lần lượt nhiều nơi để dò: khóa `sk-` chỉ
       được gửi tới địa chỉ người dùng đã chọn. Thử thật với OpenAI và Claude chính hãng trước khi nói là dùng được
 - [ ] So cảnh trùng giữa hai video khác nhau bằng SigLIP: cần đo ngưỡng trên ảnh thật trước
