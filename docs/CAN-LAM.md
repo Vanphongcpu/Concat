@@ -32,12 +32,24 @@ Trước khi bắt đầu một bản và trước khi đẩy lên `main` đều
 - [ ] Trang báo mở đầu bằng mảng quảng cáo trống màu xám (đoạn 6, 15, 16), và một bài báo hiện ba lần khi có cảnh từ lượt trước
 - [ ] Dải mờ ở mép phải còn nhìn thấy (đoạn 31); nguồn 720p khi có nguồn nét hơn (đoạn 13)
 
-**Nhanh hơn** (bài đo bản 27: 48 giây mỗi đoạn, chờ model 34 %; phần lớn là tìm và tải):
+**Nhanh hơn**: đo từ nhật ký bài thật bản 27 (20 phút, 25 đoạn). Chờ lệnh tìm YouTube và tìm ảnh cộng lại khoảng 7,7 phút, xếp hàng nối nhau:
 
-- [ ] Ghi giây từng bước trong `lot()`: tìm, đọc trang, AI chọn, tải, cắt, soát
-- [ ] Giữ mẩu video vừa tải tới khi cảnh được duyệt xong: cắt lại vì logo hay dải chữ đang phải tải lại từ YouTube
-- [ ] Mở ít trang video hơn ở `Same`: đo xem video thứ mấy trở đi hiếm khi được dùng rồi mới hạ `Topic::most` (đang 3 đến 5)
-- [ ] Thử nhiều chủ đề cùng lúc hơn, nhưng không để YouTube chặn sớm hơn
+| Việc | Chặng `Same` | Chặng `Akin` | Chặng `Kind` và cuối |
+|---|---|---|---|
+| Tìm video (chưa mở trang nào) | 64 và 21 giây | 81 giây | 49 giây |
+| Tìm ảnh, hỏi từng từ khóa một | 118 và 25 giây | 76 giây | 30 giây |
+| Mở trang video (6,5 giây mỗi trang, 5 trang một lúc) | 44 giây | bị chặn | bị chặn |
+| Tải, cắt, soát | 90 giây | | |
+
+- [ ] Tìm ảnh cùng lúc với tìm và mở video, đừng chờ video xong mới tìm ảnh
+- [ ] Hỏi ảnh nhiều từ khóa một lúc ở nguồn cho phép; nguồn báo chậm hay bận thì không giữ cả lô chờ
+- [ ] Từ khóa ảnh đã hỏi thì nhớ kết quả: một câu bị hỏi ba lần, hai lần sau ra 0 ảnh mới mà vẫn chờ 14 đến 30 giây
+- [ ] Tìm video của nhiều chủ đề cùng lúc hơn (có kênh ưa thích thì đang làm từng chủ đề một), nhưng không để YouTube chặn sớm hơn
+- [ ] Ghi giây từng bước trong `lot()`: tìm, đọc trang, tìm ảnh, AI chọn, tải, cắt, soát
+- [ ] Giữ mẩu video vừa tải tới khi cảnh được duyệt: cắt lại vì logo hay dải chữ đang phải tải lại. Lợi ít hơn hai việc trên
+- [ ] Mở ít trang hơn (`Topic::most` 3 đến 5): lợi nhiều nhất 20 giây mỗi lô và mất bớt hình để chọn, nên làm sau cùng, có số mới làm
+
+Đã đo, không đáng làm vì tốc độ: `unknown timestamp` chỉ mất thêm 2 đến 8 giây mỗi lần, sáu lần cả bài.
 
 - [ ] App đứng 21 giây khi mở hộp chọn thư mục
 
