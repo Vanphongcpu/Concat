@@ -109,6 +109,7 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
 - Cứ hình khác tên video là loại: đoạn 26 bản 28 là ông Díaz-Canel phát biểu, rất đúng, trong video tên "Trump tuyên bố…". Tin tức nào cũng ghép
   nhiều cảnh. Chỉ coi là điều ngờ, để model mạnh quyết
 - Đọc ít video đi: 32 phút của bản 28 mất ở lúc tìm, không ở lúc đọc; ít ứng viên thì phải tìm thêm vòng
+- Tạo ảnh bằng AI cho đoạn không tìm ra hình: người dùng quyết không làm, vì một ảnh tốn gần 3/4 token của cả bài và dễ thành hình giả của chuyện thật
 - Lấy video của kênh ưa thích qua RSS thay `yt-dlp`: RSS chỉ có khoảng 15 video mới nhất, không tìm theo chữ được
 - Tải bản nhẹ để duyệt rồi mới tải 1080p: app đã duyệt bằng ảnh nhỏ của video và chỉ tải mẩu vài giây; thêm lượt nữa thì cảnh đạt phải tải hai lần
 - Một đoạn loại là cấm video cho cả bài: AI có lúc chấm nhầm, đoạn khác mất cảnh đúng
