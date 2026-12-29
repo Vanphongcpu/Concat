@@ -10,7 +10,7 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 
 Chưa đủ các ô này thì chưa đẩy lên `main`.
 
-Bản 30 (29/12/2026): đang soát, bài thử thường chưa chạy xong lần cuối. Kiểm tra mã 326 + 84 + 366 đạt; bài 80 đoạn với shop im 8 lần, rớt dây ở câu lập kế hoạch và YouTube chặn đạt hết,
+Bản 30 (29/12/2026): đủ các ô. Kiểm tra mã 326 + 84 + 366 đạt; bài thử thường đạt hết; bài 80 đoạn với shop im 8 lần, rớt dây ở câu lập kế hoạch và YouTube chặn đạt hết,
 80/80 đoạn có cảnh, 27,7 phút (trần của bài này nới từ 25 lên 30 phút vì riêng phần giả treo đã khoảng 12 phút). Khóa chính hãng OpenAI, Claude chưa thử với khóa thật.
 
 Bản 29 (29/12/2026): đủ các ô. Kiểm tra mã 319 + 84 + 358 đạt; bài thử thường đạt hết; bài 80 đoạn với shop im 5 lần và YouTube chặn đạt hết, 80/80 đoạn có cảnh.
