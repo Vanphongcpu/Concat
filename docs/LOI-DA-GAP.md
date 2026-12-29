@@ -38,9 +38,11 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
   Trang của shop báo 0 lỗi: lỗi là ở app. Một câu chậm không nói gì về câu sau: hỏi lại, rồi chỉ nghỉ ngắn. Trước khi đổ cho máy chủ,
   xem nhật ký bên kia.
 - Cắt từng lô nối đuôi nhau, lô lại đầy đoạn không có gì để cắt, nên mỗi lượt chỉ được 1–4 cảnh. Lọc đoạn rỗng ra trước rồi chạy song song.
+- Chia lời đọc 45 câu một lần hỏi: cả glm-5.3-flash lẫn 3.8 Flash đều quá 121 giây hai lần liền, app đành tự chia. Câu hỏi bắt viết nhiều thì phải
+  chia nhỏ và hỏi cùng lúc; đừng tăng giờ chờ. Hai model cùng kẹt một chỗ thì xem lại câu hỏi trước khi chê model.
 - glm-5.3-flash trả lời câu ngắn trong 13 giây nhưng câu chia cả bài thì hai lần 121 giây không xong; 3.8 Flash làm xong trong 36 giây, viết
   5.094 token (bản 25, máy thật). App hỏi lại chính model chậm nên mất 4 phút mỗi câu. Model người dùng chọn mà chậm thì sang ngay Flash và để
-  nó nghỉ 10 phút; chỉ có một model thì không cho nghỉ. "So thử" mới đo câu ngắn, chưa đo câu dài.
+  nó nghỉ 10 phút; chỉ có một model thì không cho nghỉ. Bản 25 "So thử" chỉ đo câu ngắn; bản 26 đo cả câu dài.
 - Câu đầu tiên gửi shop bị chậm thì app tưởng sai kiểu gọi và thử sang kiểu khác. Quá giờ nghĩa là có người nhận: hỏi lại đúng kiểu đó.
 - "Thử khóa" từng tự lùi về Flash khi model đã điền không chạy, nên tưởng model đó dùng được. Thử model nào thì chỉ hỏi đúng model đó.
 

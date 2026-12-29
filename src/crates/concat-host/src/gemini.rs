@@ -1360,6 +1360,25 @@ fn names_in(whole: &Value) -> Vec<String> {
     names
 }
 
+/// Some sentences of `about` asked about as a narration's are, for how long
+/// it takes and nothing else.
+fn written_up(server: &str, key: &[Key], about: &str, stop: &AtomicBool) -> Result<(), Trouble> {
+    let units = script::scenes(about);
+    let part = &units[..units.len().min(SCENES_PAID)];
+    if part.is_empty() {
+        return Ok(());
+    }
+    let topic = Topic {
+        name: "Nội dung chính của bài".to_owned(),
+        vi: String::new(),
+        en: String::new(),
+        who: String::new(),
+        nation: String::new(),
+    };
+    let mut model = Mind::of(Weight::Heavy);
+    part_of(server, key, part, about, &[topic], &mut model, stop).map(|_| ())
+}
+
 /// How one model did where it is known what is right.
 #[derive(Clone, Debug)]
 pub struct Compared {
@@ -1368,6 +1387,9 @@ pub struct Compared {
     /// that are wrong how many it turned down; or why it said nothing.
     pub said: Result<(usize, usize), Trouble>,
     pub seconds: f64,
+    /// How long it was over some sentences of the narration, for which it has
+    /// much to write; none where it did not come to an end.
+    pub long: Option<f64>,
     /// Read and written together.
     pub tokens: u64,
 }
@@ -1409,7 +1431,13 @@ pub fn picked(found: &[Compared], right: usize, wrong: usize) -> Option<(String,
         .min_by_key(|one| (one.model != "gpt-6-sol", one.seconds as u64))?;
     let ordinary = (found.iter())
         .filter(|one| one.worth().is_some_and(|worth| worth + 2 >= best))
-        .min_by_key(|one| (one.seconds > SLOW, price(one), one.seconds as u64))?;
+        // Most of what is ordinary is much to write: one that does not come
+        // to an end of that is no use, however well it sees.
+        .filter(|one| one.long.is_some())
+        .min_by_key(|one| {
+            let slow = one.seconds > SLOW || one.long.is_some_and(|long| long > SLOW);
+            (slow, price(one), one.seconds as u64)
+        })?;
     Some((ordinary.model.clone(), hard.model.clone()))
 }
 
@@ -1455,11 +1483,20 @@ pub fn compared(
                         };
                         (as_told(true), as_told(false))
                     });
+                    let seconds = begun.elapsed().as_secs_f64();
+                    let begun = std::time::Instant::now();
+                    LAST_TOOK.set((0, 0));
+                    let long = (said.is_ok())
+                        .then(|| written_up(server, &key, about, stop).ok())
+                        .flatten()
+                        .map(|()| begun.elapsed().as_secs_f64());
+                    let (more, wrote) = LAST_TOOK.get();
                     Compared {
                         model: (*model).to_owned(),
                         said,
-                        seconds: begun.elapsed().as_secs_f64(),
-                        tokens: read + written,
+                        seconds,
+                        long,
+                        tokens: read + written + more + wrote,
                     }
                 })
             })
@@ -5052,6 +5089,7 @@ mod tests {
             model: model.to_owned(),
             said,
             seconds,
+            long: (model != "slow-writer").then_some(30.0),
             tokens: 0,
         };
         let found = [
@@ -5065,6 +5103,11 @@ mod tests {
         let both = picked(&found, 6, 6).expect("some");
         assert_eq!(both, ("glm-5.3-flash".to_owned(), "gpt-6-sol".to_owned()));
         assert_eq!(picked(&found[2..3], 6, 6), None, "lets anything through");
+        let slow = [
+            one("slow-writer", Ok((6, 6)), 5.0),
+            one("glm-5.3-flash", Ok((6, 6)), 9.0),
+        ];
+        assert_eq!(picked(&slow, 6, 6).expect("some").0, "glm-5.3-flash");
     }
 
     #[test]

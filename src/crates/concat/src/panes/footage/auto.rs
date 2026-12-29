@@ -3752,6 +3752,10 @@ pub(super) fn held_together(
                     &wrong,
                     &(one.seconds.round() as u64),
                     &format!("{:.1}", one.tokens as f64 / 1000.0),
+                    &one.long.map_or_else(
+                        || t("footage.compareNever"),
+                        |long| tf("footage.compareSeconds", &[&(long.round() as u64)]),
+                    ),
                 ],
             ),
             Err(why) => format!("{}: {}", one.model, super::script::relay_words(why)),
