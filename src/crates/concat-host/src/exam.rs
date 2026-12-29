@@ -27,6 +27,13 @@ Còn trên sao Hỏa, những chiếc xe tự hành vẫn lặng lẽ đi từng
 Và mỗi mét đường ấy bắt đầu từ một tờ giấy, một phép tính, một con người.
 ";
 
+/// What it is of, in Vietnamese and in English.
+pub const TOPICS: [(&str, &str); 3] = [
+    ("tên lửa và bệ phóng", "rocket launch pad"),
+    ("mắt bão nhìn từ trên cao", "hurricane eye from space"),
+    ("xe tự hành trên sao Hỏa", "mars rover"),
+];
+
 struct Asked {
     picture: &'static [u8],
     text: &'static str,

@@ -1489,15 +1489,15 @@ fn written_up(server: &str, key: &[Key], about: &str, stop: &AtomicBool) -> Resu
     if part.is_empty() {
         return Ok(());
     }
-    let topic = Topic {
-        name: "Nội dung chính của bài".to_owned(),
-        vi: String::new(),
-        en: String::new(),
+    let topics = crate::exam::TOPICS.map(|(vi, en)| Topic {
+        name: vi.to_owned(),
+        vi: vi.to_owned(),
+        en: en.to_owned(),
         who: String::new(),
         nation: String::new(),
-    };
+    });
     let mut model = Mind::of(Weight::Heavy);
-    part_of(server, key, part, about, &[topic], &mut model, stop).map(|_| ())
+    part_of(server, key, part, about, &topics, &mut model, stop).map(|_| ())
 }
 
 /// How one model did where it is known what is right.
