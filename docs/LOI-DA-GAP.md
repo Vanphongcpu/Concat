@@ -63,6 +63,16 @@ Bản 28 (29/12/2026): đủ các ô. Kiểm tra mã 313 + 84 + 354 đạt; bài
 - Trang báo rồi thẻ chữ nối nhau 22,4 giây (đoạn 8, 9); thẻ đứng yên gần 11 giây.
 - Cảnh cảng ban đêm lẫn mặt phóng viên cho câu nói về kho vũ khí bị phá.
 
+- **Cảnh đạt rồi vẫn bị chấm lại.** Đoạn 9 có một cảnh 90 điểm; lượt sau cắt thêm cảnh khác thì app chấm lại cả cảnh ấy, AI nói khác đi, đoạn mất cảnh
+  và thành thẻ chữ. Từ bản 29: cảnh đã đạt với đúng khung giờ và khung hình đó thì giữ (`passed` trong `cut_lot`, bài thử
+  `what_was_seen_and_right_is_not_seen_again`).
+- Một đoạn thử ba cảnh liền của cùng một phim có chữ chìm, rồi ba cảnh nữa của phim khác cũng vậy (đoạn 21). Từ bản 29: bỏ cả video ngay lần đầu.
+
+### Khi sửa luật chọn cảnh
+
+- Đem luật mới soi ngược lên các cảnh bản trước đã nhận và đã loại, trong nhật ký thật: phải cứu được cảnh nào, và có gạt nhầm cảnh tốt nào không.
+  Ở bản 29, ba luật nghe hợp lý đã phải sửa hoặc bỏ sau khi soi như vậy (xem "Đã xét, không làm" ở `CAN-LAM.md`).
+
 ## Chờ và chọn model
 
 - Một câu Flash quá 80 giây là app bỏ Flash 10 phút, dồn hết việc thường sang model chậm và đắt hơn, 31 phút mới xong 22 đoạn (bản 24).

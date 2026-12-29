@@ -36,7 +36,7 @@ use std::time::{Duration, Instant};
 
 use concat_host::drawn::Card;
 use concat_host::eye::{self, Eye};
-use concat_host::footage::{self, Crop, Details, Tongue, Transcript, Trouble, Video};
+use concat_host::footage::{self, Crop, Details, Edge, Tongue, Transcript, Trouble, Video};
 use concat_host::gemini::{self, Near};
 use concat_host::look::{self, Sheet};
 use concat_host::press;
@@ -153,6 +153,17 @@ const BUSY: usize = 6;
 const AGAIN: i32 = 25;
 /// And a photograph that would be the third picture in a row not to move.
 const THIRD: i32 = 15;
+/// And one of a video that this passage has turned down, for each time.
+const AFRESH: i32 = 15;
+/// How many scenes a video may have given already for what is left of it to
+/// stand in for a passage it was not found for.
+const LENT: usize = 1;
+/// How many scenes a video may give of which nobody says that they are the
+/// very thing.
+const LIKE: usize = 2;
+/// How many passages are to find the same fault in a video for it to be the
+/// video's: one may be wrong about it.
+const WITNESSES: usize = 2;
 
 /// A passage to choose for.
 pub(super) struct Task {
@@ -174,6 +185,8 @@ pub(super) struct Task {
     pub never: String,
     pub level: Level,
     pub early: bool,
+    /// Whether it is said within the first seconds.
+    pub opens: bool,
     /// What it shows was settled for the whole, and is not in its words.
     pub steered: bool,
     /// How many scenes it is to be shown in.
@@ -814,6 +827,7 @@ fn by_sight(
         count: tasks.len(),
         paged: Mutex::default(),
         refused: Mutex::default(),
+        faults: Mutex::default(),
         nearly: Nearly::default(),
     };
     let mut open: Vec<Open> = (tasks.into_iter())
@@ -910,7 +924,13 @@ fn by_sight(
         Ok(open)
     })?;
     done("the same story");
+    // What happened is shown by videos of it, and by a paper where there are
+    // none; figures and what was decided are read in a paper.
+    let (mut open, events): (Vec<Open>, Vec<Open>) =
+        (open.into_iter()).partition(|one| one.task.sort != Sort::Event);
     open = sieve.papered(asker, open, false)?;
+    open.extend(events);
+    open.sort_by_key(|one| one.task.id);
     for near in [Near::Same, Near::Akin, Near::Kind] {
         if open.is_empty() {
             break;
@@ -931,7 +951,15 @@ fn by_sight(
         }
         open = sieve.all(asker, topics(std::mem::take(&mut open)))?;
         done(&format!("{near:?}, {} left", open.len()));
-        // Of all that was good and not needed, what says the same.
+        if near == Near::Same && !open.is_empty() {
+            let (events, others): (Vec<Open>, Vec<Open>) =
+                (open.into_iter()).partition(|one| one.task.sort == Sort::Event);
+            open = sieve.papered(asker, events, false)?;
+            open.extend(others);
+            open.sort_by_key(|one| one.task.id);
+        }
+        // Of all that was good and not needed, what says the same. Not before
+        // it was looked for anew: two in three of these were wrong.
         if near != Near::Same && !open.is_empty() {
             open = sieve.borrow(asker, open, SURELY)?;
         }
@@ -954,6 +982,11 @@ fn by_sight(
     log::info!(
         "footage: pages and words: {left:.0} s of what they may have is left, of {:.0} s told",
         asker.told
+    );
+    log::info!(
+        "footage: YouTube was searched {} times, and channels of it {} times",
+        asker.asked[0].load(Ordering::Relaxed),
+        asker.asked[1].load(Ordering::Relaxed)
     );
     halted(asker)?;
     for one in open {
@@ -1197,9 +1230,48 @@ struct Sieve<'a> {
     paged: Mutex<Vec<(String, String)>>,
     /// The cuts turned down: for which passage, of which video and where.
     refused: Mutex<Vec<(i32, String, f64)>>,
+    /// What was found wrong with the whole of a video, and by which passages.
+    faults: Mutex<Faults>,
     /// The best of those that were the very thing but for the words over
     /// them, for each passage.
     nearly: Nearly,
+}
+
+/// What is wrong with whole videos, and which passages found it so. What one
+/// passage alone finds counts for that passage: it may be mistaken, and the
+/// video be the only one there is for the others.
+#[derive(Default)]
+struct Faults {
+    /// Of no use to anything.
+    spoilt: HashMap<String, HashSet<i32>>,
+    /// Of another time that it happened: of no use to what happened, and good
+    /// for a thing or a place all the same.
+    elsewhen: HashMap<String, HashSet<i32>>,
+}
+
+impl Faults {
+    fn told(&mut self, id: i32, video: &str, spoilt: bool, elsewhen: bool) {
+        for (is, by) in [
+            (spoilt, &mut self.spoilt),
+            (elsewhen, &mut self.elsewhen),
+        ] {
+            if is && by.entry(video.to_owned()).or_default().insert(id) {
+                log::info!(
+                    "footage: {video} is {} says passage {id}, {} say so",
+                    if spoilt { "spoilt" } else { "of another time" },
+                    by[video].len()
+                );
+            }
+        }
+    }
+
+    /// Whether nothing of `video` is for a passage of this sort.
+    fn bars(&self, video: &str, sort: Sort) -> bool {
+        let enough = |by: &HashMap<String, HashSet<i32>>| {
+            by.get(video).is_some_and(|by| by.len() >= WITNESSES)
+        };
+        enough(&self.spoilt) || sort == Sort::Event && enough(&self.elsewhen)
+    }
 }
 
 /// Which passages are shown by a few words: those best shown so, those
@@ -1621,6 +1693,7 @@ impl Sieve<'_> {
             let last = which == Cards::Last;
             let may = last
                 || (which == Cards::Any || one.plan.strong)
+                    && !one.task.opens
                     // One is not looked at for longer than that.
                     && one.task.sought.seconds <= CARDS
                     && self.room_to_draw(one.task.id)
@@ -1633,6 +1706,14 @@ impl Sieve<'_> {
             };
             let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
             let mut new = |card: &Card| written.insert(card.told().to_lowercase());
+            // A few words do not stand still for that long: what is said goes
+            // on as it is said.
+            let long = last && one.task.sought.seconds > CARDS;
+            let moves = |card: &Card| matches!(card, Card::Lines { .. } | Card::Dates { .. });
+            let own = match own {
+                Some(card) if long && !moves(&card) => spoken().or(Some(card)),
+                own => own,
+            };
             let card = own.filter(&mut new).or_else(|| spoken().filter(&mut new));
             drop(written);
             match card {
@@ -1966,8 +2047,8 @@ impl Sieve<'_> {
     ) -> Result<(Vec<Open>, Vec<Topic>), Failed> {
         let begun = Instant::now();
         let mut later = Vec::new();
-        // Fewer at a time where each search is one of every channel too.
-        let wide = if asker.channels.is_empty() { 2 } else { 1 };
+        // The channels are asked in one way alone: two go together.
+        let wide = 2;
         let mut at = 0;
         while at < lot.len() {
             if !again && at > 0 && begun.elapsed().as_secs() >= LATE {
@@ -2127,6 +2208,14 @@ impl Sieve<'_> {
         // Something that moves, where two that do not are beside it.
         let mut offered = offered.to_vec();
         for (one, offered) in scenes.iter().zip(&mut offered) {
+            if one.task.opens && one.near != Near::Kind {
+                for still in offered.iter_mut().filter(|one| one.still()) {
+                    still.worth -= 100;
+                    if let Shot::Tube(chosen) = &mut still.shot {
+                        chosen.until = chosen.at + 0.01;
+                    }
+                }
+            }
             if !self.room_to_draw(one.task.id) {
                 for still in offered.iter_mut().filter(|one| one.still()) {
                     still.worth -= THIRD;
@@ -2134,14 +2223,20 @@ impl Sieve<'_> {
             }
             // Turned down for this passage before; another may have it.
             let refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+            let faults = self.faults.lock().unwrap_or_else(PoisonError::into_inner);
             for one_of in offered.iter_mut() {
                 let (id, at) = one_of.place();
-                let was = (refused.iter()).any(|(task, of, from)| {
+                let times = (refused.iter())
+                    .filter(|(task, of, _)| *task == one.task.id && of == id)
+                    .count();
+                let was = faults.bars(id, one.task.sort) || (refused.iter()).any(|(task, of, from)| {
                     *task == one.task.id && of == id && (*from == at || *from == WHOLE)
                 });
                 if was && let Shot::Tube(chosen) = &mut one_of.shot {
                     chosen.until = chosen.at + 0.01;
                 }
+                // Others before another moment of the same.
+                one_of.worth -= AFRESH * times as i32;
             }
         }
         dealt(
@@ -2459,6 +2554,12 @@ impl Sieve<'_> {
         for (mut one, fits) in open.into_iter().zip(found) {
             let found: Vec<Offered> = (fits.iter())
                 .filter(|fit| fit.right && fit.fit >= least)
+                // Turned down for this very passage, it is not brought back.
+                .filter(|fit| {
+                    let refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+                    let id = spare[fit.sheet].offered.place().0;
+                    !(refused.iter()).any(|(task, of, _)| *task == one.task.id && of == id)
+                })
                 .filter(|fit| script::of_nation(&one.task.nation, &fit.nation, &one.task.text))
                 .map(|fit| {
                     let mut offered = spare[fit.sheet].offered.clone();
@@ -2487,7 +2588,8 @@ impl Sieve<'_> {
             lacking.len()
         );
         if !scenes.is_empty() {
-            self.most.store(RETOLD, Ordering::Relaxed);
+            // It is not what was looked for: once, and not all over the place.
+            self.most.store(LENT + 1, Ordering::Relaxed);
             let dealt = self.deal(&scenes, &offered);
             let cut = self.cut(asker, scenes, offered, dealt);
             self.most.store(OFTEN, Ordering::Relaxed);
@@ -3025,6 +3127,10 @@ impl Sieve<'_> {
                         sure: false,
                         nearly: false,
                         elsewhen: false,
+                        headless: false,
+                        spoilt: false,
+                        aged: false,
+                        belied: false,
                     }
                 })
             })
@@ -3083,10 +3189,17 @@ impl Sieve<'_> {
             offered: Vec<Offered>,
             taken: Vec<usize>,
             tried: HashSet<usize>,
+            /// Those looked at and right, as they were cut then: from when to
+            /// when. They are not looked at again: asked twice of the same
+            /// scene a model said 90 and then no, and a passage lost it.
+            passed: HashMap<usize, (f64, f64)>,
             /// Those cut again to leave a mark out: once is enough.
             framed: HashSet<usize>,
             /// One of them is to be.
             again: bool,
+            /// How it was framed before words along its side were cut away,
+            /// and where they are.
+            before: HashMap<usize, (Option<Crop>, Edge, f32)>,
             /// A video that was right but for the words over it there:
             /// another moment of it first.
             same: Option<String>,
@@ -3110,8 +3223,10 @@ impl Sieve<'_> {
                 offered,
                 tried: taken.iter().copied().collect(),
                 taken,
+                passed: HashMap::new(),
                 framed: HashSet::new(),
                 again: false,
+                before: HashMap::new(),
                 same: None,
                 done: false,
             })
@@ -3141,6 +3256,9 @@ impl Sieve<'_> {
                                 Some((nth, *at, one.offered[*at].shot.clone(), (0.0, seconds)))
                             }
                         })
+                    })
+                    .filter(|(nth, at, _, span)| {
+                        !few[*nth].passed.get(at).is_some_and(|held| within(held, span))
                     })
                     .collect();
                 let cut: Vec<Result<(PathBuf, bool), Failed>> = std::thread::scope(|scope| {
@@ -3227,15 +3345,40 @@ impl Sieve<'_> {
                     let said = self.judged(asker, &scenes, &plain)?;
                     last |= since.elapsed().as_secs() >= SLOWLY;
                     // Videos of another time that it happened.
-                    let mut others: HashSet<(usize, String)> = HashSet::new();
+                    // And whether one of it
+                    // that was right goes as well.
+                    let mut others: HashSet<(usize, String, bool)> = HashSet::new();
                     for ((place, path, fresh), mut said) in places.iter().zip(said) {
                         let one = &mut few[place.0];
+                        let was = framed(&one.offered[place.1].shot);
                         // Only a small model saw it: laid, and to be looked at.
                         if !said.sure {
                             match &mut one.offered[place.1].shot {
                                 Shot::Tube(chosen) => chosen.sure = false,
                                 Shot::Film(_, sure) => *sure = false,
                             }
+                        }
+                        // A head went with what was cut away: it is back, and
+                        // the words are out of focus instead.
+                        if said.headless
+                            && said.ok
+                            && let Some((crop, edge, size)) = one.before.remove(&place.1)
+                            && let Shot::Tube(chosen) = &mut one.offered[place.1].shot
+                        {
+                            let video = &mut Arc::make_mut(&mut chosen.details).video;
+                            video.crop = crop;
+                            video.soft = (size > 0.0).then_some((edge, size));
+                            if *fresh {
+                                super::forget_cut(path);
+                            }
+                            one.again = true;
+                            said.logo = None;
+                            said.seen.push_str(", framed as it was: a head was cut off");
+                        } else if said.headless {
+                            // So it was filmed: another moment of it.
+                            said.ok = false;
+                            said.nearly = true;
+                            said.seen.push_str(", a head is cut off");
                         }
                         // Words somebody put along its side are cut away. Where
                         // a head would go with them another moment of the video
@@ -3256,8 +3399,12 @@ impl Sieve<'_> {
                                     let less =
                                         Crop::less(held, edge, size + 0.02, Crop::LEAST_WORDS);
                                     let video = &mut Arc::make_mut(&mut chosen.details).video;
-                                    match less.filter(|_| !said.cuts) {
+                                    // Nobody looks at it again: heads are at
+                                    // the top.
+                                    let blind = last && edge == Edge::Top;
+                                    match less.filter(|_| !said.cuts && !blind) {
                                         Some(crop) => {
+                                            one.before.insert(place.1, (held, edge, size + 0.02));
                                             video.crop = Some(crop);
                                             Some("its words are cut away")
                                         }
@@ -3304,17 +3451,40 @@ impl Sieve<'_> {
                             && let Shot::Tube(chosen) = &mut one.offered[place.1].shot
                             && let Some(crop) = Crop::without(chosen.details.video.crop, edge)
                         {
-                            Arc::make_mut(&mut chosen.details).video.crop = Some(crop);
+                            let video = &mut Arc::make_mut(&mut chosen.details).video;
+                            one.before.insert(place.1, (video.crop, edge, 0.0));
+                            video.crop = Some(crop);
                             super::forget_cut(path);
                             one.again = true;
+                        }
+                        // As it was seen it is as it will be laid.
+                        if said.ok && was == framed(&one.offered[place.1].shot) {
+                            let span = (work.iter())
+                                .find(|(nth, at, ..)| (*nth, *at) == *place)
+                                .map(|(.., span)| *span);
+                            one.passed.extend(span.map(|span| (place.1, span)));
                         }
                         if !said.ok {
                             let mut held = false;
                             turned.insert(*place);
                             if let Shot::Tube(chosen) = &one.offered[place.1].shot {
                                 self.refuse(one.open.task.id, chosen);
-                                if said.elsewhen && !chosen.still() {
-                                    others.insert((place.0, chosen.details.video.id.clone()));
+                                if !chosen.still() {
+                                    (self.faults.lock())
+                                        .unwrap_or_else(PoisonError::into_inner)
+                                        .told(
+                                            one.open.task.id,
+                                            &chosen.details.video.id,
+                                            said.spoilt,
+                                            said.elsewhen,
+                                        );
+                                }
+                                // Three cuts each of two marked films were
+                                // tried for one passage of a real narration.
+                                let all = said.elsewhen || said.spoilt || said.aged;
+                                if all && !chosen.still() {
+                                    let id = chosen.details.video.id.clone();
+                                    others.insert((place.0, id, said.elsewhen));
                                 }
                                 // It may be wanted after all: kept until then,
                                 // or it would be fetched and cut once more.
@@ -3330,12 +3500,14 @@ impl Sieve<'_> {
                         }
                     }
                     // One moment told of it, and no other of it is any better.
-                    for (nth, video) in &others {
+                    for (nth, video, passed) in &others {
                         let one = &mut few[*nth];
                         self.refuse_all(one.open.task.id, video);
                         let of: Vec<usize> = (0..one.offered.len())
                             .filter(|at| one.offered[*at].place().0 == video)
+                            .filter(|at| *passed || !one.passed.contains_key(at))
                             .collect();
+                        one.passed.retain(|at, _| !of.contains(at));
                         turned.extend(
                             (of.iter().filter(|at| one.taken.contains(at))).map(|at| (*nth, *at)),
                         );
@@ -3416,7 +3588,22 @@ impl Sieve<'_> {
                 let (over, rest): (Vec<Cutting>, Vec<Cutting>) =
                     few.into_iter().partition(|one| one.done);
                 few = rest;
-                for one in over {
+                for mut one in over {
+                    // Right for a part of the time, and turned down for all of
+                    // it: that is better than words, and to be looked at.
+                    if one.taken.is_empty()
+                        && let Some(at) = (one.passed.keys().copied())
+                            .max_by_key(|at| (one.offered[*at].worth, std::cmp::Reverse(*at)))
+                    {
+                        if let Shot::Tube(chosen) = &mut one.offered[at].shot {
+                            chosen.sure = false;
+                        }
+                        log::info!(
+                            "footage: passage {}: what was right for a part of it stays",
+                            one.open.task.id
+                        );
+                        one.taken.push(at);
+                    }
                     self.keep(&one.open, &one.offered, &one.tried);
                     if one.taken.is_empty() {
                         lacking.push(one.open);
@@ -3565,12 +3752,12 @@ impl Sieve<'_> {
         let searched = || self.searched.lock().unwrap_or_else(PoisonError::into_inner);
         let mut why = None;
         let mut failed = 0;
-        let ask = |query: &Vec<(Tongue, String)>, mut own: Asker| {
+        let ask = |query: &Vec<(Tongue, String)>, mut own: Asker, first: bool| {
             let name = named(query);
             if let Some(held) = searched().get(&name) {
                 return (Ok(held.clone()), Vec::new());
             }
-            let found = or_none(own.tubes_for(query, sought.seconds));
+            let found = or_none(own.tubes_for(query, sought.seconds, first));
             // Asked again once YouTube is: this is not what there is.
             if let Ok(videos) = &found
                 && !footage::youtube_is_shut()
@@ -3580,11 +3767,11 @@ impl Sieve<'_> {
             (found, own.lost)
         };
         let answers: Vec<_> = std::thread::scope(|scope| {
-            let asked: Vec<_> = (queries.iter())
-                .map(|query| {
+            let asked: Vec<_> = (queries.iter().enumerate())
+                .map(|(nth, query)| {
                     let own = asker.clone();
                     let ask = &ask;
-                    scope.spawn(move || ask(query, own))
+                    scope.spawn(move || ask(query, own, nth == 0))
                 })
                 .collect();
             asked.into_iter().map(|one| one.join()).collect()
@@ -4167,6 +4354,19 @@ fn glimpsed(asker: &Asker, item: &Item) -> Result<PathBuf, Failed> {
     }
 }
 
+/// Whether what was seen of `held` is all there is of `span`.
+fn within(held: &(f64, f64), span: &(f64, f64)) -> bool {
+    span.0 >= held.0 - 0.05 && span.1 <= held.1 + 0.05
+}
+
+/// How a shot is framed, and what of it is out of focus.
+fn framed(shot: &Shot) -> (Option<Crop>, Option<(Edge, f32)>) {
+    match shot {
+        Shot::Tube(chosen) => (chosen.details.video.crop, chosen.details.video.soft),
+        Shot::Film(..) => (None, None),
+    }
+}
+
 /// What a passage is to show, in English.
 fn worded(task: &Task) -> String {
     let sign = task.signs.split(',').next().unwrap_or_default().trim();
@@ -4374,6 +4574,11 @@ fn dealt(
             .collect();
         while !waiting.is_empty() {
             let room = *left;
+            // What is only like it is not all over the place.
+            let most_of = |nth: usize| match scenes[nth].near {
+                Near::Same => often_at,
+                Near::Akin | Near::Kind => often_at.min(LIKE),
+            };
             let ranked = |nth: usize| -> Vec<(i32, usize)> {
                 let each = scenes[nth].task.each();
                 let beside = |id: &str| {
@@ -4389,7 +4594,7 @@ fn dealt(
                     .filter(|(at, one)| {
                         !given[nth].contains(at)
                             && free(used, one.place(), each)
-                            && !often(used, one.place().0, often_at)
+                            && !often(used, one.place().0, most_of(nth))
                             && one.reach() >= each * 0.5
                             && (!one.still() || room > 0.5)
                     })
@@ -4756,6 +4961,7 @@ mod tests {
             never: String::new(),
             level: Level::Middle,
             early: false,
+            opens: false,
             steered: false,
             shots: 1,
             sought: Sought {
@@ -4797,6 +5003,7 @@ mod tests {
                 never: String::new(),
                 level: Level::Middle,
                 early: false,
+                opens: false,
                 steered: false,
                 shots: 1,
                 sought: Sought {
@@ -4812,6 +5019,30 @@ mod tests {
             plan: gemini::Plan::default(),
             ideas: VecDeque::new(),
         }
+    }
+
+    #[test]
+    fn what_was_seen_and_right_is_not_seen_again() {
+        // The same, or less of it; not what goes on for longer.
+        assert!(within(&(10.0, 15.7), &(10.0, 15.7)));
+        assert!(within(&(10.0, 15.7), &(10.0, 13.8)));
+        assert!(!within(&(10.0, 15.7), &(10.0, 21.4)));
+        assert!(!within(&(10.0, 15.7), &(8.0, 13.7)));
+    }
+
+    #[test]
+    fn a_fault_of_a_whole_video_takes_two_to_say_so() {
+        let mut faults = Faults::default();
+        faults.told(1, "a", true, false);
+        faults.told(1, "a", true, false);
+        assert!(!faults.bars("a", Sort::Event), "one passage, however often");
+        faults.told(4, "a", true, false);
+        assert!(faults.bars("a", Sort::Event) && faults.bars("a", Sort::Thing));
+        // Of another time: a place in it is still that place.
+        faults.told(2, "b", false, true);
+        faults.told(3, "b", false, true);
+        assert!(faults.bars("b", Sort::Event) && !faults.bars("b", Sort::Place));
+        assert!(!faults.bars("c", Sort::Event));
     }
 
     #[test]

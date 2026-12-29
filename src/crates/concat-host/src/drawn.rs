@@ -1034,7 +1034,9 @@ fn carded(
         } else {
             high as i32 - part(0.078) - block
         };
+        // The next comes as this one goes: between them there was nothing at all.
         let until = (nth + 1 < all.len()).then(|| from + told(one) / whole * seconds);
+        let lag = if nth == 0 { 0.35 } else { 0.1 };
         let mut layer = |canvas: &Canvas, after: f64| -> Result<(), String> {
             let file = film.folder.join(format!("{}.png", layers.len()));
             kept(&file, &canvas.rgba, canvas.size)?;
@@ -1052,7 +1054,7 @@ fn carded(
         if let Some(above) = &above {
             let mut over = canvas();
             over.write(above, side, slim / 2);
-            layer(&over, 0.05)?;
+            layer(&over, if nth == 0 { 0.05 } else { 0.0 })?;
             y += slim + gap;
         }
         let mut large = canvas();
@@ -1072,7 +1074,7 @@ fn carded(
         if let Some(below) = &below {
             large.write(below, side, y + gap + slim / 2);
         }
-        layer(&large, if above.is_some() { 0.35 } else { 0.05 })?;
+        layer(&large, if above.is_some() { lag } else { 0.05 })?;
         from = until.unwrap_or(from);
     }
     match photo.zip(size) {
@@ -1177,6 +1179,10 @@ fn sober(page: &str, link: &str, quote: &str, marked: bool) -> String {
          for(const e of document.querySelectorAll('body *')){{const p=getComputedStyle(e).position;\
          if(p=='fixed')e.style.setProperty('display','none','important');\
          else if(p=='sticky')e.style.setProperty('position','static','important')}}\
+         for(const e of document.querySelectorAll('div,ins,aside,section,span,a')){{\
+         const c=(e.id+' '+(typeof e.className=='string'?e.className:'')).toLowerCase();\
+         if(/(^|[\\s_-])(ads?|advert\\w*|adsbygoogle|quangcao|banner|tooltip\\w*|sponsor\\w*)($|[\\s_-])/.test(c)\
+         &&!e.querySelector('h1,p')&&!e.closest('p'))e.style.setProperty('display','none','important')}}\
          for(const i of document.images){{const d=i.dataset.src||i.dataset.original;if(d&&d.startsWith('http'))i.src=d}}\
          const w=document.createTreeWalker(document.body,4),n=[];let t='';\
          const f=c=>'“”„«»'.includes(c)?'\"':'‘’'.includes(c)?\"'\":'–—‑'.includes(c)?'-':c;\
@@ -1345,6 +1351,90 @@ fn marks(plain: &Pixels, marked: &Pixels) -> Vec<(usize, usize, usize, usize)> {
     found
 }
 
+/// Takes out of both pictures of a page what is a tall stretch of nothing: an
+/// advertisement that did not come leaves its room, grey as often as white.
+fn closed_up(plain: &mut Pixels, marked: &mut Pixels) {
+    /// As tall as this it is no space between two things, and this is left.
+    const TALL: usize = 170;
+    const LEFT: usize = 40;
+    let row = plain.width * 3;
+    if row == 0 || marked.width != plain.width || marked.height != plain.height {
+        return;
+    }
+    let same = |y: usize| {
+        let is = |of: &Pixels| of.rgb[(y - 1) * row..y * row] == of.rgb[y * row..(y + 1) * row];
+        is(plain) && is(marked)
+    };
+    let mut kept: Vec<usize> = Vec::with_capacity(plain.height);
+    let mut y = 0;
+    while y < plain.height {
+        let mut end = y + 1;
+        while end < plain.height && same(end) {
+            end += 1;
+        }
+        let most = if end - y >= TALL { LEFT } else { end - y };
+        kept.extend(y..y + most);
+        y = end;
+    }
+    // What is under the last of it is the ground of the page, and is left.
+    let gone = plain.height - kept.len();
+    if gone == 0 {
+        return;
+    }
+    for one in [plain, marked] {
+        one.rgb = (kept.iter())
+            .flat_map(|y| &one.rgb[y * row..(y + 1) * row])
+            .copied()
+            .collect();
+        one.height = kept.len();
+    }
+}
+
+/// How far to both sides the text goes that `(left, right)` is within, over
+/// `rows`: up to where nothing is for as wide as there is between columns.
+fn column(page: &Pixels, rows: (usize, usize), (left, right): (usize, usize)) -> (usize, usize) {
+    const BETWEEN: usize = 44;
+    // The ground is what there is most of.
+    let mut counts: std::collections::HashMap<[u8; 3], usize> = std::collections::HashMap::new();
+    let at = |x: usize, y: usize| {
+        let from = (y * page.width + x) * 3;
+        [page.rgb[from], page.rgb[from + 1], page.rgb[from + 2]]
+    };
+    for y in (rows.0..rows.1).step_by(3) {
+        for x in (left..right).step_by(5) {
+            *counts.entry(at(x, y)).or_default() += 1;
+        }
+    }
+    let Some((ground, _)) = counts.into_iter().max_by_key(|(_, count)| *count) else {
+        return (left, right);
+    };
+    let any = |x: usize| {
+        (rows.0..rows.1).any(|y| {
+            let here = at(x, y);
+            (0..3).any(|nth| here[nth].abs_diff(ground[nth]) > 60)
+        })
+    };
+    let (mut from, mut bare) = (left, 0);
+    for x in (0..left).rev() {
+        bare = if any(x) { 0 } else { bare + 1 };
+        if bare == 0 {
+            from = x;
+        } else if bare >= BETWEEN {
+            break;
+        }
+    }
+    let (mut to, mut bare) = (right, 0);
+    for x in right..page.width {
+        bare = if any(x) { 0 } else { bare + 1 };
+        if bare == 0 {
+            to = x + 1;
+        } else if bare >= BETWEEN {
+            break;
+        }
+    }
+    (from, to)
+}
+
 fn paged(
     dirs: &AppDirs,
     film: &mut Film,
@@ -1354,7 +1444,8 @@ fn paged(
     stop: &AtomicBool,
 ) -> Result<(), String> {
     let (plain, marked) = shots(dirs, link, quote, stop)?;
-    let (plain, marked) = (opened(&plain)?, opened(&marked)?);
+    let (mut plain, mut marked) = (opened(&plain)?, opened(&marked)?);
+    closed_up(&mut plain, &mut marked);
     let boxes = marks(&plain, &marked);
     let (Some(first), Some(last)) = (boxes.first(), boxes.last()) else {
         return Err("the words are not on the page".into());
@@ -1415,6 +1506,10 @@ fn paged(
     // Close enough to read, and no closer than shows the lines whole.
     let left = boxes.iter().map(|line| line.0).min().unwrap_or(0);
     let right = boxes.iter().map(|line| line.2).max().unwrap_or(plain.width);
+    // The lines above and below them are longer as often as not.
+    let near = window / 3;
+    let rows = (above.saturating_sub(near), (below + near).min(plain.height));
+    let (left, right) = column(&plain, rows, (left, right));
     let wide = plain.width as f64;
     let zoom = (wide / ((right - left) as f64 * 1.12 + 40.0)).clamp(1.0, 2.1);
     let half = window as f64 / zoom / 2.0;
@@ -1508,6 +1603,57 @@ pub fn can_be_shown(dirs: &AppDirs, link: &str, quote: &str, stop: &AtomicBool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A white page `wide` and `high`, with `ink` in some places of it.
+    fn page((wide, high): (usize, usize), ink: &[((usize, usize), (usize, usize))]) -> Pixels {
+        let mut rgb = vec![255_u8; wide * high * 3];
+        for ((x0, y0), (x1, y1)) in ink {
+            for y in *y0..*y1 {
+                // Not the same from row to row, as letters are not.
+                for x in (*x0..*x1).filter(|x| (x + y) % 3 != 0) {
+                    rgb[(y * wide + x) * 3..][..3].fill(20);
+                }
+            }
+        }
+        Pixels {
+            width: wide,
+            height: high,
+            rgb,
+        }
+    }
+
+    #[test]
+    fn a_page_is_closed_up_where_an_advertisement_was_to_be() {
+        let ink = [((10, 0), (90, 40)), ((10, 400), (90, 440))];
+        let (mut plain, mut marked) = (page((100, 460), &ink), page((100, 460), &ink));
+        // Grey between white sides, as they are.
+        for one in [&mut plain, &mut marked] {
+            for y in 60..380 {
+                one.rgb[(y * 100 + 20) * 3..(y * 100 + 80) * 3].fill(230);
+            }
+        }
+        closed_up(&mut plain, &mut marked);
+        assert_eq!((plain.height, marked.height), (460 - 280, 460 - 280));
+        assert_eq!(plain.rgb.len(), 100 * 180 * 3);
+        assert_eq!(plain.rgb, marked.rgb);
+        // What has no such room is as it was.
+        let (mut plain, mut marked) = (page((100, 120), &ink[..1]), page((100, 120), &ink[..1]));
+        closed_up(&mut plain, &mut marked);
+        assert_eq!(plain.height, 120);
+    }
+
+    #[test]
+    fn the_whole_column_is_shown_and_not_the_one_beside_it() {
+        // A line marked, a longer one under it, and a list far to the right.
+        let ink = [
+            ((200, 20), (300, 40)),
+            ((120, 60), (420, 80)),
+            ((520, 20), (600, 80)),
+        ];
+        let page = page((640, 100), &ink);
+        let (from, to) = column(&page, (0, 100), (200, 300));
+        assert!(from.abs_diff(120) <= 2 && to.abs_diff(420) <= 2, "{from} {to}");
+    }
 
     #[test]
     fn a_number_is_known_in_figures_and_in_words() {

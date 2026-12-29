@@ -13,7 +13,8 @@
 use std::sync::{OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use concat_doc::model::{LaneId, Media};
+use concat_doc::model::{ItemId, LaneId, Media, Model};
+use concat_doc::Tick;
 use concat_host::footage::Tongue;
 use concat_host::gemini;
 use concat_host::script::{self, Passage as Written};
@@ -94,6 +95,8 @@ pub enum ScriptMsg {
     Nudge(i32, f32),
     Remove(i32),
     Lay,
+    /// Those scenes that lie over several lanes, on one.
+    OneLane,
 }
 
 /// The settings' names for what YouTube is searched in, as the page lists
@@ -110,6 +113,9 @@ const STILLS_AT_FIRST: usize = 2;
 /// How many passages the whole is judged by: whoever does not stay past them
 /// sees nothing else.
 const EARLY: usize = 10;
+/// How many seconds at the beginning are to move: a photograph or words there
+/// only where nothing else was found.
+const OPENS: f64 = 15.0;
 /// How many of YouTube's are offered for a passage in one language.
 const OFFERED: usize = 10;
 
@@ -385,8 +391,10 @@ struct Laying {
     total: usize,
     left: usize,
     missed: usize,
-    /// The lane they are laid on, once the first has made it.
+    /// The lane they are laid on, once the first has found or made it.
     lane: Option<LaneId>,
+    /// Those laid by now.
+    laid: Vec<ItemId>,
 }
 
 /// A scene here, and when it is shown.
@@ -958,6 +966,10 @@ impl FootagePane {
                 self.save_script();
             }
             ScriptMsg::Lay => self.lay(studio),
+            ScriptMsg::OneLane => {
+                let say = studio.one_lane();
+                studio.notify(&say, false);
+            }
         }
     }
 
@@ -1046,7 +1058,10 @@ impl FootagePane {
         );
         let mut used: HashMap<String, Vec<(f64, f64)>> = HashMap::new();
         let mut tasks = Vec::new();
+        let mut said = 0.0;
         for (nth, passage) in self.script.passages.iter_mut().enumerate() {
+            let begins = said;
+            said += passage.seconds;
             for (video, span) in passage.used() {
                 used.entry(video).or_default().push(span);
             }
@@ -1079,6 +1094,7 @@ impl FootagePane {
                 never: passage.never.clone(),
                 level: passage.level,
                 early: nth < EARLY,
+                opens: begins < OPENS,
                 steered: false,
                 shots: shots(passage.seconds),
                 sought,
@@ -1116,7 +1132,38 @@ impl FootagePane {
                         studio.handle(Msg::Footage(FootageMsg::Script(msg)));
                     });
                 };
-                let why = auto::run(&mut asker, &about, tasks, used, run, &tell).err();
+                // What takes long says for how long it has been at it: a line
+                // that stood for a minute and a half was taken for a fault.
+                let now: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+                let held = || now.lock().unwrap_or_else(PoisonError::into_inner);
+                let over = AtomicBool::new(false);
+                let told = |msg: ScriptMsg| {
+                    if let ScriptMsg::Doing(_, what) = &msg {
+                        *held() = Some((what.clone(), Instant::now()));
+                    }
+                    tell(msg);
+                };
+                let why = std::thread::scope(|scope| {
+                    scope.spawn(|| {
+                        let mut beat = 0_u64;
+                        while !over.load(Ordering::Relaxed) {
+                            std::thread::sleep(Duration::from_millis(500));
+                            beat += 1;
+                            let long = (held().as_ref())
+                                .map(|(what, since)| (what.clone(), since.elapsed().as_secs()))
+                                .filter(|(_, seconds)| beat % 10 == 0 && *seconds >= 15);
+                            if let Some((what, seconds)) = long {
+                                let what = tf("footage.doLong", &[&what, &seconds]);
+                                tell(ScriptMsg::Doing(run, what));
+                            }
+                        }
+                    });
+                    let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        auto::run(&mut asker, &about, tasks, used, run, &told).err()
+                    }));
+                    over.store(true, Ordering::Relaxed);
+                    end.unwrap_or_else(|fell| std::panic::resume_unwind(fell))
+                });
                 (why.flatten(), asker.lost)
             },
             move |studio, (why, lost)| {
@@ -1282,7 +1329,7 @@ impl FootagePane {
         let came = scene.is_some();
         if let Some(scene) = scene {
             let name = format!("{LASTING}footage-{run}");
-            if !studio.lay_scene(&name, &mut laying.lane, scene) {
+            if !studio.lay_scene(&name, (&mut laying.lane, &mut laying.laid), scene) {
                 // Undone while they were coming: no more are wanted.
                 self.stop_looking();
                 self.stop_laying();
@@ -1432,6 +1479,8 @@ impl FootagePane {
             press_shut: Arc::default(),
             pictured: Once::default(),
             papers: Papers::AsNow,
+            cold: Arc::default(),
+            asked: Arc::default(),
             reframe: !studio.prefs.footage_whole,
             slowly: !studio.prefs.footage_unslowed,
             tube: !self.script.without_tube,
@@ -1700,6 +1749,7 @@ impl FootagePane {
             left: 0,
             missed: 0,
             lane: None,
+            laid: Vec::new(),
         });
         laying.total += wanted.len();
         laying.left += wanted.len();
@@ -1966,9 +2016,14 @@ pub(super) struct Asker {
     /// When the world's papers turned a search away.
     press_shut: Arc<Mutex<Option<Instant>>>,
     /// The photographs found in this run, by what was asked for.
-    pictured: Once,
+    pictured: Once<Item>,
     /// How the world's papers are asked for theirs.
     pub(super) papers: Papers,
+    /// How often in a row a favourite channel had nothing of what was asked.
+    cold: Arc<Mutex<HashMap<String, usize>>>,
+    /// How often YouTube's search was asked in this run: all of it, and one
+    /// channel.
+    pub(super) asked: Arc<[std::sync::atomic::AtomicUsize; 2]>,
     /// Marks and running lines at a picture's edge are left out of it.
     pub(super) reframe: bool,
     /// What only is there to be looked at goes a little slower.
@@ -2009,15 +2064,28 @@ pub(super) enum Papers {
 
 /// What was asked for in this run and what came of it. Whoever asks for the
 /// same meanwhile waits for that answer; no answer is not kept.
-#[derive(Clone, Default)]
-struct Once(Arc<Mutex<HashMap<String, Arc<OnceLock<Vec<Item>>>>>>);
+struct Once<T>(Arc<Mutex<Answers<T>>>);
 
-impl Once {
-    fn held(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<OnceLock<Vec<Item>>>>> {
+type Answers<T> = HashMap<String, Arc<OnceLock<Vec<T>>>>;
+
+impl<T> Clone for Once<T> {
+    fn clone(&self) -> Self {
+        Once(Arc::clone(&self.0))
+    }
+}
+
+impl<T> Default for Once<T> {
+    fn default() -> Self {
+        Once(Arc::default())
+    }
+}
+
+impl<T: Clone> Once<T> {
+    fn held(&self) -> std::sync::MutexGuard<'_, Answers<T>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn of(&self, name: &str, ask: impl FnOnce() -> Option<Vec<Item>>) -> Vec<Item> {
+    fn of(&self, name: &str, ask: impl FnOnce() -> Option<Vec<T>>) -> Vec<T> {
         let name = name.to_lowercase();
         let place = Arc::clone(self.held().entry(name.clone()).or_default());
         let mut silent = false;
@@ -2034,7 +2102,7 @@ impl Once {
     }
 
     /// What is there by now, without waiting.
-    fn had(&self, name: &str) -> Option<Vec<Item>> {
+    fn had(&self, name: &str) -> Option<Vec<T>> {
         self.held().get(&name.to_lowercase())?.get().cloned()
     }
 }
@@ -2081,15 +2149,18 @@ impl Asker {
         sought.spoken(self.tongue)
     }
 
-    /// YouTube's for one search, in each language it is worded in.
+    /// YouTube's for one search, in each language it is worded in. The
+    /// favourite channels are asked where it is the `first` way it is put,
+    /// and one way: each is a visit to YouTube, for what is much the same.
     pub(super) fn tubes_for(
         &mut self,
         query: &[(Tongue, String)],
         seconds: f64,
+        first: bool,
     ) -> Result<Vec<Video>, Failed> {
         let mut found: Vec<Video> = Vec::new();
-        for (tongue, words) in query {
-            for video in self.videos(*tongue, words, seconds)? {
+        for (nth, (tongue, words)) in query.iter().enumerate() {
+            for video in self.videos(*tongue, words, seconds, first && nth == 0)? {
                 if found.iter().all(|held| held.id != video.id) {
                     found.push(video);
                 }
@@ -2301,7 +2372,7 @@ impl Asker {
     pub(super) fn tubes(&mut self, sought: &Sought) -> Result<Vec<Video>, Failed> {
         let mut found: Vec<Video> = Vec::new();
         for (tongue, words) in sought.spoken(self.tongue) {
-            for video in self.videos(tongue, &words, sought.seconds)? {
+            for video in self.videos(tongue, &words, sought.seconds, true)? {
                 if found.iter().all(|held| held.id != video.id) {
                     found.push(video);
                 }
@@ -2318,7 +2389,7 @@ impl Asker {
                 if self.shut.contains("YouTube") {
                     break;
                 }
-                match self.videos(tongue, &words, sought.seconds) {
+                match self.videos(tongue, &words, sought.seconds, true) {
                     Ok(videos) => found.extend(videos.into_iter().map(Find::Tube)),
                     Err(trouble) => {
                         self.shut.insert("YouTube");
@@ -2500,16 +2571,26 @@ impl Asker {
         Ok((found, new))
     }
 
-    /// YouTube's for `words`: the favourite channels' first, and the whole
-    /// of YouTube's where those are too few.
-    fn videos(&mut self, tongue: Tongue, words: &str, seconds: f64) -> Result<Vec<Video>, Failed> {
+    /// YouTube's for `words`: the favourite channels' first where they are
+    /// asked, and the whole of YouTube's. Both are asked at once.
+    fn videos(
+        &mut self,
+        tongue: Tongue,
+        words: &str,
+        seconds: f64,
+        channels: bool,
+    ) -> Result<Vec<Video>, Failed> {
+        /// How many times in a row a channel may have nothing.
+        const COLD: usize = 2;
         if self.kit.is_none() {
             self.kit = Some(the_kit(&self.dirs, false, &self.stop)?);
         }
         let Some(kit) = &self.kit else {
             return Ok(Vec::new());
         };
+        let asked = Arc::clone(&self.asked);
         let search = |channel: &str, words: &str, count: usize| {
+            asked[usize::from(!channel.is_empty())].fetch_add(1, Ordering::Relaxed);
             let search = Search {
                 words: words.replace([',', ';'], " "),
                 channel: channel.to_owned(),
@@ -2526,33 +2607,81 @@ impl Asker {
         // the first two phrases, and of a channel, which has less, the one.
         let first = words.split(',').next().unwrap_or(words);
         let two = words.split(',').take(2).collect::<Vec<_>>().join(",");
-        let mut own: Vec<Video> = Vec::new();
-        // A few at a time: each is a program run, and a visit to YouTube.
-        for few in self.channels.chunks(4) {
-            let answers: Vec<_> = std::thread::scope(|scope| {
-                let asked: Vec<_> = (few.iter())
-                    .map(|channel| scope.spawn(|| search(channel, first, 5)))
-                    .collect();
-                asked.into_iter().map(|one| one.join()).collect()
+        let only = self.only && !self.channels.is_empty();
+        let cold = Arc::clone(&self.cold);
+        let cold = || cold.lock().unwrap_or_else(PoisonError::into_inner);
+        let asked_of: Vec<String> = if only {
+            self.channels.clone()
+        } else if channels {
+            let cold = cold();
+            (self.channels.iter())
+                .filter(|channel| cold.get(*channel).is_none_or(|times| *times < COLD))
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let named = |video: &&Video| footage::names(&video.title, words, tongue);
+        let mut lost: Vec<String> = Vec::new();
+        let (own, all) = std::thread::scope(|scope| {
+            let all = (!only).then(|| {
+                scope.spawn(|| {
+                    let all = search("", &two, 14);
+                    if matches!(&all, Ok(videos) if videos.is_empty()) && two != first {
+                        return search("", first, 14);
+                    }
+                    all
+                })
             });
-            for (channel, answer) in few.iter().zip(answers) {
-                match answer {
-                    Ok(Ok(videos)) => own.extend(videos),
-                    Ok(Err(
-                        trouble @ (footage::Trouble::Cancelled
-                        | footage::Trouble::Verify
-                        | footage::Trouble::Busy
-                        | footage::Trouble::Offline(_)),
-                    )) => return Err(video_words(&trouble)),
-                    // This channel alone.
-                    Ok(Err(_)) | Err(_) => self.lost.push(channel.clone()),
+            let mut own: Vec<Video> = Vec::new();
+            let mut end = None;
+            // A few at a time: each is a program run, and a visit to YouTube.
+            'asked: for few in asked_of.chunks(4) {
+                let answers: Vec<_> = std::thread::scope(|scope| {
+                    let asked: Vec<_> = (few.iter())
+                        .map(|channel| scope.spawn(|| search(channel, first, 5)))
+                        .collect();
+                    asked.into_iter().map(|one| one.join()).collect()
+                });
+                for (channel, answer) in few.iter().zip(answers) {
+                    match answer {
+                        Ok(Ok(videos)) => {
+                            let mut cold = cold();
+                            let times = cold.entry(channel.clone()).or_default();
+                            *times = if videos.iter().any(|video| named(&video)) {
+                                0
+                            } else {
+                                *times + 1
+                            };
+                            drop(cold);
+                            own.extend(videos);
+                        }
+                        Ok(Err(
+                            trouble @ (footage::Trouble::Cancelled
+                            | footage::Trouble::Verify
+                            | footage::Trouble::Busy
+                            | footage::Trouble::Offline(_)),
+                        )) => {
+                            end = Some(trouble);
+                            break 'asked;
+                        }
+                        // This channel alone.
+                        Ok(Err(_)) | Err(_) => lost.push(channel.clone()),
+                    }
+                }
+                if own.iter().filter(named).count() >= OFFERED {
+                    break;
                 }
             }
-            let named = |video: &&Video| footage::names(&video.title, words, tongue);
-            if own.iter().filter(named).count() >= OFFERED {
-                break;
-            }
-        }
+            let own = end.map_or(Ok(own), Err);
+            let all = all.map(|all| all.join().unwrap_or_else(|_| Ok(Vec::new())));
+            (own, all)
+        });
+        self.lost.extend(lost);
+        let mut own = match own {
+            Ok(own) => own,
+            Err(trouble) => return Err(video_words(&trouble)),
+        };
         self.channels.retain(|channel| !self.lost.contains(channel));
         own.retain(|video| video.duration > seconds && !video.is_by(&self.avoided));
         // A channel answers with something whatever it is asked: what does
@@ -2560,16 +2689,13 @@ impl Asker {
         let (mut found, astray): (Vec<Video>, Vec<Video>) =
             (own.into_iter()).partition(|video| footage::names(&video.title, words, tongue));
         found.truncate(OFFERED);
-        if self.only && !self.channels.is_empty() {
+        if only {
             found.extend(astray.into_iter().take(2));
             return Ok(found);
         }
         if found.len() < OFFERED {
-            let mut all = search("", &two, 14).map_err(|trouble| video_words(&trouble));
-            if matches!(&all, Ok(videos) if videos.is_empty()) && two != first {
-                all = search("", first, 14).map_err(|trouble| video_words(&trouble));
-            }
-            match all {
+            let all = all.unwrap_or_else(|| Ok(Vec::new()));
+            match all.map_err(|trouble| video_words(&trouble)) {
                 Ok(videos) => found.extend(
                     (videos.into_iter())
                         .filter(|video| video.duration > seconds && !video.is_by(&self.avoided)),
@@ -2721,22 +2847,88 @@ impl Studio {
         self.selection.clear();
     }
 
+    /// Everything with a picture on the timeline, from the lowest lane, and
+    /// whether it came through this page.
+    fn strips(&self, document: &Model) -> Vec<Strip> {
+        let ours: HashSet<_> = (self.footage_media().into_iter())
+            .map(|(id, _)| id)
+            .collect();
+        let lanes = doc_view::lanes(document);
+        (doc_view::items(document).into_iter())
+            .filter(|(_, item)| doc_view::kind(document, item) != doc_view::Kind::Audio)
+            .filter_map(|(id, item)| {
+                Some(Strip {
+                    id,
+                    lane: item.lane,
+                    level: lanes.iter().position(|lane| *lane == item.lane)?,
+                    from: item.start,
+                    to: doc_view::end(item),
+                    ours: doc_view::media_id(item).is_some_and(|media| ours.contains(&media)),
+                })
+            })
+            .collect()
+    }
+
+    /// The scenes of this page that lie over several lanes put on the one
+    /// most of them are on, wherever nothing is there and what is seen stays
+    /// the same. One step to undo. What came of it, to be said.
+    fn one_lane(&mut self) -> String {
+        use concat_doc::commands::ClipMove;
+        self.flush_commit();
+        let Some(document) = self.session.as_ref().map(|session| session.document()) else {
+            return t("footage.oneLaneNone");
+        };
+        let strips = self.strips(&document);
+        let Some((lane, moved)) = gathered(&strips) else {
+            return t("footage.oneLaneNone");
+        };
+        let moves = (strips.iter().filter(|one| moved.contains(&one.id)))
+            .map(|one| ClipMove {
+                item: one.id,
+                start: one.from,
+                lane: Some(lane),
+            })
+            .collect();
+        let mut commands = vec![Command::MoveClips { moves }];
+        // Lanes with nothing left on them go, but none that has anything.
+        let left: HashSet<LaneId> = (doc_view::items(&document).iter())
+            .filter(|(id, _)| !moved.contains(id))
+            .map(|(_, item)| item.lane)
+            .collect();
+        let gone: HashSet<LaneId> = (strips.iter())
+            .filter(|one| moved.contains(&one.id) && !left.contains(&one.lane))
+            .map(|one| one.lane)
+            .collect();
+        commands.extend((gone.into_iter()).map(|lane| Command::RemoveTrack { lane }));
+        self.apply(Command::Batch { commands });
+        tf("footage.oneLaneDone", &[&moved.len()])
+    }
+
     /// All that `step` has laid is one step to undo, each added to those
     /// before it, unless something else was edited meanwhile; what comes
-    /// after that is a step more.
-    /// False when the user undid it: the lane is gone.
-    fn lay_scene(&mut self, step: &str, on: &mut Option<LaneId>, scene: Laid) -> bool {
+    /// after that is a step more. It goes on the lane those of another time
+    /// are on, where there is one: a narration done in two goes is one row.
+    /// False when the user undid it: nothing of what was laid is there.
+    fn lay_scene(
+        &mut self,
+        step: &str,
+        (on, all): (&mut Option<LaneId>, &mut Vec<ItemId>),
+        scene: Laid,
+    ) -> bool {
         use concat_doc::commands;
         self.flush_commit();
-        let Some(session) = self.session.as_mut() else {
+        let Some(session) = self.session.as_ref() else {
             return false;
         };
-        if let Some(lane) = *on
-            && !doc_view::lanes(&session.document()).contains(&lane)
-        {
+        let mut document = session.document();
+        let undone = !all.is_empty()
+            && all
+                .iter()
+                .all(|one| doc_view::item(&document, *one).is_none());
+        let gone = on.is_some_and(|lane| !doc_view::lanes(&document).contains(&lane));
+        if undone || gone {
             return false;
         }
-        let mut document = session.document();
         let rate = doc_view::frame_rate(&document);
         let snapped = |seconds: f64| {
             let at = doc_view::tick(seconds);
@@ -2758,6 +2950,10 @@ impl Studio {
                 None
             }
         };
+        let strips = self.strips(&document);
+        if on.is_none() {
+            *on = own_lane(&strips);
+        }
         if on.is_none() {
             let pictures = doc_view::items(&document).iter().any(|(_, item)| {
                 matches!(
@@ -2782,6 +2978,9 @@ impl Studio {
         // To the frame, so one ends where the next begins.
         let (from, to) = (snapped(scene.start), snapped(scene.start + scene.seconds));
         if let (Some(media), Some(len)) = (media, (to - from).to_len()) {
+            // Over the one that is there where a scene was picked anew, on a
+            // lane of scenes like it if one is free.
+            let lane = free_lane(&strips, lane, (from, to));
             let laid = Command::LayClip {
                 media,
                 lane,
@@ -2789,6 +2988,7 @@ impl Studio {
                 len,
             };
             let clip = make(&mut document, laid).and_then(|id| id.typed());
+            all.extend(clip);
             // Shorter than what is said over it: slower, and as long.
             let had = scene.media.length.map(doc_view::len_secs);
             // A hair faster than that: one a hair longer moves the next along.
@@ -2817,6 +3017,77 @@ impl Studio {
             .collect();
         true
     }
+}
+
+/// Something with a picture on the timeline: on which lane, how far up that
+/// is, from when to when, and whether it came through this page.
+#[derive(Clone, Copy, Debug)]
+struct Strip {
+    id: ItemId,
+    lane: LaneId,
+    level: usize,
+    from: Tick,
+    to: Tick,
+    ours: bool,
+}
+
+impl Strip {
+    fn is_over(&self, (from, to): (Tick, Tick)) -> bool {
+        self.from < to && from < self.to
+    }
+}
+
+/// The lane most of this page's scenes are on; none where none is.
+fn own_lane(strips: &[Strip]) -> Option<LaneId> {
+    let count = |lane| (strips.iter().filter(|one| one.ours && one.lane == lane)).count();
+    (strips.iter().filter(|one| one.ours))
+        .max_by_key(|one| (count(one.lane), std::cmp::Reverse(one.level)))
+        .map(|one| one.lane)
+}
+
+/// Where a scene goes that is to be seen for `span`: on `lane` where nothing
+/// is there, else on the lowest above it that has only this page's scenes
+/// and is free. `lane` again where there is none: one is made then.
+fn free_lane(strips: &[Strip], lane: LaneId, span: (Tick, Tick)) -> LaneId {
+    let taken = |lane| (strips.iter()).any(|one| one.lane == lane && one.is_over(span));
+    if !taken(lane) {
+        return lane;
+    }
+    // It is to be seen: above everything that is there.
+    let above = (strips.iter().filter(|one| one.is_over(span) && one.ours))
+        .map(|one| one.level)
+        .max();
+    (strips.iter())
+        .filter(|one| above.is_none_or(|above| one.level > above))
+        .filter(|one| !strips.iter().any(|other| other.lane == one.lane && !other.ours))
+        .filter(|one| !taken(one.lane))
+        .min_by_key(|one| one.level)
+        .map_or(lane, |one| one.lane)
+}
+
+/// The lane this page's scenes are to be put together on, and which of the
+/// others go there: those that nothing is in the place of, and that nothing
+/// between there and where they are would cover or be covered by.
+fn gathered(strips: &[Strip]) -> Option<(LaneId, HashSet<ItemId>)> {
+    let lane = own_lane(strips)?;
+    let level = strips.iter().find(|one| one.lane == lane)?.level;
+    let mut now: Vec<Strip> = strips.to_vec();
+    let mut moved = HashSet::new();
+    // What is lower goes first: what is over it stays over it.
+    for nth in 0..now.len() {
+        let one = now[nth];
+        let (low, high) = (level.min(one.level), level.max(one.level));
+        let free = !(now.iter().enumerate()).any(|(other, held)| {
+            other != nth
+                && (low..=high).contains(&held.level)
+                && held.is_over((one.from, one.to))
+        });
+        if one.ours && one.lane != lane && free {
+            (now[nth].lane, now[nth].level) = (lane, level);
+            moved.insert(one.id);
+        }
+    }
+    (!moved.is_empty()).then_some((lane, moved))
 }
 
 /// A recording of the narration, and the pieces of it on the timeline.
@@ -2888,15 +3159,65 @@ fn listen(
 mod tests {
     use super::*;
 
+    /// A strip `nth` on the lane so far up, for so many seconds.
+    fn strip(nth: u32, level: usize, (from, to): (i64, i64), ours: bool) -> Strip {
+        Strip {
+            id: format!("c{nth}").parse().expect("an item"),
+            lane: format!("t{}", level + 1).parse().expect("a lane"),
+            level,
+            from: Tick::new(from),
+            to: Tick::new(to),
+            ours,
+        }
+    }
+
+    #[test]
+    fn a_second_go_is_laid_on_the_row_of_the_first() {
+        // Two scenes with a hole between them, and one picked anew above.
+        let strips = [
+            strip(1, 0, (0, 10), true),
+            strip(2, 0, (20, 30), true),
+            strip(3, 1, (0, 10), true),
+        ];
+        let (low, high) = (strips[0].lane, strips[2].lane);
+        assert_eq!(own_lane(&strips), Some(low));
+        let at = |from, to| free_lane(&strips, low, (Tick::new(from), Tick::new(to)));
+        assert_eq!(at(10, 20), low, "the hole is filled");
+        assert_eq!(at(20, 30), high, "over the one that is there");
+        assert_eq!(at(0, 10), low, "both are taken: a lane is made for it");
+        // Not among what is the user's own.
+        let theirs = [strips[0], strip(4, 1, (50, 60), false)];
+        assert_eq!(free_lane(&theirs, low, (Tick::new(0), Tick::new(5))), low);
+        assert_eq!(own_lane(&theirs[1..]), None);
+    }
+
+    #[test]
+    fn scenes_over_several_lanes_go_on_one_where_nothing_changes() {
+        let strips = [
+            strip(1, 0, (0, 10), true),
+            strip(2, 0, (20, 30), true),
+            strip(3, 0, (40, 50), true),
+            strip(4, 1, (12, 18), false),
+            strip(5, 2, (10, 20), true),
+            strip(6, 2, (30, 40), true),
+            strip(7, 2, (45, 48), true),
+        ];
+        let (lane, moved) = gathered(&strips).expect("one goes");
+        assert_eq!(lane, strips[0].lane);
+        // The fifth covers a title of the user's, the seventh a scene.
+        assert_eq!(moved, HashSet::from([strips[5].id]));
+        assert!(gathered(&strips[..3]).is_none());
+    }
+
     #[test]
     fn the_same_photographs_are_asked_for_once() {
         let asked = std::sync::atomic::AtomicUsize::new(0);
-        let once = Once::default();
+        let once: Once<u8> = Once::default();
         let ask = || {
             once.of("Cảng", || {
                 asked.fetch_add(1, Ordering::Relaxed);
                 std::thread::sleep(Duration::from_millis(60));
-                Some(vec![Item::default()])
+                Some(vec![7_u8])
             })
         };
         // Asked for by several at the same moment.
@@ -2909,7 +3230,7 @@ mod tests {
         // One that said nothing is asked again.
         assert!(once.of("tàu", || None).is_empty());
         assert!(once.had("tàu").is_none());
-        assert_eq!(once.of("tàu", || Some(vec![Item::default()])).len(), 1);
+        assert_eq!(once.of("tàu", || Some(vec![7_u8])).len(), 1);
     }
 
     #[test]

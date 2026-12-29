@@ -1108,6 +1108,11 @@ pub fn credit(
     page: &str,
 ) -> std::io::Result<()> {
     use std::io::Write;
+    // Several scenes are done at a time, and each writes some lines.
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let path = project.join(CREDITS);
     let held = std::fs::read_to_string(&path).unwrap_or_default();
     if held.lines().any(|line| line == file) {
@@ -1136,6 +1141,30 @@ pub fn credit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credits_written_at_once_do_not_run_into_one_another() {
+        let project = std::env::temp_dir().join(format!("concat-credit-{}", std::process::id()));
+        std::fs::create_dir_all(&project).expect("a folder");
+        std::thread::scope(|scope| {
+            for nth in 0..12 {
+                let project = &project;
+                scope.spawn(move || {
+                    let (file, author) = (format!("tệp {nth}"), format!("người {nth}"));
+                    credit(project, &file, &author, "CC", "https://a.b").expect("written");
+                });
+            }
+        });
+        let told = std::fs::read_to_string(project.join(CREDITS)).expect("a list");
+        let _ = std::fs::remove_dir_all(&project);
+        assert_eq!(told.matches("NGUỒN TƯ LIỆU").count(), 1);
+        for nth in 0..12 {
+            let whole = format!(
+                "\ntệp {nth}\n  Tác giả: người {nth}\n  Giấy phép: CC\n  Trang gốc: https://a.b\n"
+            );
+            assert!(told.contains(&whole), "{told}");
+        }
+    }
 
     #[test]
     fn the_oldest_goes_where_there_is_too_much() {

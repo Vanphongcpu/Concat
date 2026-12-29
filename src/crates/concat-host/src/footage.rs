@@ -2262,7 +2262,18 @@ pub fn cut_within(
     {
         tried.push(plain);
     }
+    // It was not once: it will not be another time either.
+    static ODD: std::sync::Mutex<std::collections::BTreeSet<String>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let odd = || {
+        ODD.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    let is_odd = odd().contains(&details.video.id);
     for (nth, (picture, _)) in tried.iter().enumerate() {
+        if is_odd {
+            break;
+        }
         let args = fetch_args(picture, (from, until), &piece.0);
         match run_cutter(&cutter, &args, span, cancel, &mut |done| {
             progress(done * 0.8)
@@ -2277,12 +2288,17 @@ pub fn cut_within(
                 return Err(Trouble::Offline(short(&said)));
             }
             // Not every kind of file can be kept as it is.
-            Err(Some(said)) => log::warn!(
-                "footage: {} would not be fetched as it is, {}: {}",
-                details.video.id,
-                picture.kind(),
-                all_of(&said)
-            ),
+            Err(Some(said)) => {
+                log::warn!(
+                    "footage: {} would not be fetched as it is, {}: {}",
+                    details.video.id,
+                    picture.kind(),
+                    all_of(&said)
+                );
+                if nth + 1 == tried.len() && said.contains("unknown timestamp") {
+                    odd().insert(details.video.id.clone());
+                }
+            }
         }
     }
     let high = |picture: &Stream| match crop {

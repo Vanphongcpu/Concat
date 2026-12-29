@@ -1952,6 +1952,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             let msg = ScriptMsg::Lay;
             state.handle(Msg::Footage(FootageMsg::Script(msg)));
         }));
+        page.on_one_lane(on_window!(|state| {
+            let msg = ScriptMsg::OneLane;
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
         page.on_tube_picked(on_window!(|state, on: bool| {
             let msg = ScriptMsg::YouTube(on);
             state.handle(Msg::Footage(FootageMsg::Script(msg)));

@@ -317,6 +317,7 @@ export global Footage {
     callback pick(card: string);
     callback unpick(id: int);
     callback lay();
+    callback one-lane();
 
     callback shown(on: bool);
     callback shelf-picked(shelf: int);
@@ -2193,6 +2194,11 @@ component ScriptShelf inherits VerticalLayout {
             enabled: Footage.picked > 0;
             label: I18n.t1("footage.lay", Footage.picked);
             clicked => { Footage.lay(); }
+        }
+        Button {
+            block: true;
+            label: I18n.t("footage.oneLane");
+            clicked => { Footage.one-lane(); }
         }
         Words { text: I18n.t("footage.layHint"); }
         if Footage.credits != "": Copies {
