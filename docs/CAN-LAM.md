@@ -52,7 +52,12 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
 - [~] Mở đầu ưu tiên hình động trong 20 giây (trước là 15)
 - [~] Cảnh chỉ dựa vào tên video mới coi là đúng: mỗi video một cảnh, ở mọi vòng
 - [~] Chọn bài báo xét cả chú thích ảnh đầu bài; bài không có chú thích thì không bị trừ
-- [ ] (Bản 30, cần số đo của bản 29) Dừng đọc video khi đã đủ cảnh; giảm mạnh token
+- [ ] (Bản 30) Giảm token, làm sau khi có nhật ký bản 29, mỗi lần một việc và so lại chất lượng. Mốc so: 22,5 nghìn token một đoạn, 61 % đoạn dùng được ngay
+  - [ ] Đo trước: cộng token theo từng loại câu hỏi (chọn khung, đọc báo, soát cảnh, chia bài) từ nhật ký; ghi thêm số token shop báo là đã nhớ sẵn, nếu có
+  - [ ] Chọn khung: gửi 5-6 tấm sáng giá nhất trước, còn đoạn chưa có cảnh tốt mới gửi các tấm sau (nay gửi tới 14 tấm một lượt; câu duy nhất đọc được số là 21,6 nghìn token, cả bài có 21 câu)
+  - [ ] Đọc báo: chỉ gửi tít, đoạn mở đầu, các đoạn có con số và các đoạn gần lời đọc nhất (nay tới 14 đoạn mỗi bài, câu nặng nhất 29,5 nghìn token)
+  - [ ] Bỏ khung giống nhau trong một tấm bằng AI nhỏ trên máy; ngưỡng phải đo trên tấm thật, vì hai khung họp báo giống nhau vẫn có thể là hai người khác nhau
+  - [ ] Chờ gộp cảnh ở lượt soát 2 và 3: lượt đầu đã gộp tới 6 cảnh, các lượt sau thường chỉ 1-3 cảnh một câu; gộp thêm thì phải chờ lâu hơn, cân với thời gian
 - [ ] So cảnh trùng giữa hai video khác nhau bằng SigLIP: cần đo ngưỡng trên ảnh thật trước
 
 - [ ] (Để sau) Ghi sổ từ cảnh đã soát: khóa shop không xem cả video nên sổ luôn trống. Ghi từ lời tả của bước soát; cảnh lấy lại từ sổ vẫn soát như thường
@@ -109,6 +114,9 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
 - Cứ hình khác tên video là loại: đoạn 26 bản 28 là ông Díaz-Canel phát biểu, rất đúng, trong video tên "Trump tuyên bố…". Tin tức nào cũng ghép
   nhiều cảnh. Chỉ coi là điều ngờ, để model mạnh quyết
 - Đọc ít video đi: 32 phút của bản 28 mất ở lúc tìm, không ở lúc đọc; ít ứng viên thì phải tìm thêm vòng
+- Đặt trần cứng 25-35 video mỗi bài: đọc video là việc của máy, chỉ tấm được chọn gửi mới tốn token; trần cứng làm đoạn khó thiếu cảnh
+- Lọc cảnh tối, đen trắng bằng điểm ảnh để giảm token: nhật ký bản 28 không có cảnh nào bị loại vì tối; lý do loại nhiều nhất là sai ý, điểm ảnh không biết được
+- Bỏ lời tả của AI ở cảnh đạt: phần viết chỉ khoảng 7 % token, mà viết ra điều mắt thấy trước rồi mới chấm giúp chấm đúng hơn
 - Tạo ảnh bằng AI cho đoạn không tìm ra hình: người dùng quyết không làm, vì một ảnh tốn gần 3/4 token của cả bài và dễ thành hình giả của chuyện thật
 - Lấy video của kênh ưa thích qua RSS thay `yt-dlp`: RSS chỉ có khoảng 15 video mới nhất, không tìm theo chữ được
 - Tải bản nhẹ để duyệt rồi mới tải 1080p: app đã duyệt bằng ảnh nhỏ của video và chỉ tải mẩu vài giây; thêm lượt nữa thì cảnh đạt phải tải hai lần
