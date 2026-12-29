@@ -48,7 +48,13 @@ Bản 28 (29/12/2026): đủ các ô. Kiểm tra mã 313 + 84 + 354 đạt; bài
   nhân vật chính của bài.
 - Một điểm chung cho cả cảnh che mất chỗ sai: hỏi riêng từng mục, và so tên bằng mã chứ không nhờ model tự chấm.
 
-### Thấy khi xem 41 cảnh của bản 28 (chưa sửa, xếp vào bản 29)
+### Thấy khi xem 41 cảnh của bản 28 (đã sửa ở bản 29, chưa đo lại trên bài thật)
+
+Cách sửa ở bản 29, theo thứ tự bên dưới: tên video chỉ là một nghi vấn để model mạnh quyết, cảnh chỉ dựa vào tên thì mỗi video một lần (`belied`, `alone`);
+nước của vũ khí, quân phục hỏi riêng; cảnh đã loại không quay lại đoạn đó từ đồ dư; cắt mất đầu thì trả lại khung cũ (`headless`); trang báo phóng tới trọn cột
+(`column`); 20 giây đầu ưu tiên hình động (`OPENS`); tệp nguồn ghi lần lượt. Phần do model chấm (`belied`, `headless`) chỉ có bài thử cho cách app xử lý câu
+trả lời; model có nhận ra hay không thì phải đo trên bài thật.
+
 
 - **Tin tên video hơn tin hình.** Video tên là tàu chở gạo Việt Nam cập cảng Havana, trong hình lại là tàu container cỡ lớn của COSCO đi
   sát một con đường có người đạp xe, nhiều khả năng không phải Havana. Khâu soát đọc được chữ COSCO mà vẫn cho qua, rồi dùng ba lần: cho
@@ -138,7 +144,11 @@ Bản 28 (29/12/2026): đủ các ô. Kiểm tra mã 313 + 84 + 354 đạt; bài
   thành ký tự lạ nên không bao giờ nhận ra. Nay chỉ tìm "not a bot", và bảo yt-dlp viết UTF-8 bằng `--encoding utf-8` (đã thử với yt-dlp thật: không có thì ra byte 0x92) (kiểm tra `a_complaint_is_understood` dùng đúng byte của Windows). Đừng so chữ có dấu nháy cong.
 - Nhận ra bị chặn rồi thì chỗ khác lại coi là lý do dừng cả bài. Nay YouTube chặn thì làm tiếp bằng báo, ảnh, thẻ chữ, xong báo cho người dùng một câu
   (`youtube_turning_everyone_away_is_no_end`; bài "ngày xấu" cho YouTube giả chặn từ trang thứ 9).
-- **Chưa sửa, hẹn bản 29**: làm hai lượt thì cảnh nằm hai hàng xen kẽ, vì mỗi lượt tạo một hàng mới. Xem và xuất vẫn đủ cảnh, chỉ khó sửa.
+- Làm hai lượt thì cảnh nằm hai hàng xen kẽ, vì mỗi lượt tạo một hàng mới. Bản 29: lượt sau vào hàng của lượt trước, có nút gộp cho dự án cũ
+  (`a_second_go_is_laid_on_the_row_of_the_first`, `scenes_over_several_lanes_go_on_one_where_nothing_changes`).
+- Bản 29 hỏi kênh ưa thích và cả YouTube cùng lúc, tính ra lúc cao nhất nhiều lệnh hơn bản 28 (khoảng 28 so với 24), dễ bị chặn. Người dùng nhắc trước khi
+  phát hành. Nay cả app tối đa 12 lệnh tìm một lúc (`SEARCHES`, `no_more_searches_go_at_a_time_than_there_are_places`). Đổi việc gì sang chạy cùng lúc thì
+  phải tính lại số lệnh lúc cao nhất, không chỉ tổng số lệnh.
 - Bài thử "YouTube chặn" đặt mức chặn từ trang thứ 21 mà cả bài app chỉ mở 16 trang, nên không thử được gì. Nay chặn từ trang thứ 9, và bài thử tự kiểm rằng
   mình đã tới lúc bị chặn. Bài thử giả lập một lỗi thì phải kiểm trước là lỗi ấy có xảy ra.
 - Video của lần khác (họp báo tháng 4) bị loại vì sai lúc, vài giây sau đoạn khác của chính nó lại được nhận. Nay một khoảnh khắc bị loại vì sai lần thì cả
