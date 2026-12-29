@@ -1424,13 +1424,15 @@ impl Sieve<'_> {
         self.again.load(Ordering::Relaxed)
     }
 
-    /// Gives back the place of a cut that looks like what is up already.
-    fn double(&self, id: i32, chosen: &Chosen) {
-        let video = &chosen.details.video.id;
+    /// Keeps in mind that `shot` looks like what is up already, whatever it
+    /// is of, and gives back the place where it is of a video.
+    fn double(&self, id: i32, shot: &Shot, (from, at): (&str, f64)) {
         (self.doubles.lock())
             .unwrap_or_else(PoisonError::into_inner)
-            .push((id, video.clone(), chosen.at));
-        released(&mut lock(self.used), video, chosen.at);
+            .push((id, from.to_owned(), at));
+        if let Shot::Tube(chosen) = shot {
+            released(&mut lock(self.used), &chosen.details.video.id, chosen.at);
+        }
     }
 
     /// Those of `open` that words have no room for any more are looked for
@@ -3566,9 +3568,7 @@ impl Sieve<'_> {
                                         task.id,
                                         place.0
                                     );
-                                    if let Shot::Tube(chosen) = &one.offered[*at].shot {
-                                        self.double(task.id, chosen);
-                                    }
+                                    self.double(task.id, &one.offered[*at].shot, place);
                                     if fresh {
                                         super::forget_cut(&path);
                                     }
