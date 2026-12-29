@@ -13,6 +13,7 @@ YouTube and Gemini are stood in for: see may_chu_gia.py.
 """
 import argparse
 import glob
+import hashlib
 import json
 import os
 import pathlib
@@ -242,6 +243,55 @@ def install(setup, out):
     return exe
 
 
+def installed():
+    """How many times Windows thinks the app is there."""
+    import winreg
+    names = []
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            held = winreg.OpenKey(root, r"Software\Microsoft\Windows\CurrentVersion\Uninstall")
+        except OSError:
+            continue
+        for nth in range(winreg.QueryInfoKey(held)[0]):
+            try:
+                name = winreg.QueryValueEx(winreg.OpenKey(held, winreg.EnumKey(held, nth)), "DisplayName")[0]
+            except OSError:
+                continue
+            if str(name).lower().startswith("concat"):
+                names.append(name)
+    return names
+
+
+def install_over(before, setup, out, screen):
+    """The last version with its keys, and this one put over it, the way
+    whoever has the app gets the next."""
+    say("cài bản trước rồi cài đè")
+    exe = install(before, out)
+    old = hashlib.sha256(exe.read_bytes()).hexdigest()
+    config = pathlib.Path(os.environ["APPDATA"]) / IDENTIFIER
+    config.mkdir(parents=True, exist_ok=True)
+    kept = config / "settings.json"
+    keys = {"geminiKey": "AQ.khoacumot1111", "geminiPaidKey": "AQ.khoacuhai2222", "geminiRelayKey": "sk-gia-cuba3333"}
+    kept.write_text(json.dumps({**SETTINGS, **keys}), encoding="utf-8")
+    project(out.parent / "thu-lam-cu")
+    exe = install(setup, out)
+    check(hashlib.sha256(exe.read_bytes()).hexdigest() != old, "cài đè thì app là bản mới")
+    names = installed()
+    check(len(names) == 1, f"cài đè không thành hai app: {names}")
+    child, there = opened(screen, exe, ["--project", str(out.parent / "thu-lam-cu")])
+    if there:
+        screen.picture(out / "0-sau-khi-cai-de.png")
+        check(ended(screen, child), "cài đè xong mở được, đóng được")
+    elif child.poll() is None:
+        child.kill()
+    text = read(kept)
+    check(there and all(key in text for key in keys.values()), "cài đè xong khóa cũ còn nguyên")
+    check((out.parent / "thu-lam-cu" / "project.concat").is_file(), "cài đè xong dự án cũ còn nguyên")
+    # What follows is of a machine that has nothing.
+    kept.unlink()
+    return exe
+
+
 def media(cutter, folder):
     """A video of ninety seconds with a cut every six, in the two kinds
     YouTube has, its sheet of small pictures, and what is said."""
@@ -374,6 +424,7 @@ def main():
     said = argparse.ArgumentParser()
     said.add_argument("--setup", type=pathlib.Path)
     said.add_argument("--exe", type=pathlib.Path)
+    said.add_argument("--before", type=pathlib.Path, help="the installer of the last version, to put this one over it (Windows)")
     said.add_argument("--out", type=pathlib.Path, required=True)
     said.add_argument("--minutes", type=float, default=12)
     said.add_argument("--bad-day", action="store_true", help="only a long narration, with a shop that is slow again and again")
@@ -388,7 +439,10 @@ def main():
     screen = WindowsScreen() if WINDOWS else LinuxScreen()
     screen.larger()
 
-    exe = install(said.setup.resolve(), out) if said.setup else said.exe.resolve()
+    if said.setup and said.before:
+        exe = install_over(said.before.resolve(), said.setup.resolve(), out, screen)
+    else:
+        exe = install(said.setup.resolve(), out) if said.setup else said.exe.resolve()
     if not exe.is_file():
         return
     if WINDOWS:

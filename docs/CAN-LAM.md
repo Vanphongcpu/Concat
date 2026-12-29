@@ -81,6 +81,9 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
   - [ ] Chờ gộp cảnh ở lượt soát 2 và 3: lượt đầu đã gộp tới 6 cảnh, các lượt sau thường chỉ 1-3 cảnh một câu; gộp thêm thì phải chờ lâu hơn, cân với thời gian
 - [ ] (Sau bản 30, làm riêng để so được; người dùng đề nghị) Chia đoạn và viết từ khóa bằng model việc khó; nay model việc thường làm theo 4 phần cùng lúc, model việc khó chỉ đọc lại cả bài.
       Thử trước: cùng một bài cho hai model chia, so chỗ cắt câu, từ khóa, tên nước. Phải có đường lui sang model việc thường: model mạnh viết dài hay chậm (bản 26 từng kẹt ở bước này)
+- [x] (Bản 30, chờ đo thật) Hết phần cho tấm chữ thì hình giống được quay lại, cách ít nhất 8 đoạn, tối đa 3 lần; video một căn phòng trùng 3 lần thì thôi cắt
+- [x] (Bản 30) Câu lập kế hoạch rớt cả hai model thì hỏi lại một lượt, chia đôi nhóm
+- [ ] Khi đo bản 30 bằng bài thật: đếm số tấm chữ, số nhóm hình trùng, số trang báo, so với bản 28 trên cùng bài
 - [x] (Bản 30) Biểu tượng HBH trong app, file cài và lối tắt. Tên app: xem dòng dưới
 - [ ] Đổi tên hiển thị thành HBHStudio: chờ người dùng xác nhận tên
       Cho xem biểu tượng trước khi đưa vào. Giữ nguyên thư mục dữ liệu và mã cài đặt, thử cài đè bản 29: không thành hai app, khóa và dự án còn nguyên
@@ -185,7 +188,7 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
 
 ## Chỉ làm khi chủ app bảo
 
-- [ ] Đổi tên thành HBHStudio, đổi biểu tượng, công tắc bật tắt cập nhật
+- [ ] Công tắc bật tắt cập nhật (biểu tượng đã đổi ở bản 30, đổi tên app chờ xác nhận)
 - [ ] Bản đồ 2D có đủ Hoàng Sa, Trường Sa: phải duyệt mẫu trước
 - [ ] Brave, Serper: tốn phí
 

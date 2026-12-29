@@ -33,14 +33,16 @@ jobs:
             refs/heads/thu/*) gh release download --pattern '*-setup.exe' --dir goi ;;
             *) gh run download "$GITHUB_RUN_ID" --name Concat-windows-x86_64 --dir goi ;;
           esac
-          ls -l goi
+          # The last one published, to put the new one over it.
+          gh release download --pattern '*-setup.exe' --dir goi-truoc
+          ls -l goi goi-truoc
           python -m pip install --quiet pillow
       - name: Cài, mở, chạy thử một bài ngắn
         shell: bash
         timeout-minutes: 35
         env:
           PYTHONUTF8: "1"
-        run: python scripts/ci/thu-app/thu_app.py --setup goi/*-setup.exe --out ket-qua
+        run: python scripts/ci/thu-app/thu_app.py --setup goi/*-setup.exe --before goi-truoc/*-setup.exe --out ket-qua
       # Only told of: whether the papers' list answers as it is read, and the
       # free libraries, from here. It is not the installer's fault if not.
       - name: Hỏi thử kho ảnh thật
