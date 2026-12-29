@@ -216,6 +216,8 @@ trả lời; model có nhận ra hay không thì phải đo trên bài thật.
 ## Cắt và xếp
 - (Bản 28 và 29, bản 30 đã viết, chờ đo) Hình trùng: 26/41 cảnh bản 29 và 24/41 cảnh bản 28 nằm trong 7 nhóm nhìn giống nhau. App chỉ so mã video,
   nên một phòng họp báo ở 4 video vẫn lọt 7 lần. Việc này đã có trong `CAN-LAM.md` nhưng để "đo ngưỡng trước" rồi không làm. Người dùng dặn luật nào thì phải xếp làm trước.
+- (Bắt được khi thử bản 30, đã sửa) Video chỉ quay một căn phòng bị cắt thử 24 lần, lần nào cũng loại vì trùng: tốn vài phút. Giờ trùng 3 lần thì thôi cắt video đó,
+  ảnh thì trùng một lần là thôi.
 - (Bắt được khi thử bản 30, đã sửa) Loại hình trùng gắt quá thì ngược lại thành một dãy tấm chữ: 75/80 đoạn của bài thử (YouTube bị chặn, phim giả ít kiểu). Giờ khi tấm chữ
   hết phần thời lượng thì cho hình giống quay lại, cách ít nhất 8 đoạn và tối đa 3 lần. Khi đo bài thật phải đếm cả số tấm chữ, không chỉ số hình trùng.
 - (Bản 29, bản 30 trả lại như cũ) Đẩy trang báo của đoạn sự kiện ra sau video: trái với luật "tin thì ưu tiên báo". Không đổi thứ tự mà người dùng đã chốt.

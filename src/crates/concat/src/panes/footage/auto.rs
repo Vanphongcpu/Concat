@@ -143,6 +143,9 @@ const SURELY: u32 = 65;
 /// there are, where all else would be words and nothing but words.
 const BETWEEN: i32 = 8;
 const ALIKE: usize = 3;
+/// How often a video is found to show what is up already before no more of it
+/// is cut to see: it is the same room from end to end.
+const DOUBLES: usize = 3;
 /// Below this a video is not used.
 const LINES: u32 = 720;
 /// How many others are held for a scene whose video will not be cut.
@@ -1206,6 +1209,23 @@ fn in_the_way(alike: &[i32], id: i32, again: bool) -> Option<i32> {
         .find(|other| !again || (*other - id).abs() < BETWEEN)
         .or(alike.first().filter(|_| alike.len() >= ALIKE))
         .copied()
+}
+
+/// Of what no more is to be cut, as it looks like what is up already: a
+/// photograph after once, being the same whoever asks, a video after a few.
+/// With each goes whether it is a photograph.
+fn all_alike(doubles: &[(i32, String, f64)]) -> HashSet<(String, bool)> {
+    let mut times: HashMap<&str, usize> = HashMap::new();
+    for (_, of, _) in doubles {
+        *times.entry(of).or_default() += 1;
+    }
+    (times.into_iter())
+        .flat_map(|(of, times)| {
+            let video = (times >= DOUBLES).then(|| (of.to_owned(), false));
+            [Some((of.to_owned(), true)), video]
+        })
+        .flatten()
+        .collect()
 }
 
 /// What every lot goes through.
@@ -2445,17 +2465,21 @@ impl Sieve<'_> {
             let mut refused = (self.refused.lock())
                 .unwrap_or_else(PoisonError::into_inner)
                 .clone();
+            let mut spent = HashSet::new();
             if !self.again() {
                 let doubles = self.doubles.lock().unwrap_or_else(PoisonError::into_inner);
+                spent = all_alike(&doubles);
                 refused.extend(doubles.iter().cloned());
             }
             let faults = self.faults.lock().unwrap_or_else(PoisonError::into_inner);
             for one_of in offered.iter_mut() {
+                let still = one_of.still();
                 let (id, at) = one_of.place();
                 let times = (refused.iter())
                     .filter(|(task, of, _)| *task == one.task.id && of == id)
                     .count();
                 let was = faults.bars(id, one.task.sort)
+                    || spent.contains(&(id.to_owned(), still))
                     || (refused.iter()).any(|(task, of, from)| {
                         *task == one.task.id && of == id && (*from == at || *from == WHOLE)
                     });
@@ -5727,6 +5751,21 @@ mod tests {
         assert_eq!(in_the_way(&[3], 20, true), None);
         assert_eq!(in_the_way(&[3, 14], 20, true), Some(14));
         assert_eq!(in_the_way(&[1, 9, 40], 20, true), Some(1));
+    }
+
+    #[test]
+    fn a_video_of_one_room_is_not_cut_again_and_again() {
+        let one = |id: i32, of: &str, at: f64| (id, of.to_owned(), at);
+        let mut doubles = vec![
+            one(1, "room", 3.0),
+            one(2, "room", 9.0),
+            one(2, "photo", 0.0),
+        ];
+        let spent = all_alike(&doubles);
+        assert!(spent.contains(&("photo".to_owned(), true)));
+        assert!(!spent.contains(&("room".to_owned(), false)));
+        doubles.push(one(5, "room", 30.0));
+        assert!(all_alike(&doubles).contains(&("room".to_owned(), false)));
     }
 
     #[test]
