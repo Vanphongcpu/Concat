@@ -1759,6 +1759,24 @@ const ENCODERS: [&str; 5] = [
     "libopenh264",
 ];
 static ENCODER: AtomicUsize = AtomicUsize::new(0);
+/// How many cuts in a row the one kept to would not make.
+static BALKED: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether an encoder is given up for good: it is not on this machine, or it
+/// would not cut time after time. Once may be the film, or the card with too
+/// much to do at once, and the next would be slow for nothing.
+fn given_up(said: &str, balked: usize) -> bool {
+    const ABSENT: [&str; 7] = [
+        "Unknown encoder",
+        "Cannot load",
+        "No capable devices",
+        "not found",
+        "Error creating a MFX session",
+        "DLL",
+        "driver does not support",
+    ];
+    balked >= 3 || ABSENT.iter().any(|sign| said.contains(sign))
+}
 
 /// What `encoder` is told, for a picture of `lines` at `fps`: a cut is
 /// encoded once more when the project is, so it is not saved on.
@@ -1918,6 +1936,7 @@ fn encoded_to(
     let partial = to.with_extension("part");
     let first = ENCODER.load(Ordering::Relaxed);
     let mut why = String::new();
+    let mut keep = first;
     for (at, encoder) in ENCODERS.iter().enumerate().skip(first) {
         match run_cutter(
             cutter,
@@ -1927,7 +1946,11 @@ fn encoded_to(
             progress,
         ) {
             Ok(()) => {
-                ENCODER.store(at, Ordering::Relaxed);
+                if at == first {
+                    BALKED.store(0, Ordering::Relaxed);
+                }
+                // Several cut at once: whoever got further down stays there.
+                ENCODER.fetch_max(keep, Ordering::Relaxed);
                 std::fs::rename(&partial, to).map_err(|error| Trouble::Other(error.to_string()))?;
                 log::info!("footage: {length:.1} s cut with {encoder}");
                 return Ok(());
@@ -1943,6 +1966,15 @@ fn encoded_to(
                     return Err(Trouble::Offline(short(&said)));
                 }
                 log::info!("footage: {encoder} would not cut: {}", short(&said));
+                let balked = if at == first {
+                    BALKED.fetch_add(1, Ordering::Relaxed) + 1
+                } else {
+                    0
+                };
+                if keep == at && given_up(&said, balked) {
+                    keep = (at + 1).min(ENCODERS.len() - 1);
+                    BALKED.store(0, Ordering::Relaxed);
+                }
                 why = said;
             }
         }
@@ -2508,6 +2540,19 @@ fn run_cutter(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_film_that_will_not_be_cut_does_not_cost_the_card() {
+        let film = "Error while filtering: Invalid data found when processing input";
+        assert!(!given_up(film, 1));
+        assert!(!given_up(
+            "OpenEncodeSessionEx failed: out of memory (10)",
+            2
+        ));
+        assert!(given_up(film, 3), "time after time");
+        assert!(given_up("Cannot load nvcuda.dll", 1));
+        assert!(given_up("Unknown encoder 'h264_qsv'", 1));
+    }
 
     #[test]
     fn youtube_is_let_be_once_it_has_refused_time_and_again() {

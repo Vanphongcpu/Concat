@@ -787,7 +787,10 @@ fn by_sight(
         tell,
         stills: Mutex::new(asker.stills * whole),
         films: Mutex::new(SIGNS * whole),
-        blind: AtomicBool::new(false),
+        // A shop passes on no films: nobody to watch any is known from the
+        // first, and not after four questions.
+        blind: AtomicBool::new(asker.gemini.iter().all(gemini::Key::is_relayed)),
+        failed: AtomicUsize::new(0),
         turned: AtomicUsize::new(0),
         busy: AtomicUsize::new(0),
         laid: Mutex::default(),
@@ -1111,6 +1114,8 @@ struct Sieve<'a> {
     films: Mutex<f64>,
     /// Gemini watches no more videos today: pictures of them will do.
     blind: AtomicBool,
+    /// How many searches in a row found nobody at YouTube, in this run.
+    failed: AtomicUsize,
     /// How many times in a row it would not.
     turned: AtomicUsize,
     /// And was too busy to say anything.
@@ -1583,11 +1588,10 @@ impl Sieve<'_> {
     /// here.
     fn under(&self, asker: &mut Asker, few: &[&Open]) -> Result<Vec<Option<Video>>, Failed> {
         let mut found: Vec<Option<Video>> = vec![None; few.len()];
-        // Nothing is taken of what photographs by themselves may have.
-        let left = std::mem::replace(&mut *self.left(), f64::MAX);
-        let sheets = self.sheets(asker, few, false, true);
-        *self.left() = left;
-        let (shown, sources) = sheets?;
+        // They take nothing of what photographs by themselves may have, and
+        // are there whatever is left of it. That is told and not put in its
+        // place for a while: several are at this together.
+        let (shown, sources) = self.sheets(asker, few, false, true, true)?;
         if shown.is_empty() {
             return Ok(found);
         }
@@ -1824,7 +1828,7 @@ impl Sieve<'_> {
             (Vec::new(), Vec::new())
         } else {
             let poor: Vec<&Open> = poor.iter().map(|nth| &scenes[*nth]).collect();
-            self.sheets(asker, &poor, false, true)?
+            self.sheets(asker, &poor, false, true, false)?
         };
         for seen in unwatched.into_iter().chain(later) {
             if poor.is_empty() {
@@ -2667,7 +2671,7 @@ impl Sieve<'_> {
         least: u32,
     ) -> Result<Vec<Open>, Failed> {
         let poor: Vec<&Open> = few.iter().collect();
-        let (shown, sources) = self.sheets(asker, &poor, true, photographs)?;
+        let (shown, sources) = self.sheets(asker, &poor, true, photographs, false)?;
         if shown.is_empty() {
             return Ok(few);
         }
@@ -2722,7 +2726,9 @@ impl Sieve<'_> {
         plain: &[(String, Vec<concat_core::Frame>)],
     ) -> Result<Vec<gemini::Verdict>, Failed> {
         let mut said: Vec<Option<gemini::Verdict>> = vec![None; scenes.len()];
-        for wait in [0, 20, 60] {
+        // Every model there is was asked before it is told that they are busy:
+        // once more is enough.
+        for wait in [0, 20] {
             let open: Vec<usize> = (0..said.len()).filter(|nth| said[*nth].is_none()).collect();
             if open.is_empty() {
                 break;
@@ -3318,14 +3324,12 @@ impl Sieve<'_> {
         }
         // One search failing is its words; all of them, for topic after
         // topic, is YouTube.
-        static FAILED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         if failed == queries.len() && failed > 0 {
-            if FAILED.fetch_add(1, Ordering::Relaxed) + 1 >= FAILING {
-                FAILED.store(0, Ordering::Relaxed);
+            if self.failed.fetch_add(1, Ordering::Relaxed) + 1 >= FAILING {
                 return Err(why);
             }
         } else {
-            FAILED.store(0, Ordering::Relaxed);
+            self.failed.store(0, Ordering::Relaxed);
         }
         // The first of each search before the second of any.
         let known: HashSet<&String> = topic.scenes.iter().flat_map(|one| &one.titles).collect();
@@ -3434,6 +3438,7 @@ impl Sieve<'_> {
         poor: &[&Open],
         films: bool,
         photographs: bool,
+        beneath: bool,
     ) -> Result<(Vec<gemini::Shown>, Vec<Source>), Failed> {
         /// How many things are looked for at once, and in one go.
         const HANDS: usize = 4;
@@ -3539,7 +3544,7 @@ impl Sieve<'_> {
             }
         }
         for (word, vi, nation) in words.into_iter().take(PICTURED) {
-            if *self.left() < 3.0 || sources.len() >= SHEETS {
+            if !beneath && *self.left() < 3.0 || sources.len() >= SHEETS {
                 break;
             }
             if let Some((sheet, source)) = self.photographs(asker, &word, (&vi, &nation), &mut held)

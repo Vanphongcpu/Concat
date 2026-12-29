@@ -77,6 +77,20 @@ Chưa đủ các ô này thì chưa đẩy lên `main`.
 - Bài kiểm tra cho các lỗi trên: phần lõi và phần app có bài riêng cho giờ nghỉ của model, trả lượt video, bài báo 2 lần, giữ cảnh có chữ đè, hỏi lại đoạn
   trống. Thứ tự hỏi khi model im và mốc 45 giây chỉ có bài chạy thật `--bad-day` thử, vì phải chờ thật mới thấy.
 - Một bài báo hiện 3 lần trong một video. Từ bản 27: mỗi bài báo nhiều nhất 2 lần.
+- Lỗi tìm ra khi soát mã bản 27 (do người dùng gửi nhận xét), sửa ở bản 28:
+  - `under` đổi tạm trần ảnh dùng chung thành vô hạn rồi trả lại; hai luồng cùng làm thì trần mất hẳn cho cả bài. Không mượn tạm biến dùng chung: truyền cờ vào hàm.
+    Không có kiểm tra riêng vì là chuyện hai luồng; biến không còn bị đổi tạm ở đâu nữa.
+  - Chỉ có khóa shop mà vẫn hỏi "xem cả video" bốn lần rồi mới thôi. Nay biết từ đầu (`blind`).
+  - Card đồ họa từ chối một cảnh là cả phiên phải nén bằng CPU. Nay chỉ bỏ hẳn khi máy không có bộ nén đó, hoặc hỏng ba cảnh liền
+    (kiểm tra `one_film_that_will_not_be_cut_does_not_cost_the_card`).
+  - Model đầu không xem được ảnh thì cả khóa shop bị bỏ với câu có ảnh. Nay hỏi riêng từng model, model nào mù thì bỏ con đó.
+    Hỏi không được thì nhớ luôn, không hỏi lại trước mỗi câu.
+  - Số lần tìm YouTube hỏng còn dính từ bài trước sang bài sau. Nay đếm riêng từng bài.
+  - Tên model làm thay nhảy qua lại vì việc khó ghi đè. Nay chỉ việc thường được ghi.
+  - Soát cảnh lúc shop bận hỏi lại tới 3 vòng, vòng cuối chờ 60 giây. Nay 2 vòng.
+  - Thời gian đo model tính cả lúc xếp hàng chờ 60 câu một phút, và hỏi 14 cảnh một lần trong khi làm bài thật ít hơn. Nay trừ thời gian xếp hàng, hỏi 7 cảnh một lần.
+- Nhận xét không làm theo, để khỏi sửa nhầm về sau: `Box::leak` cho tên model (mỗi tên chỉ giữ một lần, vài chục chữ); `+igndts` khi tải cảnh (bỏ mốc giải mã có thể làm
+  hình sai thứ tự, chưa thử được với YouTube thật; lỗi này đang được nén lại và cứu hết).
 - "So thử model" bắt phải có bài với 3 cảnh YouTube, và lấy cảnh app tự chọn làm đáp án. Từ bản 27: đề có sẵn, đáp án biết trước.
 - "So thử model" ở bản 25–27 tự so một danh sách ghi cứng, người dùng không chọn được con nào và không biết trước tốn bao nhiêu; lại có thể tự điền GLM, Kimi,
   Hunyuan là những con người dùng không tin. Từ bản 28: người dùng tích, thấy số token ước tính trước khi bấm; chỉ gợi ý model của Gemini, GPT, Claude, Grok; bấm mới đổi

@@ -477,6 +477,9 @@ static TALLIES: std::sync::Mutex<Vec<(String, Tally)>> = std::sync::Mutex::new(V
 thread_local! {
     /// What the last answer heard here took: read and written.
     static LAST_TOOK: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
+    /// How long it stood in line here for the shop's sixty questions a
+    /// minute: no fault of the model that is timed.
+    static STOOD: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
 }
 
 /// Counts what an answer says it took.
@@ -1084,8 +1087,6 @@ fn answered<T>(
     read: impl Fn(&str) -> Option<T>,
 ) -> Result<T, Trouble> {
     let films = watches(question);
-    let pictures =
-        (question.as_array().into_iter().flatten()).any(|part| part["inlineData"].is_object());
     let mut why: Option<Trouble> = None;
     // Google out of reach is so for all of its own.
     let mut away = false;
@@ -1103,9 +1104,6 @@ fn answered<T>(
         if away && !keys[0].is_relayed() {
             continue;
         }
-        let keys: Vec<&Key> = (keys.into_iter())
-            .filter(|key| !pictures || !key.is_relayed() || sees(server, key))
-            .collect();
         if keys.is_empty() {
             continue;
         }
@@ -1151,6 +1149,11 @@ impl AsRef<str> for Held<'_> {
     fn as_ref(&self) -> &str {
         &self.0.secret
     }
+}
+
+/// Whether a question has pictures in it.
+fn shows(question: &Value) -> bool {
+    (question.as_array().into_iter().flatten()).any(|part| part["inlineData"].is_object())
 }
 
 /// Whether a question has whole films in it.
@@ -1201,6 +1204,10 @@ fn answered_by<T>(
         if !spare && rests(&key.secret, name) && (other() || waits.len() < 4) {
             continue;
         }
+        if relayed && shows(question) && !sees(server, key, name) {
+            why = Trouble::Refused;
+            continue;
+        }
         for wait in waits.iter().copied() {
             if stop.load(Ordering::Relaxed) {
                 return Err(Trouble::Cancelled);
@@ -1217,10 +1224,14 @@ fn answered_by<T>(
                         if relayed {
                             fares(name, true);
                             answers_again(&key.secret, name);
-                            *STANDS_IN
-                                .lock()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                                (name != models[0]).then_some(name);
+                            // The few hard ones have a model of their own, and
+                            // say nothing of who does the rest.
+                            if !matches!(mind.weight, Weight::Deep | Weight::Judge) {
+                                *STANDS_IN
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                                    (name != models[0]).then_some(name);
+                            }
                         }
                         let (took, wrote) = LAST_TOOK.get();
                         log::info!(
@@ -1393,30 +1404,37 @@ pub struct Tried {
 /// Whether whoever passes `key`'s questions on passes the pictures on too:
 /// one that drops them would have the model answer out of the blue. Asked
 /// once.
-fn sees(server: &str, key: &Key) -> bool {
+fn sees(server: &str, key: &Key, model: &str) -> bool {
     static KNOWN: std::sync::Mutex<Vec<(u64, bool)>> = std::sync::Mutex::new(Vec::new());
     if cfg!(test) {
         return true;
     }
     // One model of a shop may see what another of it does not.
-    let of = format!("{:?} {} {}", key.way, key.secret, key.named[0]);
+    let of = format!("{:?} {} {model}", key.way, key.secret);
     let of = crate::media::fnv1a(of.as_bytes());
-    let mut known = KNOWN
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((_, sees)) = known.iter().find(|(one, _)| *one == of) {
+    // Not held while it is asked: others have their own to ask meanwhile.
+    let known = || {
+        KNOWN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    if let Some((_, sees)) = known().iter().find(|(one, _)| *one == of) {
         return *sees;
     }
-    match tried_at(server, key) {
+    match tried_at(server, &key.only(model)) {
         Ok(tried) => {
             if !tried.sees {
-                log::warn!("gemini: pictures are not passed on: only words are asked there");
+                log::warn!("gemini: {model} does not see pictures: only words are asked of it");
             }
-            known.push((of, tried.sees));
+            known().push((of, tried.sees));
             tried.sees
         }
-        // Whatever it is, it will be said where it is asked in earnest.
-        Err(_) => true,
+        // Whatever it is, it will be said where it is asked in earnest; and
+        // it is not asked this again before every question.
+        Err(_) => {
+            known().push((of, true));
+            true
+        }
     }
 }
 
@@ -1603,6 +1621,16 @@ pub fn examined(key: &Key, model: &str, stop: &AtomicBool) -> Compared {
 
 fn examined_at(server: &str, key: &Key, model: &str, stop: &AtomicBool) -> Compared {
     let key = [key.only(model)];
+    if !sees(server, &key[0], model) {
+        return Compared {
+            model: model.to_owned(),
+            right: Ok(0),
+            wavered: 0,
+            seconds: 0.0,
+            longest: 0.0,
+            tokens: 0,
+        };
+    }
     let mut took: Vec<f64> = Vec::new();
     let mut tokens = 0;
     let mut heard = |ask: &mut dyn FnMut() -> Result<(), Trouble>| {
@@ -1610,6 +1638,7 @@ fn examined_at(server: &str, key: &Key, model: &str, stop: &AtomicBool) -> Compa
         loop {
             let begun = std::time::Instant::now();
             LAST_TOOK.set((0, 0));
+            STOOD.set(0.0);
             let said = ask();
             let (read, written) = LAST_TOOK.get();
             tokens += read + written;
@@ -1620,7 +1649,7 @@ fn examined_at(server: &str, key: &Key, model: &str, stop: &AtomicBool) -> Compa
                     again = false;
                 }
                 said => {
-                    took.push(begun.elapsed().as_secs_f64());
+                    took.push(begun.elapsed().as_secs_f64() - STOOD.get());
                     return said;
                 }
             }
@@ -1635,14 +1664,20 @@ fn examined_at(server: &str, key: &Key, model: &str, stop: &AtomicBool) -> Compa
     let mut wavered = 0;
     let mut first = Vec::new();
     let mut all = || -> Result<(), Trouble> {
-        heard(&mut || {
-            let about = crate::exam::NARRATION;
-            let said = checked_at(server, &key, about, &shown, Weight::Light, stop)?;
-            points += (said.iter().zip(&scenes))
-                .filter(|(said, (.., right))| said.as_ref().is_some_and(|said| said.ok == *right))
-                .count();
-            Ok(())
-        })?;
+        // As many at once as are looked at in a narration, or it is timed over
+        // more than it is ever asked.
+        for (shown, scenes) in shown.chunks(7).zip(scenes.chunks(7)) {
+            heard(&mut || {
+                let about = crate::exam::NARRATION;
+                let said = checked_at(server, &key, about, shown, Weight::Light, stop)?;
+                points += (said.iter().zip(scenes))
+                    .filter(|(said, (.., right))| {
+                        said.as_ref().is_some_and(|said| said.ok == *right)
+                    })
+                    .count();
+                Ok(())
+            })?;
+        }
         heard(&mut || {
             first = chosen_of(server, &key, &whole, stop)?;
             points += (first.iter().zip(&whole))
@@ -4399,9 +4434,11 @@ fn paced(key: &Key, model: &'static str, stop: &AtomicBool) {
         }
         turn
     };
+    let begun = std::time::Instant::now();
     while std::time::Instant::now() < turn && !stop.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(100));
     }
+    STOOD.set(STOOD.get() + begun.elapsed().as_secs_f64());
 }
 
 fn send(server: &str, from: &Key, model: &str, body: &Value) -> Result<String, Trouble> {
