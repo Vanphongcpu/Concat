@@ -73,17 +73,18 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
 - [x] (Bản 30, lỗi đo được ở bản 29, làm trước) Không đoạn nào được để trống: hết cách thì ảnh, trang báo, thẻ chữ, sau cùng là kéo dài cảnh bên cạnh (đã viết, chờ đo trên bài thật)
 - [x] (Bản 30, lỗi đo được ở bản 29) Video đã bị loại cho một đoạn thì không nhận lại cho chính đoạn đó (đã viết, chờ đo trên bài thật)
 - [x] (Bản 30, lỗi đo được ở bản 29) Không quá 2 thẻ chữ liền nhau: bản 29 có 3 thẻ, 20,6 giây (đã viết, chờ đo trên bài thật)
-- [ ] (Bản 30) Giảm token, làm sau khi có nhật ký bản 29, mỗi lần một việc và so lại chất lượng. Mốc so: 22,5 nghìn token một đoạn, 61 % đoạn dùng được ngay
+- [ ] (Sau bản 30: người dùng cần chất lượng trước) Giảm token, làm sau khi có nhật ký bản 29, mỗi lần một việc và so lại chất lượng. Mốc so: 22,5 nghìn token một đoạn, 61 % đoạn dùng được ngay
   - [ ] Đo trước: cộng token theo từng loại câu hỏi (chọn khung, đọc báo, soát cảnh, chia bài) từ nhật ký; ghi thêm số token shop báo là đã nhớ sẵn, nếu có
   - [ ] Chọn khung: gửi 5-6 tấm sáng giá nhất trước, còn đoạn chưa có cảnh tốt mới gửi các tấm sau (nay gửi tới 14 tấm một lượt; câu duy nhất đọc được số là 21,6 nghìn token, cả bài có 21 câu)
   - [ ] Đọc báo: chỉ gửi tít, đoạn mở đầu, các đoạn có con số và các đoạn gần lời đọc nhất (nay tới 14 đoạn mỗi bài, câu nặng nhất 29,5 nghìn token)
   - [ ] Bỏ khung giống nhau trong một tấm bằng AI nhỏ trên máy; ngưỡng phải đo trên tấm thật, vì hai khung họp báo giống nhau vẫn có thể là hai người khác nhau
   - [ ] Chờ gộp cảnh ở lượt soát 2 và 3: lượt đầu đã gộp tới 6 cảnh, các lượt sau thường chỉ 1-3 cảnh một câu; gộp thêm thì phải chờ lâu hơn, cân với thời gian
-- [ ] (Bản 30, người dùng đề nghị) Chia đoạn và viết từ khóa bằng model việc khó; nay model việc thường làm theo 4 phần cùng lúc, model việc khó chỉ đọc lại cả bài.
+- [ ] (Sau bản 30, làm riêng để so được; người dùng đề nghị) Chia đoạn và viết từ khóa bằng model việc khó; nay model việc thường làm theo 4 phần cùng lúc, model việc khó chỉ đọc lại cả bài.
       Thử trước: cùng một bài cho hai model chia, so chỗ cắt câu, từ khóa, tên nước. Phải có đường lui sang model việc thường: model mạnh viết dài hay chậm (bản 26 từng kẹt ở bước này)
-- [ ] (Bản 30) Đổi tên hiển thị và biểu tượng của app: logo HBH (Hiểu Biết Hơn), lấy hình ghép nhiều màu trong ảnh người dùng gửi. Tên HBHStudio (xem mục dưới) hỏi lại người dùng cho chắc.
+- [x] (Bản 30) Biểu tượng HBH trong app, file cài và lối tắt. Tên app: xem dòng dưới
+- [ ] Đổi tên hiển thị thành HBHStudio: chờ người dùng xác nhận tên
       Cho xem biểu tượng trước khi đưa vào. Giữ nguyên thư mục dữ liệu và mã cài đặt, thử cài đè bản 29: không thành hai app, khóa và dự án còn nguyên
-- [ ] (Bản 30, người dùng đã chốt) Mục API chỉ còn hai ô, ô nào cũng dán được nhiều khóa:
+- [x] (Bản 30, người dùng đã chốt) Mục API chỉ còn hai ô, ô nào cũng dán được nhiều khóa: (khóa chính hãng OpenAI và Claude chưa thử với khóa thật)
       (1) **Khóa API chính hãng**: dán là dùng, app nhìn dạng khóa mà biết Gemini, OpenAI hay Claude, tự điền địa chỉ và model; không chắc thì hỏi một câu, không đoán bừa.
       Khóa Gemini miễn phí và trả tiền trông giống nhau: mặc định coi là miễn phí, có nút tích "khóa trả tiền" ở từng khóa.
       (2) **Khóa trung gian**: dán khóa kèm địa chỉ shop. Khóa đang có phải tự chuyển sang ô mới, không bắt dán lại.
@@ -109,7 +110,7 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
 - [x] (29) Nút "Gộp về một hàng" cho dự án cũ đã bị xé; hai cảnh chồng giờ nhau thì để nguyên
 - [ ] (Để sau: bản 28 chỉ 2 đoạn ra thẻ ở cuối, một đoạn là do lỗi chấm lại) Kéo một cảnh dài qua đoạn sau khi cùng ý và hợp cả hai (`APART` 4 giây đang cấm). Tính là một lần dùng video
 - [ ] Hết chỗ cho chữ thì kéo dài cảnh bên cạnh thay vì vẽ thẻ ở bước cuối: bản 28 thà vượt trần còn hơn để trống
-- [ ] Nhìn lại cả bài ở cuối: cảnh trùng từ hai video khác nhau (đo ngưỡng trước), ba hình tĩnh liền nhau; có cảnh tốt hơn mới thay
+- [ ] Nhìn lại cả bài ở cuối: ba hình tĩnh liền nhau; có cảnh tốt hơn mới thay
 - [ ] Chữa chấm nhầm theo cảnh sai thật, trong đó có lễ mở đại sứ quán cho câu nói về Washington (đoạn 13 bài đo bản 27)
 - [x] (29) Trang báo mở đầu bằng mảng quảng cáo trống màu xám (đoạn 6, 15, 16), và một bài báo hiện ba lần khi có cảnh từ lượt trước
 - [x] (29) Hai cảnh đúng như nhau thì lấy nguồn nét hơn 720p (đoạn 13)

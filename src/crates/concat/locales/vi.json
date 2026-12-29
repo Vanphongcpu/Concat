@@ -386,7 +386,7 @@
   "footage.aiOwn": "Khóa API chính hãng",
   "footage.aiOwnHint": "Dán khóa rồi nhấn Enter, app tự nhận ra của ai và chọn model. Dán nhiều khóa cũng được. Khóa trên dùng trước, hỏng hoặc hết tiền thì sang khóa dưới. Hết lượt miễn phí thì app chờ hoặc dùng nguồn khác, không xoay khóa miễn phí vì dễ bị khóa tài khoản.",
   "footage.aiPaid": "trả tiền",
-  "footage.aiPaidTick": "Khóa trả tiền (dự án Google đã bật thanh toán)",
+  "footage.aiPaidTick": "Khóa này trả tiền",
   "footage.aiPaste": "Dán khóa Gemini, OpenAI hoặc Claude",
   "footage.aiRaise": "Dùng trước",
   "footage.aiShop": "Khóa trung gian",

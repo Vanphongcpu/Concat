@@ -199,8 +199,8 @@ def gemini(port, log):
                 {
                     "n": n,
                     "film": 1 + (n + k) % films,
-                    "from": f"00:{8 + 14 * ((n + k) % 3):02d}",
-                    "to": f"00:{30 + 14 * ((n + k) % 3):02d}",
+                    "from": f"00:{1 + 6 * ((n + k) % 6):02d}",
+                    "to": f"00:{23 + 6 * ((n + k) % 6):02d}",
                     "fit": 90 - 5 * k,
                     "right": True,
                     "nation": "Nhật Bản, Việt Nam",
@@ -246,7 +246,7 @@ def gemini(port, log):
                 {
                     "n": n,
                     "best": [
-                        {"sheet": 1 + (n + k) % sheets, "frame": 4 + 5 * k, "fit": 88 - k, "right": True, "clean": True, "nation": "Nhật Bản", "as_seen": f"hai đoàn {n} {k}"}
+                        {"sheet": 1 + (n + k) % sheets, "frame": 2 + 3 * ((n + k) % 6), "fit": 88 - k, "right": True, "clean": True, "nation": "Nhật Bản", "as_seen": f"hai đoàn {n} {k}"}
                         for k in range(4)
                     ],
                 }

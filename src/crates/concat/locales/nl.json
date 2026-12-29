@@ -386,7 +386,7 @@
   "footage.aiOwn": "Keys from the makers: Gemini, OpenAI, Claude",
   "footage.aiOwnHint": "Paste a key and press Enter: the app tells whose it is and chooses the models. Several at once will do. The upper one is used first, and the next when it breaks or runs out. When a free allowance is used up the app waits or asks elsewhere; it does not go round the limit with other free keys.",
   "footage.aiPaid": "paid",
-  "footage.aiPaidTick": "Paid for (the Google project has billing on)",
+  "footage.aiPaidTick": "This key is paid for",
   "footage.aiPaste": "Paste a key to Gemini, OpenAI or Claude",
   "footage.aiRaise": "Use sooner",
   "footage.aiShop": "Keys from resellers",

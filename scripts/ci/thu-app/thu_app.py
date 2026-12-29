@@ -246,19 +246,24 @@ def media(cutter, folder):
     """A video of ninety seconds with a cut every six, in the two kinds
     YouTube has, its sheet of small pictures, and what is said."""
     folder.mkdir(parents=True, exist_ok=True)
-    source = "testsrc2=s={}:r=25:d=90,hue=h=47*floor(t/6):s=1+0.3*mod(floor(t/6)\\,3)"
+    # Six things that look like nothing of one another, in turn: a scene that
+    # looks like one that is up already is not laid.
+    looks = ["testsrc2=s=640x360:r=25", "mandelbrot=s=640x360:r=25", "life=s=640x360:r=25:mold=10:ratio=0.3:death_color=#203080:life_color=#ffd060",
+             "sierpinski=s=640x360:r=25", "zoneplate=s=640x360:r=25:ku=512:kt=10", "color=c=#3070c0:s=640x360:r=25,drawgrid=w=106:h=106:t=14:c=orange"]
+    source = (";".join(f"{look},trim=duration=6,setpts=PTS-STARTPTS,format=yuv420p[a{n}]" for n, look in enumerate((looks * 3)[:15]))
+              + ";" + "".join(f"[a{n}]" for n in range(15)) + "concat=n=15,scale={}")
     sound = ["-f", "lavfi", "-i", "sine=f=330:d=90:r=48000"]
     makes = [
-        ["-f", "lavfi", "-i", source.format("1920x1080"), "-c:v", "libopenh264", "-b:v", "4M", "-pix_fmt", "yuv420p",
+        ["-f", "lavfi", "-i", source.format("1920:1080"), "-c:v", "libopenh264", "-b:v", "4M", "-pix_fmt", "yuv420p",
          "-g", "50", "-movflags", "+faststart", "hinh1080.mp4"],
-        ["-f", "lavfi", "-i", source.format("2560x1440"), "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8",
+        ["-f", "lavfi", "-i", source.format("2560:1440"), "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8",
          "-row-mt", "1", "-b:v", "5M", "-pix_fmt", "yuv420p", "-g", "125", "-cues_to_front", "1", "hinh1440.webm"],
         # The libraries': one shorter than what is said over it, one longer.
         ["-f", "lavfi", "-i", "testsrc=s=1920x1080:r=25:d=5", "-c:v", "libopenh264", "-b:v", "3M", "-pix_fmt", "yuv420p", "ngan.mp4"],
         ["-f", "lavfi", "-i", "smptehdbars=s=1920x1080:r=25:d=30", "-c:v", "libopenh264", "-b:v", "3M", "-pix_fmt", "yuv420p", "dai.mp4"],
         [*sound, "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "tieng.m4a"],
         [*sound, "-c:a", "libopus", "-b:a", "128k", "tieng.webm"],
-        ["-f", "lavfi", "-i", source.format("1920x1080"), "-vf", "fps=0.5,scale=320:180,tile=3x3", "to%d.jpg"],
+        ["-f", "lavfi", "-i", source.format("1920:1080"), "-vf", "fps=0.5,scale=320:180,tile=3x3", "to%d.jpg"],
         # The papers': one that covers the frame, one that stands on itself, one too small.
         ["-f", "lavfi", "-i", "mandelbrot=s=3000x2000", "-frames:v", "1", "-q:v", "2", "anh1.jpg"],
         ["-f", "lavfi", "-i", "mandelbrot=s=1200x1700:start_scale=1", "-frames:v", "1", "-q:v", "2", "anh2.jpg"],
@@ -627,7 +632,7 @@ def follow(screen, child, out, logs, begun, minutes):
         # Whoever is asked is slow on purpose: the app is waiting, not done.
         if now != before or may_chu_gia.SLOW["now"] or may_chu_gia.MUTE["now"]:
             quiet, before = time.time(), now
-        settled = len(set(re.findall(r"passage (\d+): \S+ at ", text)))
+        settled = len(set(re.findall(r"passage (\d+): (?:\S+ at |a library's film|drawn here|a paper,)", text)))
         if nth == 12:
             screen.picture(out / "3-dang-tim.png")
         if settled and time.time() - quiet > 35:
