@@ -106,6 +106,12 @@ Chưa đủ các ô này thì chưa đẩy lên `main`.
 - Shop gỡ model việc khó, app đổi đúng ô đó nhưng ghi luôn tên model mặc định vào ô việc thường đang để trống. Nay ô nào không đổi thì không đụng (`use_pair`;
   kiểm tra "model việc thường không bị tự đổi" trong `thu_app.py`).
 - Gợi ý đổi model nằm trong mục gập lại nên người dùng không thấy. Nay hiện ở đầu trang API (`ShopOffer`). Thứ cần người dùng bấm thì không để trong mục gập.
+- YouTube chặn 37 lần mà app cứ hỏi tiếp (bài thật bản 27). Có sẵn cách nghỉ sau 4 lần chặn, nhưng trên Windows dấu nháy trong "you’re not a bot" tới app
+  thành ký tự lạ nên không bao giờ nhận ra. Nay chỉ tìm "not a bot", và bảo yt-dlp viết UTF-8 bằng `--encoding utf-8` (đã thử với yt-dlp thật: không có thì ra byte 0x92) (kiểm tra `a_complaint_is_understood` dùng đúng byte của Windows). Đừng so chữ có dấu nháy cong.
+- Nhận ra bị chặn rồi thì chỗ khác lại coi là lý do dừng cả bài. Nay YouTube chặn thì làm tiếp bằng báo, ảnh, thẻ chữ, xong báo cho người dùng một câu
+  (`youtube_turning_everyone_away_is_no_end`; bài "ngày xấu" cho YouTube giả chặn từ video thứ 21).
+- Video của lần khác (họp báo tháng 4) bị loại vì sai lúc, vài giây sau đoạn khác của chính nó lại được nhận. Nay một khoảnh khắc bị loại vì sai lần thì cả
+  video đó không dùng cho đoạn ấy nữa (`elsewhen`).
 - Nhận xét không làm theo, để khỏi sửa nhầm về sau: `Box::leak` cho tên model (mỗi tên chỉ giữ một lần, vài chục chữ); `+igndts` khi tải cảnh (bỏ mốc giải mã có thể làm
   hình sai thứ tự, chưa thử được với YouTube thật; lỗi này đang được nén lại và cứu hết);
   ép `response_format` kiểu JSON (sáu model đã đo đều trả đúng, thêm vào thì model không nhận phải hỏi hai lần); dừng ngay khi một đường báo sai khóa (có shop chỉ

@@ -677,6 +677,8 @@ fn stop(child: &mut Child) {
 struct Shut {
     times: u32,
     until: Option<Instant>,
+    /// When it was last begun to be let be.
+    last: Option<Instant>,
 }
 
 impl Shut {
@@ -690,21 +692,40 @@ impl Shut {
     /// Told what came of asking; whether it is let be from now.
     fn told(&mut self, refused: bool, now: Instant) -> bool {
         if !refused {
-            *self = Shut::default();
+            (self.times, self.until) = (0, None);
             return false;
         }
         self.times += 1;
         let shut = self.times >= Shut::TIMES && !self.is(now);
         if shut {
             self.until = Some(now + Shut::WHILE);
+            self.last = Some(now);
         }
         shut
     }
 }
 
+/// Whether YouTube is let be just now, for having refused time and again.
+pub fn youtube_is_shut() -> bool {
+    SHUT.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .is(Instant::now())
+}
+
+/// Whether YouTube turned this machine away for a while since this was last
+/// asked.
+pub fn youtube_was_shut() -> bool {
+    SHUT.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .last
+        .take()
+        .is_some()
+}
+
 static SHUT: std::sync::Mutex<Shut> = std::sync::Mutex::new(Shut {
     times: 0,
     until: None,
+    last: None,
 });
 
 fn ask(kit: &Kit, args: &[String], cancel: &AtomicBool) -> Result<Value, Trouble> {
@@ -740,6 +761,8 @@ fn ask_now(kit: &Kit, args: &[String], cancel: &AtomicBool) -> Result<Value, Tro
     let mut child = program
         .args(["--ignore-config", "--no-warnings", "--no-progress"])
         .args(["--socket-timeout", "20", "--retries", "2"])
+        // Else what it complains of comes in Windows' own letters.
+        .args(["--encoding", "utf-8"])
         .arg("--js-runtimes")
         .arg(runtime)
         .args(args)
@@ -793,7 +816,9 @@ fn understood(said: &str) -> Trouble {
         .unwrap_or_else(|| said.lines().last().unwrap_or("yt-dlp said nothing"));
     let has = |words: &[&str]| words.iter().any(|word| said.contains(word));
     log::warn!("footage: yt-dlp: {line}");
-    if has(&["confirm you’re not a bot", "confirm you're not a bot"]) {
+    // Without its mark in "you're": Windows has it written another way, and
+    // for as long as it was looked for this was never understood there.
+    if said.to_lowercase().contains("not a bot") {
         Trouble::Verify
     } else if has(&["HTTP Error 429", "Too Many Requests"]) {
         Trouble::Busy
@@ -2592,6 +2617,7 @@ mod tests {
         assert!(shut.told(true, after), "one more no is enough");
         shut.told(false, after);
         assert!(!shut.is(after) && !shut.told(true, after));
+        assert!(shut.last.is_some(), "told of when all is done");
     }
 
     #[test]
@@ -2843,6 +2869,9 @@ mod tests {
     fn a_complaint_is_understood() {
         let bot = "ERROR: [youtube] x: Sign in to confirm you’re not a bot. Use --cookies";
         assert_eq!(understood(bot), Trouble::Verify);
+        // As it comes on Windows, where the mark is no letter that is known.
+        let bytes = b"ERROR: [youtube] x: Sign in to confirm you\x92re not a bot. Use --cookies";
+        assert_eq!(understood(&String::from_utf8_lossy(bytes)), Trouble::Verify);
         assert_eq!(
             understood("ERROR: [youtube] x: Private video. Sign in"),
             Trouble::Unavailable

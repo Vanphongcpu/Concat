@@ -1154,6 +1154,11 @@ impl FootagePane {
                 .note
                 .push_str(&tf("footage.autoOften", &[&most]));
         }
+        // Why there are more words and photographs than there would be.
+        if concat_host::footage::youtube_was_shut() {
+            self.script.note.push(' ');
+            self.script.note.push_str(&t("footage.verify"));
+        }
         if !self.script.look_first {
             self.lay_waiting(studio);
         }
@@ -1173,7 +1178,8 @@ impl FootagePane {
             return false;
         };
         let current = (self.script.laying.as_ref()).is_some_and(|laying| laying.run == *run);
-        // Stopped, or YouTube turning everyone away: no other would come.
+        // Stopped: no other is to come. Where YouTube turns everyone away one
+        // of those cut before, or a photograph, may.
         let Some(why) = why.filter(|_| current) else {
             return false;
         };
@@ -1184,7 +1190,7 @@ impl FootagePane {
             return false;
         };
         held.note = why.to_owned();
-        if why == t("footage.verify") || !card.starts_with("cut-") {
+        if !card.starts_with("cut-") {
             return false;
         }
         let each = held.each();

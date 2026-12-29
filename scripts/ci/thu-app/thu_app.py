@@ -396,6 +396,8 @@ def main():
         for kind in ("Tấm chữ*", "127.0.0.1*"):
             for old in (data / "footage" / "youtube").glob(kind):
                 old.unlink()
+        # Nor is what it learnt of the shop to be known on the first day.
+        (config / "shop.json").unlink(missing_ok=True)
         cutter = shutil.which("ffmpeg")
     logs = data / "logs"
     work = out.parent / "thu-lam"
@@ -574,7 +576,8 @@ def bad_day(screen, exe, work, out, logs, config, minutes):
     where = work / "bai-dai"
     project(where)
     may_chu_gia.MUTE.update({"gemini-3.8-flash": 999, "gpt-6-luna": 2})
-    say("bài dài, shop chậm liên tục")
+    os.environ["CONCAT_THU_ROBOT"] = str(work / "robot.txt")
+    say("bài dài, shop chậm liên tục, YouTube chặn từ video thứ 21")
     run(screen, exe, where, out, logs, minutes, "-bai-dai", script)
     text = read(newest(logs))
     count = len(set(re.findall(r"passage (\d+): [A-Z][a-z]+, ", text)))
@@ -582,6 +585,9 @@ def bad_day(screen, exe, work, out, logs, config, minutes):
     mute = len(re.findall(r"gave nothing in \d{2,3} s", text))
     check(count > 30, f"bài có {count} đoạn")
     check(mute >= 3, f"shop im {mute} lần")
+    refused = text.count("not a bot")
+    check("takes this for a robot" in text, "nhận ra là YouTube đang chặn")
+    check(4 <= refused <= 20, f"YouTube chặn thì nghỉ hỏi, chỉ bị từ chối {refused} lần")
     check(": Gone" not in text, "không lần nào coi model là đã mất")
     check(placed >= count * 0.8, f"{placed}/{count} đoạn có cảnh, không dừng giữa chừng")
     for line in re.findall(r"^.*(?:gave nothing in|planned by|come first by|scenes at once were).*$", text, re.M)[:40]:

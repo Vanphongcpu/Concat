@@ -136,6 +136,8 @@ const LINES: u32 = 720;
 const SPARES: usize = 5;
 /// So many searches failing one after another is YouTube, not the words.
 const FAILING: usize = 3;
+/// Where in a video a cut was turned down, where all of it was.
+const WHOLE: f64 = -1.0;
 /// And how many questions in a row Google may be too busy for.
 const BUSY: usize = 6;
 /// What a film is worth less where one like it is up already.
@@ -332,7 +334,7 @@ impl Reader<'_> {
                     held.offline = 0;
                     held.read.insert(video.id, Some(Arc::new(seen)));
                 }
-                Err(trouble @ (Trouble::Cancelled | Trouble::Verify | Trouble::Busy)) => {
+                Err(trouble @ (Trouble::Cancelled | Trouble::Busy)) => {
                     held.lost.get_or_insert(trouble);
                 }
                 Err(trouble) => {
@@ -1937,8 +1939,9 @@ impl Sieve<'_> {
             let refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
             for one_of in offered.iter_mut() {
                 let (id, at) = one_of.place();
-                let was = (refused.iter())
-                    .any(|(task, of, from)| *task == one.task.id && of == id && *from == at);
+                let was = (refused.iter()).any(|(task, of, from)| {
+                    *task == one.task.id && of == id && (*from == at || *from == WHOLE)
+                });
                 if was && let Shot::Tube(chosen) = &mut one_of.shot {
                     chosen.until = chosen.at + 0.01;
                 }
@@ -1959,6 +1962,13 @@ impl Sieve<'_> {
 
     /// Gives back the place of a cut that passage `id` will not have: counted
     /// as used it would shut out a video nothing was shown of.
+    /// Nothing of `video` is to be had for passage `id` any more.
+    fn refuse_all(&self, id: i32, video: &str) {
+        (self.refused.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((id, video.to_owned(), WHOLE));
+    }
+
     fn refuse(&self, id: i32, chosen: &Chosen) {
         if chosen.still() {
             return;
@@ -2817,6 +2827,7 @@ impl Sieve<'_> {
                         reads: String::new(),
                         sure: false,
                         nearly: false,
+                        elsewhen: false,
                     }
                 })
             })
@@ -2979,9 +2990,6 @@ impl Sieve<'_> {
                             }
                         }
                         Err(Some(why)) => {
-                            if why == t("footage.verify") {
-                                return Err(Some(why));
-                            }
                             log::info!(
                                 "footage: passage {}: {} would not be cut: {why}",
                                 few[*nth].open.task.id,
@@ -3005,6 +3013,8 @@ impl Sieve<'_> {
                     let since = Instant::now();
                     let said = self.judged(asker, &scenes, &plain)?;
                     last |= since.elapsed().as_secs() >= SLOWLY;
+                    // Videos of another time that it happened.
+                    let mut others: HashSet<(usize, String)> = HashSet::new();
                     for ((place, path, fresh), mut said) in places.iter().zip(said) {
                         let one = &mut few[place.0];
                         // Only a small model saw it: laid, and to be looked at.
@@ -3090,6 +3100,9 @@ impl Sieve<'_> {
                             turned.insert(*place);
                             if let Shot::Tube(chosen) = &one.offered[place.1].shot {
                                 self.refuse(one.open.task.id, chosen);
+                                if said.elsewhen && !chosen.still() {
+                                    others.insert((place.0, chosen.details.video.id.clone()));
+                                }
                                 // It may be wanted after all: kept until then,
                                 // or it would be fetched and cut once more.
                                 if said.nearly && !chosen.still() {
@@ -3102,6 +3115,18 @@ impl Sieve<'_> {
                                 super::forget_cut(path);
                             }
                         }
+                    }
+                    // One moment told of it, and no other of it is any better.
+                    for (nth, video) in &others {
+                        let one = &mut few[*nth];
+                        self.refuse_all(one.open.task.id, video);
+                        let of: Vec<usize> = (0..one.offered.len())
+                            .filter(|at| one.offered[*at].place().0 == video)
+                            .collect();
+                        turned.extend(
+                            (of.iter().filter(|at| one.taken.contains(at))).map(|at| (*nth, *at)),
+                        );
+                        one.tried.extend(of);
                     }
                 }
                 log::info!(
@@ -3332,8 +3357,11 @@ impl Sieve<'_> {
             if let Some(held) = searched().get(&name) {
                 return (Ok(held.clone()), Vec::new());
             }
-            let found = own.tubes_for(query, sought.seconds);
-            if let Ok(videos) = &found {
+            let found = or_none(own.tubes_for(query, sought.seconds));
+            // Asked again once YouTube is: this is not what there is.
+            if let Ok(videos) = &found
+                && !footage::youtube_is_shut()
+            {
                 searched().insert(name, videos.clone());
             }
             (found, own.lost)
@@ -4240,7 +4268,7 @@ fn by_words(
                             if !task.videos.is_empty() {
                                 return (Ok(task.videos.clone()), Vec::new());
                             }
-                            (own.tubes(&task.sought), own.lost)
+                            (or_none(own.tubes(&task.sought)), own.lost)
                         })
                     })
                     .collect();
@@ -4314,6 +4342,15 @@ fn by_words(
         }
     }
     Ok(())
+}
+
+/// YouTube turning everyone away is no end of it: nothing was found there,
+/// and the papers, the photographs and the words are left.
+fn or_none(found: Result<Vec<Video>, Failed>) -> Result<Vec<Video>, Failed> {
+    match found {
+        Err(Some(why)) if why == t("footage.verify") => Ok(Vec::new()),
+        found => found,
+    }
 }
 
 fn halted(asker: &Asker) -> Result<(), Failed> {
@@ -4456,6 +4493,18 @@ mod tests {
             duration: 100.0,
             ..Video::default()
         }
+    }
+
+    #[test]
+    fn youtube_turning_everyone_away_is_no_end() {
+        let shut = or_none(Err(Some(t("footage.verify"))));
+        assert!(shut.is_ok_and(|videos| videos.is_empty()));
+        assert!(or_none(Err(Some("another".into()))).is_err());
+        assert!(or_none(Err(None)).is_err(), "stopped is stopped");
+        assert_eq!(
+            or_none(Ok(vec![video("a", "b")])).map(|all| all.len()),
+            Ok(1)
+        );
     }
 
     #[test]

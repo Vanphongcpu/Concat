@@ -2,6 +2,8 @@
 """Answers as yt-dlp would, of videos that are only on this machine."""
 import hashlib
 import json
+import os
+import pathlib
 import sys
 import urllib.parse
 
@@ -19,6 +21,14 @@ def title(video):
     return names[int(hashlib.md5(video.encode()).hexdigest(), 16) % len(names)]
 
 
+# From some page on everyone is taken for a robot, said as on Windows.
+robot = os.environ.get("CONCAT_THU_ROBOT")
+if robot and "watch?v=" in url:
+    with open(robot, "a", encoding="utf-8") as told:
+        told.write(url + "\n")
+    if len(pathlib.Path(robot).read_text(encoding="utf-8").splitlines()) > 20:
+        sys.stderr.buffer.write(b"ERROR: [youtube] x: Sign in to confirm you\x92re not a bot. Use --cookies\n")
+        sys.exit(1)
 if "watch?v=" in url:
     video = url.split("v=")[1][:11]
     sheets = [{"url": f"{at}to{n}.jpg", "duration": 18.0} for n in range(1, 6)]

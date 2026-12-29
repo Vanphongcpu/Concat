@@ -3590,6 +3590,8 @@ pub struct Verdict {
     /// Turned down, and yet the very thing: only that there are words over it
     /// or more than one picture in it.
     pub nearly: bool,
+    /// Of another time that it happened: so is all of the video.
+    pub elsewhen: bool,
 }
 
 /// The most of a picture that may be cut away with the words along its side,
@@ -3828,6 +3830,7 @@ fn checked_at(
         let other = other_time(&format!("{} {}", scene.text, scene.who), &shown);
         if let Some(why) = other.filter(|_| scene.event) {
             one.ok = false;
+            one.elsewhen = true;
             one.seen = format!("{}, another time: {why}", one.seen);
         }
     }
@@ -3969,6 +3972,7 @@ fn verdict(entry: &Value, scene: &Needed) -> Option<Verdict> {
     let small = !wrong.is_empty() && wrong.iter().all(|one| SMALL.contains(one));
     entry["ok"].as_bool().map(|ok| Verdict {
         nearly: small && fit >= 80.0,
+        elsewhen: wrong.contains(&"time"),
         ok: ok && wrong.is_empty() && fit >= 60.0,
         seen,
         reads,
@@ -5052,6 +5056,7 @@ mod tests {
                 reads: String::new(),
                 sure: true,
                 nearly: false,
+                elsewhen: false,
             })
         };
         let right = vec![
@@ -5111,6 +5116,12 @@ mod tests {
             verdict(&told, &Needed::default()).expect("said").nearly
         };
         assert!(nearly(json!({})) && nearly(json!({"mixed": true})));
+        // Of another time that it happened: nothing else of that video either.
+        let elsewhen = |time: bool| {
+            let told = json!({"ok": true, "fit": 90, "time": time});
+            verdict(&told, &Needed::default()).expect("said").elsewhen
+        };
+        assert!(elsewhen(false) && !elsewhen(true));
         assert!(!nearly(json!({"fit": 70})) && !nearly(json!({"drawn": true})));
     }
 

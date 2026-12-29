@@ -44,6 +44,13 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 
 Không làm: lập mục lục cả video bằng ảnh xem trước (ảnh nhỏ, cách vài giây, tả thành chữ dễ nhầm loại); lọc tên video bằng đếm chữ; bắt xen kẽ video và báo ở mở đầu.
 
+## Kết quả bản 27 trên máy thật (29/12/2026)
+
+Bài 39 đoạn, 14 đoạn có sẵn, tìm 25 đoạn còn lại: đủ 39/39, 20 phút, 48 giây mỗi đoạn (bản 25: 88 giây, dừng ở 14). 68 câu hỏi, 0 câu im hay bận, 490 nghìn
+token chưa nhân hệ số. Việc thường `kimi-k3.2-flash` (7 giây mỗi câu), việc khó `gpt-6-sol` (11 giây). 25 đoạn mới: 11 video, 4 ảnh, 2 trang báo, 8 thẻ chữ.
+Còn dở: YouTube chặn 37 lần từ phút thứ 11 mà app không nhận ra (sửa ở bản 28); video họp báo tháng 4 lọt vào đoạn 14 và 18 (sửa ở bản 28); thẻ chữ đoạn 38
+bắt đầu giữa câu, cảnh lễ mở đại sứ quán ở đoạn 13, chặng `Same` mất 8,6 phút mà chỉ 21 % là chờ model (xem ở bản 29).
+
 ## Bản 28
 
 - **Danh sách** (`shop.rs`): tên model đọc bằng khóa ở `/models`; hệ số, model xem được ảnh hay không, model làm ảnh hay tiếng thì đọc ở bảng JSON có sẵn
