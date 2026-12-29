@@ -34,6 +34,8 @@ Chỉ bắt đầu khi đã có kết quả bài thật của bản 28 (người
       đã bao nhiêu giây, và "22/36 đoạn" khác "26/26 cảnh" ở chỗ nào
 - [ ] (Đang trao đổi, chưa chốt) Hạn giờ cho mỗi lô: quá hạn thì cất các đoạn khó xuống cuối, làm đoạn khác trước, cuối bài quay lại. Không bỏ hẳn đoạn nào.
       Thêm model chạy song song không giúp nhiều vì phần lớn thời gian là tìm YouTube và ảnh; có thể cho luồng rảnh tìm ảnh trong lúc luồng kia tìm video
+- [ ] (Đang trao đổi, chưa chốt) Đoạn đã tìm hai lượt không ra: gom lại hỏi model việc khó một câu, nghĩ cách khác để kể đoạn đó và từ khóa mới. Hiện `reword`
+      dùng model việc thường. Đo: bao nhiêu đoạn được cứu so với token tốn thêm
 - [ ] Nút "Gộp về một hàng" cho dự án cũ đã bị xé; hai cảnh chồng giờ nhau thì để nguyên
 - [ ] Kéo một cảnh dài qua đoạn sau khi cùng ý và hợp cả hai (`APART` 4 giây đang cấm). Tính là một lần dùng video
 - [ ] Hết chỗ cho chữ thì kéo dài cảnh bên cạnh thay vì vẽ thẻ ở bước cuối: bản 28 thà vượt trần còn hơn để trống
