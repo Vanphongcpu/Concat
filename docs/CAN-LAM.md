@@ -50,7 +50,7 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
 - [~] Phim tư liệu khung gần vuông được dùng cho lời kể chuyện ngày xưa
 - [ ] So cảnh trùng giữa hai video khác nhau bằng SigLIP: cần đo ngưỡng trên ảnh thật trước
 
-- [ ] Ghi sổ từ cảnh đã soát: khóa shop không xem cả video nên sổ luôn trống. Ghi từ lời tả của bước soát; cảnh lấy lại từ sổ vẫn soát như thường
+- [ ] (Để sau) Ghi sổ từ cảnh đã soát: khóa shop không xem cả video nên sổ luôn trống. Ghi từ lời tả của bước soát; cảnh lấy lại từ sổ vẫn soát như thường
 - [~] Cảnh của lượt sau nằm cùng một hàng với lượt trước: mỗi lượt bấm Tự tìm và cắt đang tạo một hàng mới (`Laying.lane` bắt đầu là `None`), nên bài làm
       hai lượt bị xé thành hai hàng xen kẽ. Cần: tìm lại hàng cũ, kể cả khi mở lại dự án (`laid_on` chỉ nhớ khi app đang mở); chỗ trống thì đặt vào đó;
       chỗ đã có cảnh (đổi cảnh khác) mới đặt lên hàng trên, không xóa cảnh người dùng đã sửa. Thử: hai lượt, mở lại rồi làm tiếp, đổi một cảnh, Hoàn tác
@@ -61,12 +61,13 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
 - [ ] (Chốt 29/12) Đoạn đã tìm hai lượt không ra: gom lại hỏi model việc khó một câu, nghĩ cách khác để kể đoạn đó và từ khóa mới. Hiện `reword`
       dùng model việc thường. Đo: bao nhiêu đoạn được cứu so với token tốn thêm
 - [~] Nút "Gộp về một hàng" cho dự án cũ đã bị xé; hai cảnh chồng giờ nhau thì để nguyên
-- [ ] Kéo một cảnh dài qua đoạn sau khi cùng ý và hợp cả hai (`APART` 4 giây đang cấm). Tính là một lần dùng video
+- [ ] (Để sau: bản 28 chỉ 2 đoạn ra thẻ ở cuối, một đoạn là do lỗi chấm lại) Kéo một cảnh dài qua đoạn sau khi cùng ý và hợp cả hai (`APART` 4 giây đang cấm). Tính là một lần dùng video
 - [ ] Hết chỗ cho chữ thì kéo dài cảnh bên cạnh thay vì vẽ thẻ ở bước cuối: bản 28 thà vượt trần còn hơn để trống
 - [ ] Nhìn lại cả bài ở cuối: cảnh trùng từ hai video khác nhau (đo ngưỡng trước), ba hình tĩnh liền nhau; có cảnh tốt hơn mới thay
 - [ ] Chữa chấm nhầm theo cảnh sai thật, trong đó có lễ mở đại sứ quán cho câu nói về Washington (đoạn 13 bài đo bản 27)
 - [~] Trang báo mở đầu bằng mảng quảng cáo trống màu xám (đoạn 6, 15, 16), và một bài báo hiện ba lần khi có cảnh từ lượt trước
-- [ ] Dải mờ ở mép phải còn nhìn thấy (đoạn 31); nguồn 720p khi có nguồn nét hơn (đoạn 13)
+- [~] Hai cảnh đúng như nhau thì lấy nguồn nét hơn 720p (đoạn 13)
+- [ ] Dải mờ ở mép phải còn nhìn thấy (đoạn 31)
 
 **Nhanh hơn**: đo từ nhật ký bài thật bản 27 (20 phút, 25 đoạn). Chờ lệnh tìm YouTube và tìm ảnh cộng lại khoảng 7,7 phút, xếp hàng nối nhau:
 
@@ -88,12 +89,12 @@ Làm theo thứ tự này, đo lại sau mỗi việc:
 - [~] 6. Quét kênh ưa thích ít hơn mà không bỏ: `videos()` quét hết kênh, 4 kênh một lượt, cho từng cách viết của từng chủ đề. Chỉ quét bằng một cách viết; tìm chung YouTube cùng lúc chứ không chờ; kênh hai lần không có gì đúng chuyện thì thôi hỏi trong lượt đó. Bật "Chỉ lấy trong kênh ưa thích" thì giữ như cũ
 - [ ] 7. Có số của việc 6 rồi mới xét tìm nhiều chủ đề một lúc. Còn quét nhiều kênh thì không tăng
 - [~] 8. Video đã một lần không chép nguyên được thì các cảnh sau đọc thẳng luồng gốc luôn (bản 27: 6 lần ở 2 video, tổng khoảng 13 giây)
-- [ ] 9. Giữ mẩu video vừa tải tới khi cảnh được duyệt, để cắt lại vì logo hay dải chữ khỏi tải lại (bản 27: chắc chắn 2 lần)
+- [ ] (Để sau: chỉ đỡ vài giây mỗi bài) 9. Giữ mẩu video vừa tải tới khi cảnh được duyệt, để cắt lại vì logo hay dải chữ khỏi tải lại (bản 27: chắc chắn 2 lần)
 - [ ] 10. Mở ít trang hơn (`Topic::most` 3 đến 5): chỉ làm khi có số
 
 Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý, sai việc; không cảnh nào bị bỏ vì chữ chìm hay hình dọc):
 
-- [ ] 11. Hỏi "có đúng lần này không" ngay ở bước chọn khung, kèm ngày đăng và tên video, thay vì cắt xong mới hỏi
+- [x] 11. (Đã có sẵn: bước chọn đã hỏi đúng lần, có tên và ngày đăng) Hỏi "có đúng lần này không" ngay ở bước chọn khung, kèm ngày đăng và tên video, thay vì cắt xong mới hỏi
 - [~] 12. Video bị hai đoạn cùng sự kiện báo sai lần thì thôi dùng cho cả sự kiện đó (bản 28 mới bỏ theo từng đoạn). Một đoạn báo thì chưa đủ: AI có lúc chấm nhầm
 - [~] 13. Lượt tìm trang báo thứ hai (`papered(…, false)`) đang chạy trước `Same`. Đoạn kể sự kiện thì để video trước, báo sau; đoạn số liệu, chính sách vẫn báo trước
 
@@ -111,7 +112,7 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
 - Cho AI xem video trước, đoạn nào thiếu mới tìm ảnh: thêm một câu hỏi khoảng 20 giây mỗi lô rồi vẫn phải chờ ảnh. Từng gặp lỗi "ảnh gần như không dùng" vì chỉ tìm ảnh khi đã thiếu. Việc 2 và 5 được cả hai mặt
 - Bỏ hẳn quét kênh ưa thích sau bước tìm video cùng chuyện: bước đó tìm theo tên câu chuyện, không theo từng cảnh, nên mất cảnh từ kênh người dùng đã chọn
 
-- [ ] App đứng 21 giây khi mở hộp chọn thư mục
+- [ ] App đứng 21 giây khi mở hộp chọn thư mục: mã đã mở hộp ở luồng riêng, chưa tìm ra vì sao đứng; cần nhật ký lúc bị
 
 ## Lỗi chưa sửa xong
 

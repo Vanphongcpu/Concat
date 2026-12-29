@@ -1251,10 +1251,7 @@ struct Faults {
 
 impl Faults {
     fn told(&mut self, id: i32, video: &str, spoilt: bool, elsewhen: bool) {
-        for (is, by) in [
-            (spoilt, &mut self.spoilt),
-            (elsewhen, &mut self.elsewhen),
-        ] {
+        for (is, by) in [(spoilt, &mut self.spoilt), (elsewhen, &mut self.elsewhen)] {
             if is && by.entry(video.to_owned()).or_default().insert(id) {
                 log::info!(
                     "footage: {video} is {} says passage {id}, {} say so",
@@ -2229,9 +2226,10 @@ impl Sieve<'_> {
                 let times = (refused.iter())
                     .filter(|(task, of, _)| *task == one.task.id && of == id)
                     .count();
-                let was = faults.bars(id, one.task.sort) || (refused.iter()).any(|(task, of, from)| {
-                    *task == one.task.id && of == id && (*from == at || *from == WHOLE)
-                });
+                let was = faults.bars(id, one.task.sort)
+                    || (refused.iter()).any(|(task, of, from)| {
+                        *task == one.task.id && of == id && (*from == at || *from == WHOLE)
+                    });
                 if was && let Shot::Tube(chosen) = &mut one_of.shot {
                     chosen.until = chosen.at + 0.01;
                 }
@@ -3258,7 +3256,10 @@ impl Sieve<'_> {
                         })
                     })
                     .filter(|(nth, at, _, span)| {
-                        !few[*nth].passed.get(at).is_some_and(|held| within(held, span))
+                        !few[*nth]
+                            .passed
+                            .get(at)
+                            .is_some_and(|held| within(held, span))
                     })
                     .collect();
                 let cut: Vec<Result<(PathBuf, bool), Failed>> = std::thread::scope(|scope| {
@@ -4519,6 +4520,8 @@ fn weigh(open: &Open, fit: &gemini::Fit, source: &Source, spot: Option<Spot>) ->
             }
             // The less is to be left out of it, the sharper it is.
             worth -= video.crop.map_or(0.0, |crop| (0.926 - crop.part) * 45.0) as i32;
+            // And of two as right the one filmed sharper.
+            worth -= if seen.details.lines() < 1080 { 3 } else { 0 };
             if until > 0.0 {
                 worth += 6;
             }

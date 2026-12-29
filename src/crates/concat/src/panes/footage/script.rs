@@ -13,8 +13,8 @@
 use std::sync::{OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use concat_doc::model::{ItemId, LaneId, Media, Model};
 use concat_doc::Tick;
+use concat_doc::model::{ItemId, LaneId, Media, Model};
 use concat_host::footage::Tongue;
 use concat_host::gemini;
 use concat_host::script::{self, Passage as Written};
@@ -2254,15 +2254,16 @@ impl Asker {
         if self.commons {
             return Vec::new();
         }
-        self.pictured.of(&format!("home\n{vi}\n{nation}"), || {
-            match concat_host::press::photographs(vi, nation, &self.stop) {
+        self.pictured.of(
+            &format!("home\n{vi}\n{nation}"),
+            || match concat_host::press::photographs(vi, nation, &self.stop) {
                 Ok(items) => (!self.stop.load(Ordering::Relaxed)).then_some(items),
                 Err(trouble) => {
                     log::warn!("footage: Vietnam's papers gave nothing: {trouble:?}");
                     None
                 }
-            }
-        })
+            },
+        )
     }
 
     /// One free library's photographs.
@@ -3059,7 +3060,11 @@ fn free_lane(strips: &[Strip], lane: LaneId, span: (Tick, Tick)) -> LaneId {
         .max();
     (strips.iter())
         .filter(|one| above.is_none_or(|above| one.level > above))
-        .filter(|one| !strips.iter().any(|other| other.lane == one.lane && !other.ours))
+        .filter(|one| {
+            !strips
+                .iter()
+                .any(|other| other.lane == one.lane && !other.ours)
+        })
         .filter(|one| !taken(one.lane))
         .min_by_key(|one| one.level)
         .map_or(lane, |one| one.lane)
@@ -3078,9 +3083,7 @@ fn gathered(strips: &[Strip]) -> Option<(LaneId, HashSet<ItemId>)> {
         let one = now[nth];
         let (low, high) = (level.min(one.level), level.max(one.level));
         let free = !(now.iter().enumerate()).any(|(other, held)| {
-            other != nth
-                && (low..=high).contains(&held.level)
-                && held.is_over((one.from, one.to))
+            other != nth && (low..=high).contains(&held.level) && held.is_over((one.from, one.to))
         });
         if one.ours && one.lane != lane && free {
             (now[nth].lane, now[nth].level) = (lane, level);
@@ -3223,7 +3226,11 @@ mod tests {
         // Asked for by several at the same moment.
         std::thread::scope(|scope| {
             let hands: Vec<_> = (0..4).map(|_| scope.spawn(ask)).collect();
-            assert!(hands.into_iter().all(|hand| hand.join().unwrap().len() == 1));
+            assert!(
+                hands
+                    .into_iter()
+                    .all(|hand| hand.join().unwrap().len() == 1)
+            );
         });
         assert_eq!(asked.load(Ordering::Relaxed), 1);
         assert_eq!(once.had("cảng").map(|items| items.len()), Some(1));

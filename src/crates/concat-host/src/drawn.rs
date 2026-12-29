@@ -1034,9 +1034,10 @@ fn carded(
         } else {
             high as i32 - part(0.078) - block
         };
-        // The next comes as this one goes: between them there was nothing at all.
+        // The next comes as this one goes, and what is first is there from the
+        // first frame: before, there was nothing at all to see.
         let until = (nth + 1 < all.len()).then(|| from + told(one) / whole * seconds);
-        let lag = if nth == 0 { 0.35 } else { 0.1 };
+        let lag = if nth == 0 { 0.2 } else { 0.0 };
         let mut layer = |canvas: &Canvas, after: f64| -> Result<(), String> {
             let file = film.folder.join(format!("{}.png", layers.len()));
             kept(&file, &canvas.rgba, canvas.size)?;
@@ -1054,7 +1055,7 @@ fn carded(
         if let Some(above) = &above {
             let mut over = canvas();
             over.write(above, side, slim / 2);
-            layer(&over, if nth == 0 { 0.05 } else { 0.0 })?;
+            layer(&over, if nth == 0 { -1.0 } else { 0.0 })?;
             y += slim + gap;
         }
         let mut large = canvas();
@@ -1180,9 +1181,11 @@ fn sober(page: &str, link: &str, quote: &str, marked: bool) -> String {
          if(p=='fixed')e.style.setProperty('display','none','important');\
          else if(p=='sticky')e.style.setProperty('position','static','important')}}\
          for(const e of document.querySelectorAll('div,ins,aside,section,span,a')){{\
-         const c=(e.id+' '+(typeof e.className=='string'?e.className:'')).toLowerCase();\
-         if(/(^|[\\s_-])(ads?|advert\\w*|adsbygoogle|quangcao|banner|tooltip\\w*|sponsor\\w*)($|[\\s_-])/.test(c)\
-         &&!e.querySelector('h1,p')&&!e.closest('p'))e.style.setProperty('display','none','important')}}\
+         const c=(e.id+' '+(typeof e.className=='string'?e.className:'')).toLowerCase(),\
+         v=c+' '+(e.getAttribute('type')||'').toLowerCase();\
+         const n=e.querySelector('h1')?9:e.querySelectorAll('p').length;\
+         if((/video|player/.test(v)&&n<3||/(^|[\\s_-])(ads?|advert\\w*|adsbygoogle|quangcao|banner|tooltip\\w*|sponsor\\w*)($|[\\s_-])/.test(c)&&n<1)\
+         &&!e.closest('p'))e.style.setProperty('display','none','important')}}\
          for(const i of document.images){{const d=i.dataset.src||i.dataset.original;if(d&&d.startsWith('http'))i.src=d}}\
          const w=document.createTreeWalker(document.body,4),n=[];let t='';\
          const f=c=>'“”„«»'.includes(c)?'\"':'‘’'.includes(c)?\"'\":'–—‑'.includes(c)?'-':c;\
@@ -1652,7 +1655,10 @@ mod tests {
         ];
         let page = page((640, 100), &ink);
         let (from, to) = column(&page, (0, 100), (200, 300));
-        assert!(from.abs_diff(120) <= 2 && to.abs_diff(420) <= 2, "{from} {to}");
+        assert!(
+            from.abs_diff(120) <= 2 && to.abs_diff(420) <= 2,
+            "{from} {to}"
+        );
     }
 
     #[test]
