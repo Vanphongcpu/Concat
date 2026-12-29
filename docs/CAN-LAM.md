@@ -5,7 +5,7 @@ Trước khi bắt đầu một bản và trước khi đẩy lên `main` đều
 
 `[x]` là đã có trong mã và qua kiểm tra tự động. Việc cần bài thật mới biết thì ghi thêm "chờ đo thật".
 
-## Bản 28 (đã đẩy lên `main`, chờ thử trên Windows và bài thật)
+## Bản 28 (đã phát hành 29/12/2026, thử trên Windows đạt hết, chờ đo bằng bài thật)
 
 - [x] Danh sách model của shop, chia nhóm, tích chọn, đề 30 câu, tự thi, gợi ý, dùng thử, tự về model cũ
 - [x] Shop gỡ model thì chuyển sang con đã đạt; ô để trống không bị ghi đè
