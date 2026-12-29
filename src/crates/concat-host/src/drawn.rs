@@ -266,6 +266,12 @@ impl Card {
                 }
             }
         }
+        // What goes on from the passage before says so.
+        if let Some(first) = lines.first_mut()
+            && first.chars().next().is_some_and(char::is_lowercase)
+        {
+            first.insert_str(0, "… ");
+        }
         Card::lined(lines)
     }
 

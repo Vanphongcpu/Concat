@@ -590,7 +590,7 @@ def bad_day(screen, exe, work, out, logs, config, minutes):
     check(4 <= refused <= 20, f"YouTube chặn thì nghỉ hỏi, chỉ bị từ chối {refused} lần")
     check(": Gone" not in text, "không lần nào coi model là đã mất")
     check(placed >= count * 0.8, f"{placed}/{count} đoạn có cảnh, không dừng giữa chừng")
-    for line in re.findall(r"^.*(?:gave nothing in|planned by|come first by|scenes at once were).*$", text, re.M)[:40]:
+    for line in re.findall(r"^.*(?:gave nothing in|planned by|come first by|scenes at once were|pages and words:).*$", text, re.M)[:40]:
         say("    " + line[:170])
 
 

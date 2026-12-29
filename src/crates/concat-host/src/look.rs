@@ -332,9 +332,58 @@ pub fn framing(pictures: &[&Frame]) -> Option<Crop> {
     best.map(|(_, crop)| crop)
 }
 
+/// Whether what is filmed stands upright in the middle, with nothing but black
+/// on both sides of it, or is itself higher than wide.
+pub fn narrow(pictures: &[&Frame]) -> bool {
+    /// How far in from each side it is to be black, and how dark that is.
+    const SIDE: usize = 5;
+    const BLACK: u8 = 24;
+    let one = |frame: &&Frame| {
+        let (width, height) = (frame.width() as usize, frame.height() as usize);
+        if height > width {
+            return true;
+        }
+        let light = |x: usize, y: usize| {
+            let at = (y * width + x) * 4;
+            (frame.pixels().get(at..at + 3)).map_or(0, |rgb| rgb.iter().copied().max().unwrap_or(0))
+        };
+        let part = width / SIDE;
+        let black = |mut xs: std::ops::Range<usize>| {
+            xs.all(|x| (0..height).step_by(4).all(|y| light(x, y) <= BLACK))
+        };
+        // A night is dark in the middle too.
+        let middle = (part * 2..part * 3).step_by(4);
+        let lit = middle
+            .flat_map(|x| (0..height).step_by(4).map(move |y| (x, y)))
+            .filter(|(x, y)| light(*x, *y) > BLACK * 2)
+            .count();
+        let all = part.div_ceil(4) * height.div_ceil(4);
+        black(0..part) && black(width - part..width) && lit * 4 > all
+    };
+    let count = pictures.iter().filter(|frame| one(frame)).count();
+    count > 0 && count * 2 >= pictures.len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_upright_picture_between_black_is_told() {
+        let told = |draw: fn(usize, usize) -> Option<u8>| {
+            let film = film(draw);
+            narrow(&film.iter().collect::<Vec<_>>())
+        };
+        assert!(told(|x, _| (!(55..105).contains(&x)).then_some(3)));
+        assert!(!told(|_, _| None), "all of it");
+        assert!(!told(|x, _| (x < 55).then_some(3)), "one side alone");
+        assert!(!told(|_, _| Some(6)), "a night");
+        assert!(
+            !told(|_, y| (!(12..78).contains(&y)).then_some(0)),
+            "a film's own rims"
+        );
+        assert!(!narrow(&[]));
+    }
 
     /// Pictures of moving noise, with `draw` over each.
     fn film(draw: impl Fn(usize, usize) -> Option<u8>) -> Vec<Frame> {

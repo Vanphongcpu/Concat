@@ -32,37 +32,15 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
   dựng lại 6 phút vì ngày tệp mới). Bỏ sccache: đo thấy không giúp được gì.
 - Lượt đầu tiên trên `main` chưa có gì lưu sẵn nên vẫn chừng 31 phút. Đổi `src/patches` hay `Cargo.lock` cũng vậy.
 
-## Đã chốt cho bản 29 (chưa làm)
-
-1. **Ghi sổ từ cảnh đã soát**: `remember` hiện chỉ được gọi khi AI xem cả video, khóa shop không làm được nên sổ luôn trống. Ghi thêm từ lời tả của bước soát
-   (`as_seen`, nước, chỗ trong video) cho cảnh đạt. Cảnh lấy lại từ sổ vẫn phải soát như thường.
-2. **Kéo một cảnh dài qua đoạn sau** khi hai đoạn cùng ý và cảnh hợp cả hai. `free` đang bắt hai cảnh cùng video cách nhau `APART` 4 giây nên chưa nối liền được.
-   Đoạn nối tiếp tính là một lần dùng video.
-3. **Nhìn lại cả bài ở cuối**: cảnh trùng góc quay từ hai video khác nhau (so hình bằng SigLIP 2, phải đo ngưỡng trước), 3 hình tĩnh liền nhau; thay bằng cảnh dự phòng,
-   không có cảnh tốt hơn thì giữ. Không đặt khuôn cứng cho phần mở đầu.
-4. **Chữa chấm nhầm** (bản 22: 17/77 cảnh sai, điểm trung bình vẫn 82): dựa trên cảnh sai thật của một bài chạy trọn, không đoán.
-
-5. **Bớt chữ, thêm hình động** (soi 39 cảnh của bài chạy thật bản 27: trang báo và thẻ chữ 57 % thời lượng, video 36 %, ảnh 7 %; 46 % thời lượng hình đứng yên):
-   - đặt trần cho cả báo lẫn thẻ chữ theo thời lượng cả bài, tính cả cảnh có sẵn từ lượt trước; không quá hai cảnh chữ liền nhau;
-   - thẻ chữ dài nhất khoảng 7 giây, phần còn lại ghép ảnh hay video (đoạn 19 và 27 đứng 14 đến 16 giây);
-   - quá trần thì tìm thêm ảnh báo, cảnh nơi chốn đúng nước, hay kéo dài video đúng ý trước khi vẽ thẻ; vẫn không lấy hình sai người, sai nước, sai lần;
-   - không lặp một bài báo ba lần; bỏ mảng quảng cáo trống ở đầu trang báo (đoạn 6, 15, 16).
-6. **Loại cảnh có chữ chìm của kho phim** phủ hình (đoạn 1, 12, 26 vẫn được 75 đến 88 điểm): câu hỏi soát hiện chỉ hỏi logo ở mép và dải chữ chèn, chưa hỏi chữ chìm.
-   Video dọc (đoạn 39), dải mờ ở mép (31), dải tên người làm (22), nguồn 720p (13) cũng phải bị trừ.
-
-   Cách làm: `Cards::Any` chuyển xuống sau vòng `Near::Kind` và phim kho (bài đo: 6 trong 8 thẻ mới vẽ ở bước này); `Cards::Last` đang bỏ qua cả `CARDS` lẫn
-   `room_to_draw`, nay hết chỗ thì kéo dài cảnh bên cạnh trước, không để trống. Đoạn bắt đầu giữa câu không được làm thẻ `spoken`.
-   Đoạn 39 là video ngang có hình dọc nằm giữa (cùng video với đoạn 2 và 22), nên so chiều rộng với chiều cao của tệp không bắt được: phải đo viền hai bên trên hình.
-   Phim đen trắng chỉ loại khi lời đọc nói chuyện hiện tại. Tên người làm ở cuối bản tin tính là chữ chèn.
-
-Không làm: lập mục lục cả video bằng ảnh xem trước (ảnh nhỏ, cách vài giây, tả thành chữ dễ nhầm loại); lọc tên video bằng đếm chữ; bắt xen kẽ video và báo ở mở đầu.
+Việc chưa làm của mọi bản: xem `CAN-LAM.md`.
 
 ## Kết quả bản 27 trên máy thật (29/12/2026)
 
 Bài 39 đoạn, 14 đoạn có sẵn, tìm 25 đoạn còn lại: đủ 39/39, 20 phút, 48 giây mỗi đoạn (bản 25: 88 giây, dừng ở 14). 68 câu hỏi, 0 câu im hay bận, 490 nghìn
 token chưa nhân hệ số. Việc thường `kimi-k3.2-flash` (7 giây mỗi câu), việc khó `gpt-6-sol` (11 giây). 25 đoạn mới: 11 video, 4 ảnh, 2 trang báo, 8 thẻ chữ.
 Còn dở: YouTube chặn 37 lần từ phút thứ 11 mà app không nhận ra (sửa ở bản 28); video họp báo tháng 4 lọt vào đoạn 14 và 18 (sửa ở bản 28); thẻ chữ đoạn 38
-bắt đầu giữa câu, cảnh lễ mở đại sứ quán ở đoạn 13, chặng `Same` mất 8,6 phút mà chỉ 21 % là chờ model (xem ở bản 29).
+bắt đầu giữa câu, cảnh lễ mở đại sứ quán ở đoạn 13, chặng `Same` mất 8,6 phút mà chỉ 21 % là chờ model (xem `CAN-LAM.md`). Soi 39 cảnh: báo và thẻ chữ 57 % thời lượng, video 36 %, ảnh 7 %; 27 cảnh dùng được
+ngay, 8 nên sửa, 4 nên thay; lệch lời đọc nhiều nhất 0,04 giây, không khung đen, 38/39 cảnh 1080p.
 
 ## Bản 28
 
@@ -85,6 +63,10 @@ bắt đầu giữa câu, cảnh lễ mở đại sứ quán ở đoạn 13, ch�
 - **Đo thật bằng đề 14 câu của bản 27** (khóa thật): kimi-k3.2-flash 14/14, câu ngắn 33 giây, câu dài 13 giây, 14,4 nghìn token; glm-5.3-flash 14/14, 127 và 32 giây, 12,3 nghìn;
   gpt-6-sol 14/14, 142 và 27 giây, 11,7 nghìn. gemini-3.8-flash 13/14 (cho lọt 1 ảnh sai), 32 và 21 giây, 23,3 nghìn;
   gpt-6-luna 12/14 (gạt nhầm 2 ảnh đúng), 49 và 23 giây, 11,9 nghìn; hy4.1-flash không trả lời vì shop bận. Ba con đúng hết nên đề 14 câu quá dễ, khác nhau là ở tốc độ.
+
+- **Bớt chữ** (`WORDS` 30 %, `CARDS` 7 giây): thẻ chỉ vẽ sau khi tìm hết hình; thẻ dài thì nửa sau là ảnh; tính cả báo và thẻ có sẵn trong dự án.
+- **Loại thêm**: chữ chìm kho phim, dòng tên người làm, khung hẹp giữa hai viền, phim cũ cho chuyện nay, cả video của lần khác.
+- **YouTube chặn**: nhận ra, nghỉ 4 phút, làm tiếp bằng nguồn khác, xong bài báo một câu.
 
 ## Bản 25
 

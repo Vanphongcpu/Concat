@@ -66,8 +66,12 @@ const PLANNED: usize = 45;
 const PAPERED: usize = 9;
 /// How long a page of a paper is up at the least and at the most, and how long
 /// a few words are.
-const PAGES: (f64, f64) = (5.0, 16.0);
-const CARDS: f64 = 14.0;
+const PAGES: (f64, f64) = (5.0, 12.0);
+const CARDS: f64 = 7.0;
+/// How much of a narration pages and words may show together, and what they
+/// may of a short one. Without it they were 57 % of a real one.
+const WORDS: f64 = 0.3;
+const WORDS_LEAST: f64 = 20.0;
 /// How many of the passages go to the papers before a video was looked for,
 /// one in so many. Nine in thirty-nine were too many: the rest of what a
 /// paper bears out waits for what the videos leave.
@@ -789,6 +793,7 @@ fn by_sight(
         tell,
         stills: Mutex::new(asker.stills * whole),
         films: Mutex::new(SIGNS * whole),
+        words: Mutex::new((WORDS * asker.told).max(WORDS_LEAST) - asker.worded.1),
         // A shop passes on no films: nobody to watch any is known from the
         // first, and not after four questions.
         blind: AtomicBool::new(asker.gemini.iter().all(gemini::Key::is_relayed)),
@@ -796,7 +801,7 @@ fn by_sight(
         turned: AtomicUsize::new(0),
         busy: AtomicUsize::new(0),
         laid: Mutex::default(),
-        drawn: Mutex::default(),
+        drawn: Mutex::new(asker.worded.0.clone()),
         photos: Mutex::default(),
         written: Mutex::default(),
         spare: Mutex::default(),
@@ -906,11 +911,11 @@ fn by_sight(
             break;
         }
         if near == Near::Kind {
-            // A photograph of it past what they are allowed, then a few true
-            // words, sooner than a film of something like it.
+            // A photograph of it past what they are allowed. Words wait until
+            // all else was looked for: before it, they were a third of what
+            // was shown.
             open = sieve.pictured(asker, open, Sort::Event)?;
             open = sieve.nearly(open);
-            open = sieve.carded(asker, open, Cards::Any)?;
             if open.is_empty() {
                 break;
             }
@@ -935,8 +940,16 @@ fn by_sight(
         open = sieve.symbols(asker, open, true)?;
     }
     if !open.is_empty() {
+        open = sieve.carded(asker, open, Cards::Any)?;
+    }
+    if !open.is_empty() {
         open = sieve.carded(asker, open, Cards::Last)?;
     }
+    let left = *sieve.words.lock().unwrap_or_else(PoisonError::into_inner);
+    log::info!(
+        "footage: pages and words: {left:.0} s of what they may have is left, of {:.0} s told",
+        asker.told
+    );
     halted(asker)?;
     for one in open {
         log::info!("footage: passage {}: nothing will do", one.task.id);
@@ -1151,6 +1164,8 @@ struct Sieve<'a> {
     stills: Mutex<f64>,
     /// And of the libraries' films.
     films: Mutex<f64>,
+    /// And of pages of papers and words drawn here, both together.
+    words: Mutex<f64>,
     /// Gemini watches no more videos today: pictures of them will do.
     blind: AtomicBool,
     /// How many searches in a row found nobody at YouTube, in this run.
@@ -1300,17 +1315,25 @@ impl Sieve<'_> {
         !(is(-1) && is(-2) || is(-1) && is(1) || is(1) && is(2))
     }
 
-    /// Takes the place at `id` for something drawn, where there is room.
-    fn take_room(&self, id: i32) -> bool {
+    /// Whether so many seconds of pages and words are still to be had.
+    fn has_words(&self, seconds: f64) -> bool {
+        *self.words.lock().unwrap_or_else(PoisonError::into_inner) >= seconds
+    }
+
+    /// Takes the place of `one` for something drawn, where there is room.
+    fn take_room(&self, one: &Task) -> bool {
         let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
-        let room = self.room_beside(&drawn, id);
+        let mut words = self.words.lock().unwrap_or_else(PoisonError::into_inner);
+        let seconds = one.sought.seconds;
+        let room = self.room_beside(&drawn, one.id) && *words >= seconds;
         if room {
-            drawn.insert(id);
+            drawn.insert(one.id);
+            *words -= seconds;
         }
         room
     }
 
-    fn drawn(&self, one: &Open, details: Details, why: String) {
+    fn drawn(&self, one: &Open, details: Details, why: String, after: Option<Details>) {
         let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
         drawn.insert(one.task.id);
         drop(drawn);
@@ -1330,7 +1353,13 @@ impl Sieve<'_> {
             .collect();
         self.settle(
             one.task.id,
-            Settled::Found(chosen(details, why), Vec::new(), spares),
+            Settled::Found(
+                chosen(details, why.clone()),
+                (after.into_iter())
+                    .map(|details| chosen(details, why.clone()))
+                    .collect(),
+                spares,
+            ),
         );
     }
 
@@ -1356,6 +1385,10 @@ impl Sieve<'_> {
             }
             if !self.room_to_draw(one.task.id) {
                 why_not(one, "two are drawn beside it");
+                return false;
+            }
+            if !self.has_words(seconds) {
+                why_not(one, "enough of it all is words");
                 return false;
             }
             true
@@ -1537,8 +1570,8 @@ impl Sieve<'_> {
                         why_not(&one, "its page would not be photographed");
                         return None;
                     }
-                    if !self.take_room(one.task.id) {
-                        why_not(&one, "two are drawn beside it");
+                    if !self.take_room(&one.task) {
+                        why_not(&one, "two are drawn beside it, or enough is words");
                         return None;
                     }
                     Some((card, piece.clone(), quote))
@@ -1560,6 +1593,7 @@ impl Sieve<'_> {
                     &one,
                     drawn_here(card, title, &piece.paper, &piece.link),
                     why,
+                    None,
                 );
             }
         }
@@ -1584,7 +1618,8 @@ impl Sieve<'_> {
                 || (which == Cards::Any || one.plan.strong)
                     // One is not looked at for longer than that.
                     && one.task.sought.seconds <= CARDS
-                    && self.room_to_draw(one.task.id);
+                    && self.room_to_draw(one.task.id)
+                    && self.has_words(one.task.sought.seconds);
             let own = one.plan.card.clone().filter(|_| may);
             // Sooner than nothing at all, what is said itself.
             let spoken = || {
@@ -1601,6 +1636,8 @@ impl Sieve<'_> {
                     let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
                     drawn.insert(one.task.id);
                     drop(drawn);
+                    *self.words.lock().unwrap_or_else(PoisonError::into_inner) -=
+                        one.task.sought.seconds;
                     cards.push((one, card));
                 }
                 None => lacking.push(one),
@@ -1615,7 +1652,23 @@ impl Sieve<'_> {
                     one.task.id,
                     photo.as_ref().map(|photo| &photo.title)
                 );
-                self.drawn(&one, carded(card, photo.as_ref()), t("footage.autoCard"));
+                // Few words do not stand for a quarter of a minute: the
+                // photograph comes after them, by itself. Those that go with
+                // what is said are to have all of its time.
+                let still = !matches!(card, Card::Lines { .. });
+                let long = still && one.task.sought.seconds > CARDS + 1.0;
+                match photo {
+                    Some(photo) if long => self.drawn(
+                        &one,
+                        carded(card, None),
+                        t("footage.autoCard"),
+                        Some(Details::kept(photo)),
+                    ),
+                    photo => {
+                        let card = carded(card, photo.as_ref());
+                        self.drawn(&one, card, t("footage.autoCard"), None);
+                    }
+                }
             }
             Ok(())
         })?;
@@ -2972,6 +3025,22 @@ impl Sieve<'_> {
                         Ok((path, fresh)) => {
                             let task = &few[*nth].open.task;
                             let pictures = frames(&path);
+                            let all: Vec<_> = pictures.iter().map(|(_, frame)| frame).collect();
+                            if !few[*nth].offered[*at].still() && look::narrow(&all) {
+                                log::info!(
+                                    "footage: passage {}: {} is a narrow picture between black",
+                                    task.id,
+                                    few[*nth].offered[*at].place().0
+                                );
+                                if let Shot::Tube(chosen) = &few[*nth].offered[*at].shot {
+                                    self.refuse(task.id, chosen);
+                                }
+                                if fresh {
+                                    super::forget_cut(&path);
+                                }
+                                turned.insert((*nth, *at));
+                                continue;
+                            }
                             if let Some(sheet) = look::strip(&pictures) {
                                 let plain = pictures.into_iter().map(|(_, frame)| frame).collect();
                                 let from = match &few[*nth].offered[*at].shot {

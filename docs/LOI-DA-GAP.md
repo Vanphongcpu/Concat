@@ -17,6 +17,7 @@ Chưa đủ các ô này thì chưa đẩy lên `main`.
 - [ ] Câu hỏi gửi AI không bắt viết quá dài; đã thử với bài trên 30 đoạn.
 - [ ] App không tự dùng model ngoài những model đã nói rõ trong phần cài đặt.
 - [ ] Chạy trọn bài thử với đúng mã sắp dựng, đạt hết.
+- [ ] `CAN-LAM.md`: việc đã làm được đánh dấu `[x]` kèm số bản, việc vừa bàn mà chưa làm đã có dòng, không việc nào mất.
 - [ ] TIEN-DO.md có dòng cho bản mới và kết quả đo thật của bản trước.
 
 ## Chọn sai hình
@@ -112,6 +113,11 @@ Chưa đủ các ô này thì chưa đẩy lên `main`.
   (`youtube_turning_everyone_away_is_no_end`; bài "ngày xấu" cho YouTube giả chặn từ video thứ 21).
 - Video của lần khác (họp báo tháng 4) bị loại vì sai lúc, vài giây sau đoạn khác của chính nó lại được nhận. Nay một khoảnh khắc bị loại vì sai lần thì cả
   video đó không dùng cho đoạn ấy nữa (`elsewhen`).
+- Báo và thẻ chữ chiếm 57 % bài thật bản 27: thẻ được vẽ trước vòng tìm hình rộng hơn, bước cuối bỏ qua mọi giới hạn, không có trần chung, cảnh chữ có sẵn không
+  được tính. Nay có `words` trong `Sieve`. Thêm loại cảnh nào không phải hình động thì phải tính vào trần đó.
+- Chữ chìm CriticalPast, StockSubmitter phủ hình vẫn được 75 đến 88 điểm: câu soát chỉ hỏi logo ở góc và dải chữ. Lời tả có ghi "có watermark" mà không mục nào
+  bắt nó. Nay hỏi riêng `veil`, `boxed`, `old`; thứ muốn loại phải có một mục đúng/sai của nó, đừng trông vào điểm chung.
+- Hình dọc nằm giữa video ngang: so rộng với cao của tệp không thấy. Nay `look::narrow` đo viền đen trên hình đã cắt.
 - Nhận xét không làm theo, để khỏi sửa nhầm về sau: `Box::leak` cho tên model (mỗi tên chỉ giữ một lần, vài chục chữ); `+igndts` khi tải cảnh (bỏ mốc giải mã có thể làm
   hình sai thứ tự, chưa thử được với YouTube thật; lỗi này đang được nén lại và cứu hết);
   ép `response_format` kiểu JSON (sáu model đã đo đều trả đúng, thêm vào thì model không nhận phải hỏi hai lần); dừng ngay khi một đường báo sai khóa (có shop chỉ

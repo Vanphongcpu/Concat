@@ -219,6 +219,14 @@ impl Passage {
         self.seconds / (1 + self.more.len()) as f64
     }
 
+    /// Whether it is shown by a page of a paper, or words drawn here.
+    fn is_words(&self) -> bool {
+        self.picked.is_some()
+            && (self.details.as_ref())
+                .and_then(|details| details.video.still.as_ref())
+                .is_some_and(|still| still.card.is_some())
+    }
+
     /// The videos picked and how much of each is used.
     fn used(&self) -> Vec<(String, (f64, f64))> {
         let first = match (&self.picked, &self.details) {
@@ -1089,6 +1097,13 @@ impl FootagePane {
         self.script.note.clear();
         let mut asker = self.asker(dirs, stop, studio);
         asker.tube = true;
+        for passage in &self.script.passages {
+            asker.told += passage.seconds;
+            if passage.is_words() {
+                asker.worded.0.insert(passage.id);
+                asker.worded.1 += passage.seconds;
+            }
+        }
         // What the whole is about: enough of its opening to say.
         let whole: Vec<&str> = (self.script.passages.iter())
             .map(|passage| passage.text.as_str())
@@ -1424,6 +1439,8 @@ impl FootagePane {
             lost: Vec::new(),
             photos: self.script.photos,
             stills: STILLS[stills_of(studio)],
+            told: 0.0,
+            worded: (HashSet::new(), 0.0),
             kit: None,
             shut: HashSet::new(),
             seen: HashSet::new(),
@@ -1963,6 +1980,10 @@ pub(super) struct Asker {
     photos: bool,
     /// How much of the narration may be shown by photographs, `0..=1`.
     pub(super) stills: f64,
+    /// How long all that is said is, and what of it is shown by pages and
+    /// words already: which passages, and for how long.
+    pub(super) told: f64,
+    pub(super) worded: (HashSet<i32>, f64),
     pub(super) kit: Option<footage::Kit>,
     /// The shelves that turned a search away: left alone for the rest.
     shut: HashSet<&'static str>,
