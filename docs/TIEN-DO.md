@@ -50,6 +50,11 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 6. **Loại cảnh có chữ chìm của kho phim** phủ hình (đoạn 1, 12, 26 vẫn được 75 đến 88 điểm): câu hỏi soát hiện chỉ hỏi logo ở mép và dải chữ chèn, chưa hỏi chữ chìm.
    Video dọc (đoạn 39), dải mờ ở mép (31), dải tên người làm (22), nguồn 720p (13) cũng phải bị trừ.
 
+   Cách làm: `Cards::Any` chuyển xuống sau vòng `Near::Kind` và phim kho (bài đo: 6 trong 8 thẻ mới vẽ ở bước này); `Cards::Last` đang bỏ qua cả `CARDS` lẫn
+   `room_to_draw`, nay hết chỗ thì kéo dài cảnh bên cạnh trước, không để trống. Đoạn bắt đầu giữa câu không được làm thẻ `spoken`.
+   Đoạn 39 là video ngang có hình dọc nằm giữa (cùng video với đoạn 2 và 22), nên so chiều rộng với chiều cao của tệp không bắt được: phải đo viền hai bên trên hình.
+   Phim đen trắng chỉ loại khi lời đọc nói chuyện hiện tại. Tên người làm ở cuối bản tin tính là chữ chèn.
+
 Không làm: lập mục lục cả video bằng ảnh xem trước (ảnh nhỏ, cách vài giây, tả thành chữ dễ nhầm loại); lọc tên video bằng đếm chữ; bắt xen kẽ video và báo ở mở đầu.
 
 ## Kết quả bản 27 trên máy thật (29/12/2026)
