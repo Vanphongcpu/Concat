@@ -58,6 +58,8 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
   - [ ] Đọc báo: chỉ gửi tít, đoạn mở đầu, các đoạn có con số và các đoạn gần lời đọc nhất (nay tới 14 đoạn mỗi bài, câu nặng nhất 29,5 nghìn token)
   - [ ] Bỏ khung giống nhau trong một tấm bằng AI nhỏ trên máy; ngưỡng phải đo trên tấm thật, vì hai khung họp báo giống nhau vẫn có thể là hai người khác nhau
   - [ ] Chờ gộp cảnh ở lượt soát 2 và 3: lượt đầu đã gộp tới 6 cảnh, các lượt sau thường chỉ 1-3 cảnh một câu; gộp thêm thì phải chờ lâu hơn, cân với thời gian
+- [ ] (Bản 30, người dùng đề nghị) Chia đoạn và viết từ khóa bằng model việc khó; nay model việc thường làm theo 4 phần cùng lúc, model việc khó chỉ đọc lại cả bài.
+      Thử trước: cùng một bài cho hai model chia, so chỗ cắt câu, từ khóa, tên nước. Phải có đường lui sang model việc thường: model mạnh viết dài hay chậm (bản 26 từng kẹt ở bước này)
 - [ ] So cảnh trùng giữa hai video khác nhau bằng SigLIP: cần đo ngưỡng trên ảnh thật trước
 
 - [ ] (Để sau) Ghi sổ từ cảnh đã soát: khóa shop không xem cả video nên sổ luôn trống. Ghi từ lời tả của bước soát; cảnh lấy lại từ sổ vẫn soát như thường
