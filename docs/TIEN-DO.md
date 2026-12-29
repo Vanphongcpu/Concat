@@ -250,4 +250,12 @@ Chưa làm: kho hình dùng chung cho các đoạn cùng chuyện; bản đồ 2
   - Model đang dùng biến mất: chuyển sang con đã đạt trong lần so gần nhất, báo cho người dùng một dòng.
   - Có model mới cùng nhóm: chỉ báo và gợi ý so thử. Không tự tốn token để so, không tự đổi sang con chưa đo.
   - Gợi ý: chỉ xét con đã đạt đề, rồi xếp theo giá thật một lần so (token × hệ số) và số giây.
+- Hướng đề xuất sau khi nghĩ lại (người dùng muốn app tự động và gợi ý), thay cho ý "không tự tốn token để so" ở trên:
+  - Tự thi: model mới thuộc bốn nhóm Gemini, GPT, Claude, Grok thì app tự cho làm đề, trong **mức trần token mỗi tuần** do người dùng đặt; đặt 0 là tắt.
+    Hệ số cao hơn mức đang dùng nhiều hoặc chưa rõ thì chỉ báo, không tự thi.
+  - Đề phải nhiều và khó hơn 14 câu, đổi câu mỗi lần: hiện con nào cũng có thể đạt gần hết, không phân được hơn kém.
+  - Thử việc: con đạt đề chấm song song khoảng 10 cảnh của bài thật tiếp theo, chưa quyết định gì; khác ý con cũ thì ghi lại.
+  - Gợi ý khi: đúng không kém con cũ, và rẻ hay nhanh hơn từ 30 %; hoặc đúng hơn hẳn mà không đắt hơn. Người dùng bấm "Dùng" mới đổi.
+  - Tự đổi không hỏi chỉ khi con đang dùng bị gỡ, hết hỗ trợ hay lỗi liên tục: sang con đã đạt đề. Con mới lỗi, chậm trong bài đầu thì tự quay về con cũ.
+  - Chỉ đổi giữa hai bài, trừ khi con đang dùng hỏng.
 - Chưa bắt tay vào làm: chờ người dùng đồng ý.
