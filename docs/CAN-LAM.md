@@ -41,15 +41,23 @@ Trước khi bắt đầu một bản và trước khi đẩy lên `main` đều
 | Mở trang video (6,5 giây mỗi trang, 5 trang một lúc) | 44 giây | bị chặn | bị chặn |
 | Tải, cắt, soát | 90 giây | | |
 
-- [ ] Tìm ảnh cùng lúc với tìm và mở video, đừng chờ video xong mới tìm ảnh
-- [ ] Hỏi ảnh nhiều từ khóa một lúc ở nguồn cho phép; nguồn báo chậm hay bận thì không giữ cả lô chờ
-- [ ] Từ khóa ảnh đã hỏi thì nhớ kết quả: một câu bị hỏi ba lần, hai lần sau ra 0 ảnh mới mà vẫn chờ 14 đến 30 giây
-- [ ] Tìm video của nhiều chủ đề cùng lúc hơn (có kênh ưa thích thì đang làm từng chủ đề một), nhưng không để YouTube chặn sớm hơn
-- [ ] Ghi giây từng bước trong `lot()`: tìm, đọc trang, tìm ảnh, AI chọn, tải, cắt, soát
-- [ ] Giữ mẩu video vừa tải tới khi cảnh được duyệt: cắt lại vì logo hay dải chữ đang phải tải lại. Lợi ít hơn hai việc trên
-- [ ] Mở ít trang hơn (`Topic::most` 3 đến 5): lợi nhiều nhất 20 giây mỗi lô và mất bớt hình để chọn, nên làm sau cùng, có số mới làm
+Làm theo thứ tự này, đo lại sau mỗi việc:
 
-Đã đo, không đáng làm vì tốc độ: `unknown timestamp` chỉ mất thêm 2 đến 8 giây mỗi lần, sáu lần cả bài.
+- [ ] 1. Ghi giây từng bước trong `lot()`: tìm từng kênh, tìm chung, đọc trang, tìm ảnh theo từng nguồn, AI chọn, tải, cắt, soát
+- [ ] 2. Tìm ảnh chạy nền ngay từ đầu lô, cùng lúc với tìm và mở video. Trong một lô, các từ khóa và các nguồn hỏi song song
+- [ ] 3. GDELT đi riêng một hàng: có trước lúc hỏi AI thì dùng, chưa có thì thôi, không ai đứng chờ. Không đặt hạn 5 giây: nguồn này bắt cách nhau 5,6 giây nên hạn đó gần như tắt hẳn nó
+- [ ] 4. Bộ nhớ từ khóa ảnh (`Asker::pictured`) đã có và dùng chung, nhưng khóa ghép cả từ tiếng Anh: cùng câu tiếng Việt, khác chữ tiếng Anh thì vẫn hỏi lại. Nhớ riêng từng nguồn theo đúng chữ gửi cho nguồn đó; gộp các đoạn cùng câu tiếng Việt
+- [ ] 5. Xếp video vào bảng hình trước, ảnh sau. `choose()` đang xếp ảnh trước, trần 14 bảng (`SHEETS`), nên lô nhiều ảnh có thể đẩy video đã đọc ra ngoài, AI không được nhìn
+- [ ] 6. Quét kênh ưa thích ít hơn mà không bỏ: `videos()` quét hết kênh, 4 kênh một lượt, cho từng cách viết của từng chủ đề. Chỉ quét bằng một cách viết; tìm chung YouTube cùng lúc chứ không chờ; kênh hai lần không có gì đúng chuyện thì thôi hỏi trong lượt đó. Bật "Chỉ lấy trong kênh ưa thích" thì giữ như cũ
+- [ ] 7. Có số của việc 6 rồi mới xét tìm nhiều chủ đề một lúc. Còn quét nhiều kênh thì không tăng
+- [ ] 8. Video đã một lần không chép nguyên được thì các cảnh sau đọc thẳng luồng gốc luôn (bản 27: 6 lần ở 2 video, tổng khoảng 13 giây)
+- [ ] 9. Giữ mẩu video vừa tải tới khi cảnh được duyệt, để cắt lại vì logo hay dải chữ khỏi tải lại (bản 27: chắc chắn 2 lần)
+- [ ] 10. Mở ít trang hơn (`Topic::most` 3 đến 5): chỉ làm khi có số
+
+Đã xét, không làm:
+
+- Cho AI xem video trước, đoạn nào thiếu mới tìm ảnh: thêm một câu hỏi khoảng 20 giây mỗi lô rồi vẫn phải chờ ảnh. Từng gặp lỗi "ảnh gần như không dùng" vì chỉ tìm ảnh khi đã thiếu. Việc 2 và 5 được cả hai mặt
+- Bỏ hẳn quét kênh ưa thích sau bước tìm video cùng chuyện: bước đó tìm theo tên câu chuyện, không theo từng cảnh, nên mất cảnh từ kênh người dùng đã chọn
 
 - [ ] App đứng 21 giây khi mở hộp chọn thư mục
 
