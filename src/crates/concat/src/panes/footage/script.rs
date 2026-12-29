@@ -1407,6 +1407,7 @@ impl FootagePane {
             commons: studio.prefs.footage_commons,
             only: studio.prefs.keeps_to_channels(),
             press_shut: Arc::default(),
+            pictured: Arc::default(),
             reframe: !studio.prefs.footage_whole,
             slowly: !studio.prefs.footage_unslowed,
             tube: !self.script.without_tube,
@@ -1938,6 +1939,8 @@ pub(super) struct Asker {
     only: bool,
     /// When the world's papers turned a search away.
     press_shut: Arc<Mutex<Option<Instant>>>,
+    /// The photographs found in this run, by what was asked for.
+    pictured: Arc<Mutex<HashMap<String, Vec<Item>>>>,
     /// Marks and running lines at a picture's edge are left out of it.
     pub(super) reframe: bool,
     /// What only is there to be looked at goes a little slower.
@@ -2032,26 +2035,32 @@ impl Asker {
     /// Photographs for `words`, in English, and `vi`, in Vietnamese,
     /// of `nation`: the papers' of the event, and the free libraries' of the people, ships and
     /// places.
+    /// The same search is made once in a run, whoever asks.
     pub(super) fn photographs(&mut self, words: &str, vi: &str, nation: &str) -> Vec<Item> {
+        let asked = [words, vi, nation].join("\n").to_lowercase();
+        let known = self.pictured.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(items) = known.get(&asked) {
+            return items.clone();
+        }
+        drop(known);
+        let (items, whole) = self.photographs_sought(words, vi, nation);
+        if whole && !self.stop.load(Ordering::Relaxed) {
+            let mut known = self.pictured.lock().unwrap_or_else(PoisonError::into_inner);
+            known.insert(asked, items.clone());
+        }
+        items
+    }
+
+    /// And whether everybody was asked.
+    fn photographs_sought(&mut self, words: &str, vi: &str, nation: &str) -> (Vec<Item>, bool) {
+        /// With as many as these at hand nobody queues for more.
+        const ENOUGH: usize = 6;
         let mut press: Vec<Item> = Vec::new();
         if !self.commons {
             // Vietnam's own first; one that is silent shuts nobody else out.
             match concat_host::press::photographs(vi, nation, &self.stop) {
                 Ok(items) => press = items,
                 Err(trouble) => log::warn!("footage: Vietnam's papers gave nothing: {trouble:?}"),
-            }
-            if !words.is_empty() && self.press_waits() {
-                match stock::press(words, &self.stop) {
-                    Ok(items) => press.extend(items),
-                    Err(trouble) => {
-                        log::warn!("footage: no papers' photographs: {trouble:?}");
-                        let mut shut = self
-                            .press_shut
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner);
-                        *shut = Some(Instant::now());
-                    }
-                }
             }
         }
         let mut free = Vec::new();
@@ -2061,6 +2070,7 @@ impl Asker {
             .collect();
         shelves.push((Source::Commons, Vec::new()));
         shelves.push((Source::Openverse, Vec::new()));
+        let english = words;
         let words = if words.is_empty() { vi } else { words };
         for (source, keys) in shelves {
             let mut why = None;
@@ -2078,6 +2088,22 @@ impl Asker {
         };
         press.retain(|item| !avoided(item));
         free.retain(|item| !avoided(item) && item.width >= 1600);
+        let mut whole = true;
+        if !self.commons && !english.is_empty() && self.press_waits() {
+            if press.len() + free.len() >= ENOUGH && stock::press_queues() {
+                whole = false;
+            } else {
+                match stock::press(english, &self.stop) {
+                    Ok(items) => press.extend(items.into_iter().filter(|item| !avoided(item))),
+                    Err(trouble) => {
+                        log::warn!("footage: no papers' photographs: {trouble:?}");
+                        let mut shut =
+                            (self.press_shut.lock()).unwrap_or_else(PoisonError::into_inner);
+                        *shut = Some(Instant::now());
+                    }
+                }
+            }
+        }
         for item in &mut free {
             // As large as it is told to be is not what it gives.
             if item.source == Source::Pixabay && item.width > 1280 {
@@ -2091,7 +2117,7 @@ impl Asker {
         loop {
             let (one, other) = (press.next(), free.next());
             if one.is_none() && other.is_none() {
-                return found;
+                return (found, whole);
             }
             found.extend(one.into_iter().chain(other));
         }

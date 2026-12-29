@@ -1009,10 +1009,18 @@ pub fn size_at(dirs: &AppDirs, url: &str) -> Result<(u32, u32), String> {
     size_of(&kept(dirs, url)?).ok_or_else(|| "no picture".to_owned())
 }
 
+/// When the newspapers were asked last; held by whoever waits to ask.
+static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// Whether somebody waits to ask the newspapers already: behind them it is
+/// six seconds more for each.
+pub fn press_queues() -> bool {
+    matches!(LAST.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+}
+
 /// The newspapers' photographs for `words`, in English. Its keeper asks for
 /// one question in five seconds and no more, whoever asks.
 pub fn press(words: &str, stop: &AtomicBool) -> Result<Vec<Item>, Trouble> {
-    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
     const APART: Duration = Duration::from_millis(5600);
     let mut last = LAST
         .lock()

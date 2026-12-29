@@ -72,6 +72,8 @@ const CARDS: f64 = 14.0;
 /// one in so many. Nine in thirty-nine were too many: the rest of what a
 /// paper bears out waits for what the videos leave.
 const PAPERS_FIRST: usize = 7;
+/// How often the same piece of a paper is shown.
+const PIECE: usize = 2;
 /// How much of a narration's opening goes with what is told of the whole.
 const OPENING: usize = 1200;
 /// How many searches of channels are made for them at the most.
@@ -642,6 +644,17 @@ fn topics(open: Vec<Open>) -> Vec<Topic> {
     found
 }
 
+/// Marks `quote` in the piece at `link` as shown, where the same words are
+/// not up already and the piece was not shown often enough.
+fn marked(paged: &mut Vec<(String, String)>, link: &str, quote: &str) -> bool {
+    let often = paged.iter().filter(|(at, _)| at == link).count();
+    let new = often < PIECE && !paged.iter().any(|(_, words)| words == quote);
+    if new {
+        paged.push((link.to_owned(), quote.to_owned()));
+    }
+    new
+}
+
 /// `most` of `all` at the most, the first two and then some from all along
 /// them, and the others.
 fn spread<T>(all: Vec<T>, most: usize) -> (Vec<T>, Vec<T>) {
@@ -769,6 +782,7 @@ fn by_sight(
         spare: Mutex::default(),
         most: AtomicUsize::new(OFTEN),
         count: tasks.len(),
+        paged: Mutex::default(),
     };
     let mut open: Vec<Open> = (tasks.into_iter())
         .map(|task| Open {
@@ -1097,6 +1111,8 @@ struct Sieve<'a> {
     most: AtomicUsize,
     /// How many passages there are to choose for.
     count: usize,
+    /// The pieces of papers shown, and the words marked in them.
+    paged: Mutex<Vec<(String, String)>>,
 }
 
 /// Which passages are shown by a few words: those best shown so, those
@@ -1290,10 +1306,8 @@ impl Sieve<'_> {
             return Ok(lacking);
         }
         self.doing(tf("footage.doPapers", &[&scenes.len()]));
-        // The same words are not marked twice.
-        let held: Mutex<HashSet<String>> = Mutex::default();
         let back = abreast(asker, parted(scenes, PAPERED), |asker, few| {
-            self.papers(asker, few, &held)
+            self.papers(asker, few)
         })?;
         lacking.extend(back.into_iter().flatten());
         lacking.sort_by_key(|one| one.task.id);
@@ -1302,12 +1316,7 @@ impl Sieve<'_> {
 
     /// Pieces found, read and photographed for `few`; those none bears out
     /// are given back.
-    fn papers(
-        &self,
-        asker: &mut Asker,
-        few: Vec<Open>,
-        held: &Mutex<HashSet<String>>,
-    ) -> Result<Vec<Open>, Failed> {
+    fn papers(&self, asker: &mut Asker, few: Vec<Open>) -> Result<Vec<Open>, Failed> {
         let why_not = |one: &Open, why: &str| {
             log::info!("footage: passage {}: no paper: {why}", one.task.id);
         };
@@ -1446,11 +1455,14 @@ impl Sieve<'_> {
                         why_not(&one, "more words than there is time to read");
                         return None;
                     };
-                    let mut held = held.lock().unwrap_or_else(PoisonError::into_inner);
-                    let new = held.insert(quote.clone());
-                    drop(held);
+                    let mut paged = self.paged.lock().unwrap_or_else(PoisonError::into_inner);
+                    let new = marked(&mut paged, &piece.link, &quote);
+                    drop(paged);
                     if !new {
-                        why_not(&one, "the same words are up already");
+                        why_not(
+                            &one,
+                            "the same words are up already, or enough of the piece",
+                        );
                         return None;
                     }
                     let dirs = self.reader.dirs;
@@ -4748,6 +4760,16 @@ mod tests {
             dealt.iter().filter(|given| !given.is_empty()).count(),
             OFTEN
         );
+    }
+
+    #[test]
+    fn a_piece_is_shown_twice_and_no_words_twice() {
+        let mut paged = Vec::new();
+        assert!(marked(&mut paged, "a", "one"));
+        assert!(!marked(&mut paged, "a", "one"));
+        assert!(marked(&mut paged, "a", "two"));
+        assert!(!marked(&mut paged, "a", "three"), "enough of it");
+        assert!(marked(&mut paged, "b", "three"), "it was never up");
     }
 
     #[test]

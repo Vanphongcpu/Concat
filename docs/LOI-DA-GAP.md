@@ -66,6 +66,9 @@ Chưa đủ các ô này thì chưa đẩy lên `main`.
   hỏi AI cho riêng những đoạn trống. Bảng người dùng tự dán thì không đụng vào.
 - Toàn báo và chữ khi bài dừng giữa chừng: 9/39 đoạn lấy báo trước khi tìm video. Từ bản 27: trước khi tìm video chỉ lấy báo cho 1/7 số đoạn, hai đoạn
   mở đầu trước; đoạn khác chờ sau video.
+- Tìm ảnh rất lâu: nguồn ảnh báo thế giới chỉ cho hỏi 5,6 giây một lần, ba nhánh cùng xếp hàng nên mỗi lần chờ 17 giây, lại hỏi trùng từ. Bài thử
+  "ngày xấu" (80 đoạn) mới được 17 đoạn sau 25 phút. Từ bản 27: mỗi từ chỉ hỏi một lần trong một lượt; đã có 6 ảnh trở lên thì không xếp hàng chờ thêm.
+- Một bài báo hiện 3 lần trong một video. Từ bản 27: mỗi bài báo nhiều nhất 2 lần.
 - "So thử model" bắt phải có bài với 3 cảnh YouTube, và lấy cảnh app tự chọn làm đáp án. Từ bản 27: đề có sẵn, đáp án biết trước.
 - Chia lời đọc 45 câu một lần hỏi: cả glm-5.3-flash lẫn 3.8 Flash đều quá 121 giây hai lần liền, app đành tự chia. Câu hỏi bắt viết nhiều thì phải
   chia nhỏ và hỏi cùng lúc; đừng tăng giờ chờ. Hai model cùng kẹt một chỗ thì xem lại câu hỏi trước khi chê model.
