@@ -44,6 +44,7 @@ Trước khi bắt đầu một bản và trước khi đẩy lên `main` đều
 Làm theo thứ tự này, đo lại sau mỗi việc:
 
 - [ ] 1. Ghi giây từng bước trong `lot()`: tìm từng kênh, tìm chung, đọc trang, tìm ảnh theo từng nguồn, AI chọn, tải, cắt, soát
+- [ ] 1b. Đếm số lệnh `yt-dlp` theo loại (tìm chung, tìm kênh, mở trang) và ghi số đó lúc YouTube chặn lần đầu. Có số của vài bài mới đặt trần
 - [ ] 2. Tìm ảnh chạy nền ngay từ đầu lô, cùng lúc với tìm và mở video. Trong một lô, các từ khóa và các nguồn hỏi song song
 - [ ] 3. GDELT đi riêng một hàng: có trước lúc hỏi AI thì dùng, chưa có thì thôi, không ai đứng chờ. Không đặt hạn 5 giây: nguồn này bắt cách nhau 5,6 giây nên hạn đó gần như tắt hẳn nó
 - [ ] 4. Bộ nhớ từ khóa ảnh (`Asker::pictured`) đã có và dùng chung, nhưng khóa ghép cả từ tiếng Anh: cùng câu tiếng Việt, khác chữ tiếng Anh thì vẫn hỏi lại. Nhớ riêng từng nguồn theo đúng chữ gửi cho nguồn đó; gộp các đoạn cùng câu tiếng Việt
@@ -54,8 +55,17 @@ Làm theo thứ tự này, đo lại sau mỗi việc:
 - [ ] 9. Giữ mẩu video vừa tải tới khi cảnh được duyệt, để cắt lại vì logo hay dải chữ khỏi tải lại (bản 27: chắc chắn 2 lần)
 - [ ] 10. Mở ít trang hơn (`Topic::most` 3 đến 5): chỉ làm khi có số
 
+Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý, sai việc; không cảnh nào bị bỏ vì chữ chìm hay hình dọc):
+
+- [ ] 11. Hỏi "có đúng lần này không" ngay ở bước chọn khung, kèm ngày đăng và tên video, thay vì cắt xong mới hỏi
+- [ ] 12. Video bị hai đoạn cùng sự kiện báo sai lần thì thôi dùng cho cả sự kiện đó (bản 28 mới bỏ theo từng đoạn). Một đoạn báo thì chưa đủ: AI có lúc chấm nhầm
+- [ ] 13. Lượt tìm trang báo thứ hai (`papered(…, false)`) đang chạy trước `Same`. Đoạn kể sự kiện thì để video trước, báo sau; đoạn số liệu, chính sách vẫn báo trước
+
 Đã xét, không làm:
 
+- Trần cứng 40 đến 50 lệnh `yt-dlp` cả bài: riêng bước tìm video cùng chuyện đã được tới 40 lượt tìm kênh (`ASKED`), và chưa có số nào nói mức đó là an toàn
+- Phim kho đứng trước ảnh thật cho mọi đoạn: lỗi cũ "quá nhiều Pixabay", SỰ KIỆN không lấy phim kho
+- Bắt mọi cảnh đầu bài qua model mạnh: đoạn 1 bản 27 đã được model mạnh soát hai lần mà vẫn cho qua chữ chìm. Cái chữa được là hỏi riêng từng lỗi, bản 28 đã có
 - Cho AI xem video trước, đoạn nào thiếu mới tìm ảnh: thêm một câu hỏi khoảng 20 giây mỗi lô rồi vẫn phải chờ ảnh. Từng gặp lỗi "ảnh gần như không dùng" vì chỉ tìm ảnh khi đã thiếu. Việc 2 và 5 được cả hai mặt
 - Bỏ hẳn quét kênh ưa thích sau bước tìm video cùng chuyện: bước đó tìm theo tên câu chuyện, không theo từng cảnh, nên mất cảnh từ kênh người dùng đã chọn
 
