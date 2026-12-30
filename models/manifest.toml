@@ -258,7 +258,8 @@ upstream = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955
 
 # ── Fast captions ────────────────────────────────────────────────────────
 # src/crates/concat-speech/src/tinyasr.rs. TinyASR's Vietnamese weights and
-# the voice detector it goes by (both MIT), as Telegram publishes them.
+# the voice detector it goes by, as Telegram publishes them (Apache-2.0; the
+# detector is Silero's, MIT).
 
 [[model]]
 id = "tinyasr-vi.tzf.gz"
@@ -266,7 +267,7 @@ family = "tinyasr"
 file = "tinyasr-vi.tzf.gz"
 bytes = 36794068
 sha256 = "57435cb0ccc03aabd571b15fe550dcb5474f7abc75d4e7f541aaa7d5cf6d25fe"
-licence = "MIT"
+licence = "Apache-2.0"
 upstream = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/vi.tzf.gz"
 
 [[model]]

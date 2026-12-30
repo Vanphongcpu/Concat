@@ -127,3 +127,13 @@ Textures, buffers the GPU alone uses, readback buffers and Direct3D 12 are
 gated exactly as published. Nothing else differs from the published crate;
 `Cargo.lock` and the registry metadata files are left out. Drop the copy
 once wgpu's own gate follows the allocator's fallback.
+
+## tinyasr
+
+Not a patch and not from crates.io: the published 0.1.0 is older and under
+another licence. This is https://github.com/dkaraush/tinyasr at commit
+c2e03f26442ab2e4b9e14c3919a85eede2f86d84 (Apache-2.0), its `src/`,
+`Cargo.toml`, `README.md` and `LICENSE` and nothing else, unchanged. The
+repository itself is over 2 GB of weights, which is why it is copied and not
+named by git. An upgrade is the same four copied again, and the readings of
+`docs/tinyasr/` measured again.

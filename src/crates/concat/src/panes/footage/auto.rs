@@ -2468,9 +2468,7 @@ impl Sieve<'_> {
     /// is told. Who wrote them is asked once more, told why; what is said
     /// itself is written only after that.
     fn trued(&self, asker: &mut Asker, open: &mut [Open]) -> Result<(), Failed> {
-        let mut few: Vec<&mut Open> = (open.iter_mut())
-            .filter(|one| !one.trued)
-            .collect();
+        let mut few: Vec<&mut Open> = (open.iter_mut()).filter(|one| !one.trued).collect();
         if few.is_empty() {
             return Ok(());
         }
@@ -6444,6 +6442,57 @@ fn place(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_end_that_is_black_is_moved_off_and_a_night_is_left() {
+        assert_eq!(past_black(6.0, 0.4, 0, 0), None);
+        assert!((past_black(6.0, 0.4, 2, 0).expect("moved") - 1.0).abs() < 1e-9);
+        assert!((past_black(6.0, 0.4, 0, 1).expect("moved") + 0.6).abs() < 1e-9);
+        // Most of it, or both ends: no scene to be mended.
+        assert_eq!(past_black(6.0, 0.4, 7, 0), None);
+        assert_eq!(past_black(6.0, 0.4, 1, 1), None);
+        let frame = |lit: usize| {
+            let mut pixels = [4, 4, 6, 255].repeat(100 * 100);
+            for one in pixels.chunks_exact_mut(4).take(lit) {
+                one[..3].fill(220);
+            }
+            concat_core::Frame::from_rgba(100, 100, pixels).expect("a frame")
+        };
+        assert!(is_black(&frame(0)) && is_black(&frame(50)));
+        assert!(!is_black(&frame(300)), "a night has lights in it");
+    }
+
+    /// Two against each other go over a photograph of each; other words that
+    /// move over as many as there is room for.
+    #[test]
+    fn words_take_as_many_photographs_as_they_have_room_for() {
+        let photos: Vec<Video> = (["a", "b", "c", "d"].iter())
+            .map(|id| {
+                let mut item = still(id, "bến cảng");
+                item.files[0].url = format!("https://bao.vn/{id}.jpg");
+                photograph(&item).expect("a photograph").video
+            })
+            .collect();
+        let held = |card: Moving, photos: &[Video]| {
+            let made = carded(Card::Moving(card), photos);
+            let still = made.video.still.expect("a still");
+            usize::from(!still.url.is_empty()) + still.more.len()
+        };
+        let side = |name: &str| (name.to_owned(), "một câu".to_owned());
+        let sides = || Moving::Sides {
+            left: side("A"),
+            right: side("B"),
+        };
+        assert_eq!(held(sides(), &photos), 2);
+        assert_eq!(held(sides(), &photos[..1]), 1);
+        let beats = Moving::Beats {
+            beats: vec![side("một"), side("hai"), side("ba")],
+        };
+        assert_eq!(held(beats, &photos), 3);
+        // Over other photographs it is another picture.
+        let one = carded(Card::Moving(sides()), &photos[..2]).video.id;
+        assert_ne!(one, carded(Card::Moving(sides()), &photos[2..]).video.id);
+    }
 
     fn video(id: &str, title: &str) -> Video {
         Video {

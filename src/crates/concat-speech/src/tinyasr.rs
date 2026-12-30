@@ -7,8 +7,8 @@
 //! another language is another row there, with a minute of speech to try its
 //! newer versions on; nothing else here or around knows which there are.
 //!
-//! The library is Danila Karaush's (Apache-2.0), kept as it was published
-//! under `patches/tinyasr`; the weights are Telegram's (MIT), read by it and
+//! The library is github.com/dkaraush/tinyasr (Apache-2.0), kept as it was published
+//! under `patches/tinyasr`; the weights are Telegram's (Apache-2.0), read by it and
 //! never changed. Both are credited in THIRD_PARTY_NOTICES.md. All that is
 //! ours is what surrounds them:
 //!

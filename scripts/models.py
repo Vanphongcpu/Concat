@@ -202,6 +202,9 @@ def check() -> int:
         consts = dict(re.findall(r'const (\w+): &str = "([^"]+)"', text))
         ids = set(re.findall(r'^\s*(?:pub )?id: "([^"]+)"', text, re.M))
         ids |= {consts[name] for name in re.findall(r'^\s*(?:pub )?id: (\w+),', text, re.M) if name in consts}
+        if family == "tinyasr":
+            # A pack has an id of its own beside its file's.
+            ids = {one for one in ids if one.endswith(".gz")}
         if family == "cutout":
             ids = set(re.findall(r'^\s*file: "([^"]+)"', text, re.M))
         wanted = {engine_id(model) for model in rows}

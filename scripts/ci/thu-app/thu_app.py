@@ -13,6 +13,7 @@ YouTube and Gemini are stood in for: see may_chu_gia.py.
 """
 import argparse
 import glob
+import gzip
 import hashlib
 import json
 import os
@@ -21,7 +22,9 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
+import urllib.request
 
 import may_chu_gia
 
@@ -512,6 +515,8 @@ def main():
         may_chu_gia.gemini(8765, str(out / "gemini-gia.log"))
         config.mkdir(parents=True, exist_ok=True)
         (config / "settings.json").write_text(json.dumps(SETTINGS), encoding="utf-8")
+        if not said.bad_day:
+            hears(exe, work, out)
         if said.bad_day:
             bad_day(screen, exe, work, out, logs, config, said.minutes)
             return
@@ -595,6 +600,77 @@ def main():
     finally:
         for log in glob.glob(str(logs / "*.log")):
             shutil.copy(log, out)
+
+
+def hears(exe, work, out):
+    """The Vietnamese recogniser listens where the app listens, in a process
+    of its own, with its files in a folder whose name has marks on it. Both
+    files are fetched from where the app fetches them, and must be the very
+    ones it names."""
+    say("nghe tiếng Việt bằng TinyASR, thư mục có dấu")
+    crate = pathlib.Path(__file__).resolve().parents[3] / "src/crates/concat-speech"
+    code = (crate / "src/tinyasr.rs").read_text(encoding="utf-8")
+    known = re.findall(r'id: "([^"]+)",\s*upstream: "([^"]+)",\s*bytes: [\d_]+,\s*sha256: "(\w{64})"', code)
+    data = work / "máy của tôi" / "dữ liệu"
+    home = data / "whisper-models" / "tinyasr"
+    pack = home / "tinyasr-vi"
+    lengths = {}
+    for name, url, digest in known:
+        for again in range(4):
+            try:
+                packed = urllib.request.urlopen(url, timeout=60).read()
+                break
+            except OSError as error:
+                say(f"    tải {name} lần {again + 1}: {error}")
+                time.sleep(5)
+        else:
+            check(False, f"tải được {name}")
+            return
+        if not check(hashlib.sha256(packed).hexdigest() == digest, f"{name} đúng tệp app đã ghi"):
+            return
+        to = home / "silero_vad.onnx" if "silero" in name else pack / digest[:16] / "model.tzf"
+        to.parent.mkdir(parents=True, exist_ok=True)
+        plain = gzip.decompress(packed)
+        to.write_bytes(plain)
+        lengths[name] = (digest, len(plain))
+    digest, length = lengths["tinyasr-vi.tzf.gz"]
+    (pack / "state.json").write_text(
+        json.dumps({"now": {"commit": "thu", "sha256": digest, "length": length, "day": 1}}), encoding="utf-8")
+    sound = work / "máy của tôi" / "giọng đọc.mp3"
+    shutil.copy(crate / "assets/tinyasr/vi.mp3", sound)
+    order = {"config": str(data), "data": str(data), "request": {
+        "path": str(sound), "audio_stream": None, "source_start": 0.0, "window": 75.5,
+        "model_id": "tinyasr-vi", "language": "vi"}}
+
+    def words(text):
+        return re.findall(r"\w+", text.lower())
+
+    said = json.loads((crate / "assets/tinyasr/vi.json").read_text(encoding="utf-8"))
+    right = {word for one in said for word in words(one[1])}
+    # As the machine has it, and as an older one would: which kernels are
+    # used is the library's to pick, and TINYASR_X86 picks for it.
+    for kind in ("", "avx2"):
+        begun = time.time()
+        with (out / f"tinyasr{kind}.log").open("wb") as log:
+            child = subprocess.Popen([str(exe), "--worker", "transcribe"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=log, env={**os.environ, "TINYASR_X86": kind} if kind else None)
+            child.stdin.write((json.dumps(order) + "\n").encode())
+            child.stdin.flush()
+            stop = threading.Timer(300, child.kill)
+            stop.start()
+            # Its standard input stays open: closed, it takes the app for gone.
+            lines = [json.loads(line) for line in child.stdout if line.strip().startswith(b"{")]
+            child.wait()
+            stop.cancel()
+        kind = kind or "như máy có"
+        done = [line["done"] for line in lines if "done" in line]
+        if not check(done, f"TinyASR nghe xong ({kind}), mã {child.returncode}: {lines[-1:]}"):
+            return
+        heard = [word for line in done[0] for word in words(line["text"])]
+        known_words = sum(word in right for word in heard)
+        say(f"    {len(heard)} từ sau {time.time() - begun:.0f} giây: {' '.join(heard)[:120]}")
+        check(len(heard) > 100 and known_words >= len(heard) * 0.8, f"{known_words}/{len(heard)} từ nghe ra có trong lời đọc")
+        check(all(line["words"] for line in done[0]), "từng từ có giờ riêng")
 
 
 def run(screen, exe, where, out, logs, minutes, name, script=SCRIPT, first="TOPICS"):

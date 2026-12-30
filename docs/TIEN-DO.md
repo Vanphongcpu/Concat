@@ -29,7 +29,8 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 31 | Đổi tên thành HBHStudio. Chọn hình theo gốc bản 28: trang báo chỉ 1 đến 3 tờ ở đoạn đầu và luôn lại gần câu bôi vàng; sau đó video, ảnh, ảnh nói cùng ý (gạch chéo khi điều trong ảnh đã chấm dứt), hết cách mới tới tấm chữ, mỗi tấm tối đa 7 giây; chấm hình chặt hơn khi không rõ nơi quay; nhật ký ghi tỷ lệ từng loại hình. Đề thi AI 37 câu theo lỗi thật của bản 30, cho AI thi bằng cảnh của dự án đang mở | 35 đoạn, có giọng đọc, khoảng 28 phút, 995 nghìn token: 21 đoạn dùng được ngay (60 %), 10 nên sửa, 4 nên thay. **Chưa đạt** mốc 61 %, token và tỷ lệ tấm chữ; số cảnh sai chưa giảm (xem dưới) |
 | 32 | Ba kiểu tấm chữ mới, bỏ hẳn nền trắng bôi vàng; 45 giây đầu không dùng tấm chữ; câu có tên người thì tìm ảnh người đó trước khi dùng chữ; soát chữ với lời đọc; loại hình ngược ý; bỏ khúc dính chuyển cảnh; tích nhiều model liền; nút X về trang chủ. Theo phân tích của ChatGPT: khóa người và nước bắt buộc, thiếu chủ thể thì loại, model việc khó soát lại, dò chuyển cảnh, duyệt cả bài trước khi đặt, báo cáo chọn cảnh | 35 đoạn, 43,5 phút, 1.272 nghìn token: 19 đoạn dùng được ngay (54 %), 14 nên sửa, 2 nên thay; video 28,9 %, ảnh 24,1 %, trang báo 7,3 %, tấm chữ 39,7 %. **Kém bản 31** về thời gian, token và tấm chữ |
 | 33 | Model việc khó tách kịch bản; "Tốt nhất" thì khóa miễn phí tự đứng dự phòng; dán cả danh sách kênh cần tránh một lần; có dòng báo đang chờ duyệt cả bài; bài thử không còn hỏi kho ảnh thật | Không phát hành riêng, gộp vào bản 34 |
-| 34 | Đổi cách chọn cảnh theo yêu cầu của người dùng (xem dưới): mỗi cảnh một hình và câu tìm riêng, giữ ý gốc qua mọi vòng, tấm chữ luôn đứng trên ảnh, tư liệu đúng người, nối cảnh bên cạnh trước khi dùng chữ, hạn thời gian, tìm thêm sau lượt duyệt cả bài | Chờ đo trên bài thật |
+| 34 | Đổi cách chọn cảnh theo yêu cầu của người dùng (xem dưới): mỗi cảnh một hình và câu tìm riêng, giữ ý gốc qua mọi vòng, tấm chữ luôn đứng trên ảnh, tư liệu đúng người, nối cảnh bên cạnh trước khi dùng chữ, hạn thời gian, tìm thêm sau lượt duyệt cả bài | 38 đoạn, khoảng 42 phút, 1,378 triệu token: 17 đoạn dùng được ngay (45 %). **Kém bản 28**, không phát hành chính thức |
+| 35 | Chọn cảnh quay về cách của bản 28; model việc khó quyết các cảnh lưng chừng (50 đến 84 điểm) theo cả hai chiều; ảnh dưới chữ không còn viền đen; thêm 5 kiểu tấm chữ động; nghe giọng Việt bằng TinyASR (Whisper dự phòng, mỗi ngày quét bản mới và hỏi trước); cảnh chắc chắn được xếp xuống ngay (xem dưới) | Chờ đo trên bài thật |
 
 ## Dựng file cài nhanh hơn (dùng từ bản 27)
 
@@ -39,6 +40,18 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 - Lượt đầu tiên trên `main` chưa có gì lưu sẵn nên vẫn chừng 31 phút. Đổi `src/patches` hay `Cargo.lock` cũng vậy.
 
 Việc chưa làm của mọi bản: xem `CAN-LAM.md`.
+
+## Bản 35
+
+Bản 34 đo được 45 %, kém bản 28 (61 %). Người dùng chốt ngày 30/12/2026: thuật toán bản 28, giao diện bản 34.
+
+- **Chọn cảnh**: lấy lại các bước của bản 28. Bỏ của bản 34: trần token trong các vòng tìm, loại thẳng tay khi "thiếu chủ thể", mượn ảnh đoạn bên cạnh. Giữ những gì sinh sau bản 28 mà người
+  dùng đã chốt: không nền trắng bôi vàng, không trùng hình, không đoạn trống, tối đa 3 trang báo ở đoạn đầu.
+- **AI mạnh**: đọc và tách kịch bản (từ bản 33). Thêm: cảnh lưng chừng do model việc khó quyết, được cứu cả cảnh model thường đã loại. Trần 45 câu như cũ.
+- **Tấm chữ**: đoạn dài thì phần đầu là chữ trên ảnh, phần sau là ảnh. Năm kiểu động: nơi chốn, người phát biểu, hai bên, dồn dập, lời nguyên văn (không đúng từng chữ thì không để trong dấu trích).
+- **TinyASR** (đo trên 5 bài ghép, 25 phút, 4.251 từ, chạy thẳng trong app trên Linux): sai từ 6,0 %, đưa tên riêng thì 4,7 %; câu lệch quá 1 giây 6/144, đưa tên riêng 5/144; lệch trung bình
+  +0,07 giây. `words::settle` đã đủ, không cộng thêm số bù nào.
+- **Xếp ngay**: cảnh AI chắc chắn thì xuống dòng thời gian liền; duyệt cuối đổi được khi cảnh còn nguyên như lúc xếp; cảnh người dùng đã sửa thì không đụng.
 
 ## Bản 34
 

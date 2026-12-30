@@ -382,6 +382,29 @@ pub fn narrow(pictures: &[&Frame]) -> bool {
 mod tests {
     use super::*;
 
+    /// A photograph is shown as it is: a frame of 16:9 put black at the sides
+    /// of an upright one, and it was turned down for that.
+    #[test]
+    fn a_photograph_is_seen_with_nothing_put_around_it() {
+        for (wide, high, shape) in [
+            (300, 400, 0.75),
+            (400, 300, 4.0 / 3.0),
+            (1600, 900, 16.0 / 9.0),
+        ] {
+            let pixels = [200, 180, 160, 255].repeat((wide * high) as usize);
+            let picture = Frame::from_rgba(wide, high, pixels).expect("a picture");
+            let sheet = as_it_is(&picture).expect("a sheet");
+            // Its size as the file has it, behind the mark a frame begins by.
+            let at = (sheet.jpeg.windows(2))
+                .position(|two| matches!(two, [0xff, 0xc0..=0xc2]))
+                .expect("a frame");
+            let side =
+                |at: usize| f64::from(u16::from_be_bytes([sheet.jpeg[at], sheet.jpeg[at + 1]]));
+            let of = side(at + 7) / side(at + 5);
+            assert!((of - shape).abs() < 0.02, "{wide} x {high} came as {of}");
+        }
+    }
+
     #[test]
     fn an_upright_picture_between_black_is_told() {
         let told = |draw: fn(usize, usize) -> Option<u8>| {

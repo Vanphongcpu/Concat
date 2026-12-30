@@ -21,11 +21,11 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::drawn::Card;
-use crate::motion::Moving;
 use crate::exam::Slip;
 use crate::footage::Edge;
 use crate::keys;
 use crate::look::Sheet;
+use crate::motion::Moving;
 use crate::press::Piece;
 use crate::script::{self, Level, Passage, Sort, Unit};
 
@@ -4401,7 +4401,11 @@ pub fn checked(
                 };
                 let was = found[*nth].as_ref().is_some_and(|one| one.ok);
                 if said.ok != was {
-                    let now = if said.ok { "let through" } else { "turned down" };
+                    let now = if said.ok {
+                        "let through"
+                    } else {
+                        "turned down"
+                    };
                     log::info!("gemini: {now} on a second look: {}", said.seen);
                 }
                 said.sure = said.ok && !said.doubt;
@@ -5468,6 +5472,88 @@ mod tests {
 
     use super::*;
 
+    /// Who somebody is does not go by where they stood; where something
+    /// happened does.
+    #[test]
+    fn a_portrait_may_be_of_abroad_and_an_event_may_not() {
+        let entry = json!({
+            "ok": true, "fit": 88, "thing": "yes", "deed": "yes", "where": "Nhật Bản",
+            "flags": ["Nhật Bản"], "as_seen": "ông ấy phát biểu"
+        });
+        let of = |event: bool, who: &str| Needed {
+            text: "Tổng thống Trump nói ông sẽ làm.".into(),
+            who: who.into(),
+            nation: "Mỹ".into(),
+            event,
+            ..Needed::default()
+        };
+        let mut abroad = entry.clone();
+        abroad["flags"] = json!([]);
+        assert!(
+            verdict(&abroad, &of(false, "Donald Trump"))
+                .expect("said")
+                .ok
+        );
+        assert!(
+            !verdict(&abroad, &of(true, "Donald Trump"))
+                .expect("said")
+                .ok
+        );
+        assert!(!verdict(&abroad, &of(false, "")).expect("said").ok);
+        assert!(!verdict(&entry, &of(true, "Donald Trump")).expect("said").ok);
+    }
+
+    /// What goes to the strong model: neither right nor wrong by much, and
+    /// for nothing that a longer look sees the same.
+    #[test]
+    fn what_is_neither_is_told_from_what_is_plain() {
+        let said = |fit: u32, more: Value| {
+            let mut entry = json!({"ok": false, "fit": fit, "as_seen": "một bến cảng"});
+            for (name, value) in more.as_object().expect("more") {
+                entry[name] = value.clone();
+            }
+            verdict(&entry, &Needed::default()).expect("said").middling
+        };
+        assert!(said(50, json!({})) && said(84, json!({})));
+        assert!(!said(49, json!({})) && !said(85, json!({})));
+        assert!(said(70, json!({"thing": "no"})) && said(70, json!({"level": false})));
+        for plain in [
+            json!({"boxed": true}),
+            json!({"drawn": true}),
+            json!({"veil": true}),
+        ] {
+            assert!(!said(70, plain.clone()), "{plain}");
+        }
+    }
+
+    /// Words given as said are said word for word, or are what is meant; no
+    /// two are set against each other where one is ours.
+    #[test]
+    fn words_that_move_say_no_more_than_was_said() {
+        let scene = Needed {
+            text: "Ông Trump tuyên bố chúng ta sẽ quản lý Venezuela, còn Mỹ và Nga vẫn đối đầu."
+                .into(),
+            seconds: 6.0,
+            ..Needed::default()
+        };
+        let kind = |told: Value| match moving(&told, &scene) {
+            Some(Card::Moving(card)) => Some(card.kind()),
+            _ => None,
+        };
+        let quote = |says: &str| json!({"kind": "quote", "word": "Trump", "main": says});
+        assert_eq!(kind(quote("chúng ta sẽ quản lý Venezuela")), Some("quote"));
+        let turned = kind(quote("sẽ quản lý Venezuela chúng ta"));
+        assert!(turned.is_none_or(|kind| kind == "speaker"), "{turned:?}");
+        let sides = |one: &str, other: &str| {
+            json!({"kind": "sides", "sides": [
+                {"name": one, "says": "vẫn đối đầu"}, {"name": other, "says": "vẫn đối đầu"}
+            ]})
+        };
+        assert_eq!(kind(sides("Mỹ", "Nga")), Some("sides"));
+        assert_eq!(kind(sides("Việt Nam", "Nga")), None);
+        assert_eq!(kind(json!({"kind": "none"})), None);
+    }
+
     const SCRIPT: &str = "Tàu sân bay Mỹ tiến vào Biển Đỏ.\nGiá dầu thế giới tăng vọt chỉ sau một đêm.\n\
         Ờ thì, chuyện chưa dừng ở đó.";
 
@@ -5939,8 +6025,12 @@ mod tests {
         assert!(asked.lock().expect("held")[0].contains("(6 giây) vốn đăng ký rất lớn"));
     }
 
+    /// What says nothing of whose it is may be it all the same: let through
+    /// with a doubt, for a second look, as in version 28. Turned down for
+    /// whatever it was said to lack, a third of the passages were left with
+    /// words.
     #[test]
-    fn nothing_that_tells_of_it_is_nothing_of_it() {
+    fn what_tells_nothing_of_whose_it_is_is_a_doubt_and_no_fault() {
         let scene = Needed {
             text: "Tàu ngầm Nga nổi lên".into(),
             nation: "Nga".into(),
@@ -5950,45 +6040,22 @@ mod tests {
         };
         let said = |extra: Value, scene: &Needed| {
             let mut told = json!({"ok": true, "fit": 80, "flags": [], "where": "không rõ", "made": "filmed",
-                "bad": "", "named": "", "thing": "yes", "lacks": "", "deed": "none", "reads": ""});
+                "bad": "", "named": "", "thing": "yes", "deed": "none", "reads": ""});
             for (key, value) in extra.as_object().expect("an object") {
                 told[key] = value.clone();
             }
             let said = verdict(&told, scene).expect("said");
-            (said.ok, said.weak)
+            (said.ok, said.doubt, said.weak)
         };
-        assert!(said(json!({}), &scene).0);
-        assert!(!said(json!({"lacks": "tàu ngầm"}), &scene).0);
-        assert!(!said(json!({"thing": "unsure"}), &scene).0);
-        // Its country is seen, or it is written there: to be looked at.
-        assert_eq!(
-            said(json!({"lacks": "tàu ngầm", "where": "Nga"}), &scene),
-            (false, true)
-        );
-        // By its own name written there it is.
-        assert!(said(json!({"lacks": "tàu ngầm", "reads": "KURSK"}), &scene).0);
-        // However good it is said to be.
-        assert!(
-            !said(
-                json!({"lacks": "tàu ngầm", "where": "Nga", "fit": 95}),
-                &scene
-            )
-            .0
-        );
-        // One that names nobody may be shown by what is of the kind.
-        let any = Needed {
-            who: String::new(),
-            ..scene.clone()
-        };
-        assert!(said(json!({"lacks": "tàu ngầm", "where": "Nga"}), &any).0);
-        assert!(said(json!({"thing": "unsure", "reads": "KURSK"}), &scene).0);
-        assert_eq!(said(json!({"lacks": "không có"}), &scene).0, true);
-        // What stands for it is not in its words.
+        assert_eq!(said(json!({}), &scene), (true, true, false));
+        assert_eq!(said(json!({"where": "Nga"}), &scene), (true, false, false));
+        assert_eq!(said(json!({"thing": "unsure"}), &scene), (true, true, true));
+        // Another thing is a fault however good it is said to be.
+        assert!(!said(json!({"thing": "no", "fit": 95}), &scene).0);
         let stands = Needed {
             stands: Some(true),
             ..scene.clone()
         };
-        assert!(said(json!({"lacks": "tàu ngầm"}), &stands).0);
         assert!(stands.told().contains("GẠCH CHÉO") && !scene.told().contains("ĐỨNG THAY"));
     }
 
@@ -6074,7 +6141,11 @@ mod tests {
             })
         };
         let right = vec![
-            said(true, None, "80, ", false),
+            // Neither right nor wrong by much: for who thinks longest, if any.
+            (said(true, None, "80, ", false)).map(|one| Verdict {
+                middling: true,
+                ..one
+            }),
             said(false, Some(Edge::TopRight), "40, ", true),
             said(false, None, "90, đô la, wrong place", false),
         ];
@@ -6405,9 +6476,11 @@ mod tests {
             }
             verdict(&told, scene).expect("said")
         };
-        // Nothing in the picture tells whose it is, and the name has another's.
+        // Nothing in the picture tells whose it is, and the name has another's:
+        // to be looked at again, not out.
         let other = scene("UAV Nga ở triển lãm", "", false);
-        assert!(!said("không rõ", "", &other).ok);
+        let unknown = said("không rõ", "", &other);
+        assert!(unknown.ok && unknown.doubt);
         assert!(said("Cuba", "", &other).ok, "the picture tells");
         // A town of ours, or whom it is about, or no country at all.
         assert!(
@@ -6420,10 +6493,6 @@ mod tests {
         );
         assert!(said("không rõ", "", &scene("Dạo phố lúc tối", "", false)).ok);
         assert!(said("không rõ", "", &scene("Mỹ ra tuyên bố", "", true)).ok);
-        // Against its name is a doubt, for one who thinks longer to settle:
-        // the news have many a scene that is not what they are called after.
-        let doubted = said("Cuba", "belied", &scene("Tàu gạo cập cảng", "", false));
-        assert!(doubted.ok && doubted.doubt && doubted.weak);
         // Of the whole video, or of this scene.
         assert!(said("Cuba", "veil", &other).spoilt && !said("Cuba", "veil", &other).ok);
         let old = said("Cuba", "old", &other);

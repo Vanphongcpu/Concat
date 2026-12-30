@@ -89,6 +89,23 @@ unmodified. The model is downloaded on demand and never bundled. Concat's
 own code computes its input features and decodes its output; no sherpa-onnx
 code is part of the app.
 
+## TinyASR
+
+Captions and narration in Vietnamese are heard by TinyASR
+(https://github.com/dkaraush/tinyasr), licensed under the Apache License,
+Version 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Its source, at
+commit c2e03f26442ab2e4b9e14c3919a85eede2f86d84 and unmodified, is in
+`src/patches/tinyasr` with its licence text. The weights it reads
+(https://huggingface.co/TelegramMessenger/TinyASR, Apache-2.0) and the Silero VAD
+network beside them (https://github.com/snakers4/silero-vad, MIT, Copyright
+(c) 2020-present Silero Team) are downloaded on demand and never bundled.
+
+`src/crates/concat-speech/assets/tinyasr/vi.mp3`, a minute of read
+Vietnamese that a newer version of those weights is tried on, is seven
+recordings of the FLEURS dataset (https://huggingface.co/datasets/google/fleurs,
+Google, CC-BY-4.0, https://creativecommons.org/licenses/by/4.0/legalcode),
+trimmed, evened in loudness and joined.
+
 ## Slint (GPL-3.0-only, or Royalty-free for commercial builds)
 
 The `concat` crate (`src/crates/concat`) builds against

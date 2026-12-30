@@ -151,6 +151,19 @@ trả lời; model có nhận ra hay không thì phải đo trên bài thật.
 - Bài thử thường dài 44 giây, cả bài nằm trong 45 giây đầu cấm tấm chữ, nên lúc có tấm chữ số lúc không. Nay bài dài hơn, đoạn có con số bắt đầu sau giây 45.
 - `rustfmt lib.rs` định dạng luôn mọi tệp con: xem `git status` ngay sau khi chạy, trả lại tệp không sửa.
 
+### Thấy ở bản 34 trên bài thật (45 %, kém bản 28; đã sửa ở bản 35, chưa đo lại)
+
+| Thấy gì | Vì sao | Cách làm đúng |
+|---|---|---|
+| 27 đoạn bị bỏ giữa chừng, thành chữ | Trần token đặt trong các vòng tìm: hết phần thì các vòng sau không chạy | Tiết kiệm bằng cách hỏi ít thứ thừa, không cắt vòng tìm của đoạn chưa có hình |
+| 6 tấm chữ có ảnh sai | Mượn ảnh đoạn bên cạnh mà không soi lại | Ảnh nào lên hình cũng phải được soi với đúng câu đó |
+| Cảnh đúng bị loại | Luật "thiếu chủ thể thì loại" áp cả khi AI chỉ không chắc | Không chắc thì hỏi model mạnh, không tự loại (`middling`) |
+| 13/13 tấm chữ không có ảnh (bản 32) | Ảnh bị app thêm viền đen lúc soi rồi bị loại vì viền đen; đoạn trên 7 giây luôn vẽ chữ không ảnh | Soi ảnh đúng khổ của nó (`look::as_it_is`); chữ luôn được đưa kèm ảnh |
+| Có 3 kiểu mà chỉ ra 1 (bản 32) | Tấm AI viết bị loại, lời đọc cắt vụn thay vào không có tiêu đề nên luôn rơi vào một kiểu | Hỏi lại AI kèm lý do; lời đọc cắt sẵn là cách cuối |
+| Chữ đo ra quá nhỏ (lúc làm mẫu) | Đo bề rộng khi chữ đang phóng to | Tắt chuyển động rồi mới đo |
+
+Thêm nhiều luật chặt một lúc mà không đo riêng từng luật thì không biết luật nào làm hỏng. Đổi cách chọn hình thì đo trên bài thật trước khi thêm luật tiếp.
+
 ## Chờ và chọn model
 
 - Một câu Flash quá 80 giây là app bỏ Flash 10 phút, dồn hết việc thường sang model chậm và đắt hơn, 31 phút mới xong 22 đoạn (bản 24).
