@@ -38,22 +38,16 @@ SCRIPT = (
 )
 # As an assistant cuts it, asked with the request the app gives: each line
 # says what it is shown by, and of what sort that is.
-# What is told by a number comes after 45 seconds: before that no words are up.
+# What is told by a number comes after 45 seconds: before that no words are up. A film
+# goes before it, or there would be three in a row that do not move.
 TABLE = (
-    "Bộ trưởng Quốc phòng Nhật Bản đã tới Hà Nội sáng nay, bắt đầu chuyến thăm chính thức Việt Nam kéo dài ba ngày liền theo lời mời. | "
-    "Bộ trưởng Quốc phòng Nhật Bản thăm Việt Nam | Japan defense minister visit Vietnam | SỰ KIỆN\n"
-    "Đoàn cũng ghé cảng Cát Lái, nơi hàng hóa Nhật Bản vào Việt Nam mỗi ngày, trước khi trở lại khách sạn ở trung tâm thành phố. | "
-    "cảng Cát Lái | Cat Lai port Vietnam | NƠI\n"
-    "Trong khi đó, bản thỏa thuận cũ giữa hai bên từ thập niên trước thì nay đã chính thức chấm dứt hẳn, sau nhiều năm. | "
-    "chấm dứt thỏa thuận cũ | old agreement ended | SỰ KIỆN\n"
-    "Những con tàu chở hàng cỡ lớn ngày đêm nối các bến cảng của hai nước, đưa máy móc sang bên này rồi chở nông sản và quần áo về. | "
-    "tàu chở hàng | cargo ship | VẬT\n"
-    "Những tờ tiền yên Nhật ấy rồi sẽ thành cầu, thành đường, thành những nhà máy sáng đèn ở khắp nơi trên cả hai đất nước. | "
-    "tiền yên Nhật | Japanese yen banknotes | VẬT\n"
-    "Kim ngạch thương mại giữa hai nước năm nay đã vượt bốn mươi sáu tỷ đô la Mỹ, cao nhất từ trước tới nay, theo ngành hải quan. | "
-    "kim ngạch Việt Nam Nhật Bản | Vietnam Japan trade | SỰ KIỆN\n"
-    "Cả hai bên đều muốn đưa con số ấy lên sáu mươi tỷ đô la trong vài năm tới. | "
-    "thương mại Việt Nam Nhật Bản | Vietnam Japan trade | SỰ KIỆN"
+    "Bộ trưởng Quốc phòng Nhật Bản đã tới Hà Nội sáng nay, bắt đầu chuyến thăm chính thức Việt Nam kéo dài ba ngày liền theo lời mời. | Bộ trưởng Quốc phòng Nhật Bản thăm Việt Nam | Japan defense minister visit Vietnam | SỰ KIỆN\n"
+    "Đoàn cũng ghé cảng Cát Lái, nơi hàng hóa Nhật Bản vào Việt Nam mỗi ngày, trước khi trở lại khách sạn ở trung tâm thành phố. | cảng Cát Lái | Cat Lai port Vietnam | NƠI\n"
+    "Trong khi đó, bản thỏa thuận cũ giữa hai bên từ thập niên trước thì nay đã chính thức chấm dứt hẳn, sau nhiều năm. | chấm dứt thỏa thuận cũ | old agreement ended | SỰ KIỆN\n"
+    "Những tờ tiền yên Nhật ấy rồi sẽ thành cầu, thành đường, thành những nhà máy sáng đèn ở khắp nơi trên cả hai đất nước. | tiền yên Nhật | Japanese yen banknotes | VẬT\n"
+    "Kim ngạch thương mại giữa hai nước năm nay đã vượt bốn mươi sáu tỷ đô la Mỹ, cao nhất từ trước tới nay, theo ngành hải quan. | kim ngạch Việt Nam Nhật Bản | Vietnam Japan trade | SỰ KIỆN\n"
+    "Những con tàu chở hàng cỡ lớn ngày đêm nối các bến cảng của hai nước, đưa máy móc sang bên này rồi chở nông sản và quần áo về. | tàu chở hàng | cargo ship | VẬT\n"
+    "Cả hai bên đều muốn đưa con số ấy lên sáu mươi tỷ đô la trong vài năm tới. | thương mại Việt Nam Nhật Bản | Vietnam Japan trade | SỰ KIỆN"
 )
 # The pictures the app tries models with, which anybody may use.
 EXAM = pathlib.Path(__file__).resolve().parents[3] / "src/crates/concat-host/assets/exam"
@@ -310,7 +304,7 @@ def media(cutter, folder):
     # Six things that look like nothing of one another, in turn: a scene that
     # looks like one that is up already is not laid.
     looks = ["testsrc2=s=640x360:r=25", "mandelbrot=s=640x360:r=25", "life=s=640x360:r=25:mold=10:ratio=0.3:death_color=#203080:life_color=#ffd060",
-             "sierpinski=s=640x360:r=25", "zoneplate=s=640x360:r=25:ku=512:kt=10", "color=c=#3070c0:s=640x360:r=25,drawgrid=w=106:h=106:t=14:c=orange"]
+             "sierpinski=s=640x360:r=25", "zoneplate=s=640x360:r=25:ku=512:kt=10,drawgrid=w=80:h=72:t=6:c=white", "color=c=#3070c0:s=640x360:r=25,drawgrid=w=106:h=106:t=14:c=orange"]
     source = (";".join(f"{look},trim=duration=6,setpts=PTS-STARTPTS,format=yuv420p[a{n}]" for n, look in enumerate((looks * 3)[:15]))
               + ";" + "".join(f"[a{n}]" for n in range(15)) + "concat=n=15,scale={}")
     sound = ["-f", "lavfi", "-i", "sine=f=330:d=90:r=48000"]
