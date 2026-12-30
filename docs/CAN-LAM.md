@@ -87,7 +87,6 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
 - [x] (Bản 30, chờ đo thật) Hết phần cho tấm chữ thì hình giống được quay lại, cách ít nhất 8 đoạn, tối đa 3 lần; video một căn phòng trùng 3 lần thì thôi cắt
 - [x] (Bản 30) Câu lập kế hoạch rớt cả hai model thì hỏi lại một lượt, chia đôi nhóm
 - [x] Đo bản 30 bằng bài thật: 56 % dùng được ngay, bản 28 là 61 %. Số ở `TIEN-DO.md`
-<<<<<<< Updated upstream
 - [x] (Bản 31, chờ đo thật) Theo đúng hẹn: lấy cách chọn hình của bản 28 làm gốc, giữ trang API, các sửa lỗi, bỏ hình trùng và không để đoạn trống (đã chốt 30/12)
 - [x] (Bản 31, chờ đo thật, người dùng dặn) Trang báo chỉ để xác nhận tin ở đoạn đầu: cả bài 1 đến 3 tờ. Phải là trần riêng cho trang báo; nay chỉ có trần chung 30 % cho báo và tấm chữ
 - [x] (Bản 31, chờ đo thật, người dùng dặn) Trang báo đã bôi vàng thì phải lại gần câu đó. Nay cột chữ rộng hay trang có khoảng trắng bên phải thì mức lại gần tính ra gần bằng 1 (`paged`, `column` trong `drawn.rs`); lại không đủ gần thì bỏ trang đó
@@ -97,17 +96,7 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
 - [x] (Bản 31, chờ đo thật) Nơi quay "không rõ" và hình không có thứ lời nhắc mà vẫn được 75 đến 85 điểm (đoạn 14, 23, 24); video đã loại 65 điểm lại được nhận 80 điểm 23 giây sau (đoạn 17)
 - [ ] (Bản 31, chưa làm) Ghép hai ảnh cạnh nhau trong một khung. Bản 31 mới có ảnh một tấm, có hoặc không gạch chéo
 - [ ] (Chờ người dùng) Đo bản 31 đúng bài cũ, thả giọng đọc vào trước khi bấm. Mục tiêu: hơn 61 % dùng được ngay, dưới 809 nghìn token, 29 phút
-- [ ] (Bản 31, người dùng dặn 30/12) Chấm lại AI. Sửa luật trước, rồi thêm vào đề 30 câu (`exam.rs`) các bẫy giống lỗi thật ở bản 30: hình không có thứ lời nhắc (14, 23, 24), đúng người sai dịp (7, 18, 29), cảnh quảng cáo lẫn vào (17), dính chữ; hỏi một hình hai lần xem điểm có nhảy không (đoạn 17: 65 rồi 80). Chỉ dùng ảnh được phép để trong kho công khai. Thi năm con: `kimi-k3.2-flash` (làm mốc), `gpt-6.1-terra`, `gpt-6.2-sol`, `gemini-3.8-flash`, `deepseek-v4.1-flash-1214` (hệ số ở shop ngày 30/12: 0,15; 0,75; 1,5; 2; 0,15; đọc lại trước khi thi). Người dùng tự bấm và tự đổi model. Hướng nên xét nếu con đắt chấm tốt hơn: con rẻ lọc trước, con tốt chỉ duyệt lần cuối những cảnh sắp được dùng
-=======
-- [ ] (Bản 31) Theo đúng hẹn: lấy cách chọn hình của bản 28 làm gốc, giữ trang API, các sửa lỗi, bỏ hình trùng và không để đoạn trống (đã chốt 30/12)
-- [ ] (Bản 31, người dùng dặn) Trang báo chỉ để xác nhận tin ở đoạn đầu: cả bài 1 đến 3 tờ. Phải là trần riêng cho trang báo; nay chỉ có trần chung 30 % cho báo và tấm chữ
-- [ ] (Bản 31, người dùng dặn) Trang báo đã bôi vàng thì phải lại gần câu đó. Nay cột chữ rộng hay trang có khoảng trắng bên phải thì mức lại gần tính ra gần bằng 1 (`paged`, `column` trong `drawn.rs`); lại không đủ gần thì bỏ trang đó
-- [ ] (Bản 31, người dùng dặn) Câu không có hình trực tiếp thì nghĩ hình thay thế: "cắt đứt quan hệ ngoại giao" tìm ảnh lãnh đạo hai nước gặp hoặc bắt tay, vẽ gạch chéo lên. Luật chung cho mọi chủ đề, không viết cứng tên nước
-- [ ] (Bản 31, người dùng dặn) Lấy ẢNH trong bài báo nhiều hơn là chụp TRANG báo; ảnh đứng trước tấm chữ
-- [ ] (Bản 31) Bước vẽ cuối bỏ qua trần: bản 30 vượt 42 giây, tấm chữ dài 13 đến 15,6 giây. Tấm chữ không quá 7 giây
-- [ ] (Bản 31) Nơi quay "không rõ" và hình không có thứ lời nhắc mà vẫn được 75 đến 85 điểm (đoạn 14, 23, 24); video đã loại 65 điểm lại được nhận 80 điểm 23 giây sau (đoạn 17)
 - [ ] (Bản 31, người dùng dặn 30/12) Chấm lại AI. Sửa luật trước, rồi thêm vào đề 30 câu (`exam.rs`) các bẫy giống lỗi thật ở bản 30: hình không có thứ lời nhắc (14, 23, 24), đúng người sai dịp (7, 18, 29), cảnh quảng cáo lẫn vào (17), dính chữ; hỏi một hình hai lần xem điểm có nhảy không (đoạn 17: 65 rồi 80). Chỉ dùng ảnh được phép để trong kho công khai. Người dùng muốn thi nhiều con hơn. Vòng 1, cả nhóm làm đề (hệ số ở shop ngày 30/12, đọc lại trước khi thi): `kimi-k3.2-flash` 0,15 (mốc), `gpt-6-sol` 1,5 (đang dùng), `gpt-6-luna` 0,3, `gpt-6.1-terra` 0,75, `gpt-6.2-sol` 1,5, `gemini-3.8-flash` 2, `grok-4.7` 2, `claude-haiku-5-5` 1,3, `claude-sonnet-5-6` 2, `deepseek-v4.1-flash-1214` 0,15, `glm-5.3-flash` 0,2, `minimax-m3.1-flash` 0,14, `mimo-v2.6-pro` 0,2, `step-5` 0,6, `hy4.1-flash` 0,001. Vòng 2, ba con khá nhất chấm lại đúng các cảnh sai và một số cảnh đúng của bản 30 ngay trên máy người dùng, hình không đưa vào kho công khai. Người dùng tự bấm và tự đổi model. Hướng nên xét nếu con đắt chấm tốt hơn: con rẻ lọc trước, con tốt chỉ duyệt lần cuối những cảnh sắp được dùng
->>>>>>> Stashed changes
 - [x] (Bản 30) Biểu tượng HBH trong app, file cài và lối tắt. Tên app: xem dòng dưới
 - [x] (Bản 31, đã viết, đi cùng bản kế tiếp) Đổi tên hiển thị thành HBHStudio: người dùng đã chốt. Cửa sổ, lối tắt, Cài đặt, trình cài đặt đổi tên; lối tắt cũ được dọn khi cài đè.
       Giữ nguyên: mã cài đặt, thư mục cài, thư mục dữ liệu, `concat.exe`, tên tệp cài (app tìm bản mới theo tên đó), thư mục dự án `Desktop/Concat`, tên dịch vụ Concat Hub và ghi công tác giả gốc.
