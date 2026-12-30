@@ -11,16 +11,19 @@ Mỗi luật phải có chỗ kiểm tự động. Luật nào chưa có thì gh
 
 | Luật | Trong mã | Kiểm tự động |
 |---|---|---|
-| Mở đầu tin tức phải có trang báo thật, bôi vàng | Bản 30: `paper_to_open`, có báo dù câu kế hoạch hỏng | `a_paper_opens_it_whatever_was_answered` và bài thử |
-| Sự kiện, số liệu: tìm báo trước khi tìm video lượt hai | Bản 30: trả lại như bản 28 | Bài thử: có trang báo |
+| Mở đầu tin tức phải có trang báo thật, bôi vàng và PHẢI lại gần câu đó | Có báo từ bản 30 (`paper_to_open`); lại gần: chưa, làm ở bản 31 | Có báo: `a_paper_opens_it_whatever_was_answered`. Lại gần: chưa có |
+| Trang báo chỉ 1 đến 3 tờ cả bài, chỉ ở đoạn đầu (chốt 30/12) | Chưa, bản 31 | Chưa có, phải thêm |
+| Tỷ lệ bài khoảng 5 phút: video đúng sự kiện 55–65 %, ảnh 25–35 %, tấm chữ tối đa 10 % và mỗi tấm không quá 7 giây (chốt 30/12) | Chưa, bản 31 | Chưa có, phải thêm |
+| Sau đoạn đầu: video → ảnh (ảnh trong bài báo) → ảnh ghép nói cùng ý → tấm chữ; câu có số liệu cũng vậy (chốt 30/12) | Chưa, bản 31 | Chưa có, phải thêm |
+| ~~Sự kiện, số liệu: tìm báo trước khi tìm video lượt hai~~ Bỏ từ 30/12, thay bằng luật trên | | |
 | Hình trùng chỉ giữ một, so bằng HÌNH chứ không bằng mã video | Bản 30: `eye::Look`, `up_already` | `two_who_are_named_are_told_apart_by_more`; ngưỡng đo trên 234 ảnh |
-| Trùng thì thay bằng video khác, trang báo, rồi mới tới ảnh chữ | Bản 30: `paper_by_words` sau lượt `Same` | Chờ đo trên bài thật |
+| Trùng thì thay bằng video khác, ảnh, ảnh ghép, rồi mới tới tấm chữ | Bản 30 còn thay bằng trang báo (`paper_by_words`), bản 31 bỏ | Chưa có |
 | Ảnh tự tạo đủ kiểu: câu lớn, con số, danh sách, mốc ngày | Bản 30: thẻ dài không còn bị ép về kiểu chạy chữ khi có ảnh nối sau | Bài thử: có thẻ con số |
 | Không đoạn nào trống | Bản 30: `Card::spoken` tới 14 dòng, chữ lặp còn hơn trống | `a_long_passage_of_short_clauses…` và bài thử |
 | Một video tối đa 3 đến 4 lần, kênh nên tránh không bao giờ dùng | Có từ trước | Có |
 | Không sai người, sai nước, sai việc; trích báo đúng nguyên văn | Có từ trước | Một phần, do model chấm |
 
-Bản 30 đo trên bài thật mà không hơn bản 28 (61 % đoạn dùng được ngay) thì quay về cách chọn hình của bản 28, chỉ giữ trang API và các sửa lỗi.
+Bản 30 đo được 56 %, không hơn bản 28 (61 %). Người dùng chốt ngày 30/12: bản 31 lấy cách chọn hình của bản 28 (`bc33162`) làm gốc, giữ trang API, các sửa lỗi, bỏ hình trùng và không để đoạn trống.
 
 ## Bản 28 (đã phát hành 29/12/2026, thử trên Windows đạt hết, đã đo bằng bài thật)
 
@@ -84,7 +87,7 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
 - [x] (Bản 30, chờ đo thật) Hết phần cho tấm chữ thì hình giống được quay lại, cách ít nhất 8 đoạn, tối đa 3 lần; video một căn phòng trùng 3 lần thì thôi cắt
 - [x] (Bản 30) Câu lập kế hoạch rớt cả hai model thì hỏi lại một lượt, chia đôi nhóm
 - [x] Đo bản 30 bằng bài thật: 56 % dùng được ngay, bản 28 là 61 %. Số ở `TIEN-DO.md`
-- [ ] (Bản 31) Theo đúng hẹn: lấy cách chọn hình của bản 28 làm gốc, giữ trang API, các sửa lỗi; đề xuất giữ thêm bỏ hình trùng và không để đoạn trống vì đo thấy tốt hơn
+- [ ] (Bản 31) Theo đúng hẹn: lấy cách chọn hình của bản 28 làm gốc, giữ trang API, các sửa lỗi, bỏ hình trùng và không để đoạn trống (đã chốt 30/12)
 - [ ] (Bản 31, người dùng dặn) Trang báo chỉ để xác nhận tin ở đoạn đầu: cả bài 1 đến 3 tờ. Phải là trần riêng cho trang báo; nay chỉ có trần chung 30 % cho báo và tấm chữ
 - [ ] (Bản 31, người dùng dặn) Trang báo đã bôi vàng thì phải lại gần câu đó. Nay cột chữ rộng hay trang có khoảng trắng bên phải thì mức lại gần tính ra gần bằng 1 (`paged`, `column` trong `drawn.rs`); lại không đủ gần thì bỏ trang đó
 - [ ] (Bản 31, người dùng dặn) Câu không có hình trực tiếp thì nghĩ hình thay thế: "cắt đứt quan hệ ngoại giao" tìm ảnh lãnh đạo hai nước gặp hoặc bắt tay, vẽ gạch chéo lên. Luật chung cho mọi chủ đề, không viết cứng tên nước
