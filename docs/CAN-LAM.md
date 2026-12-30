@@ -83,7 +83,14 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
       Thử trước: cùng một bài cho hai model chia, so chỗ cắt câu, từ khóa, tên nước. Phải có đường lui sang model việc thường: model mạnh viết dài hay chậm (bản 26 từng kẹt ở bước này)
 - [x] (Bản 30, chờ đo thật) Hết phần cho tấm chữ thì hình giống được quay lại, cách ít nhất 8 đoạn, tối đa 3 lần; video một căn phòng trùng 3 lần thì thôi cắt
 - [x] (Bản 30) Câu lập kế hoạch rớt cả hai model thì hỏi lại một lượt, chia đôi nhóm
-- [ ] Khi đo bản 30 bằng bài thật: đếm số tấm chữ, số nhóm hình trùng, số trang báo, so với bản 28 trên cùng bài
+- [x] Đo bản 30 bằng bài thật: 56 % dùng được ngay, bản 28 là 61 %. Số ở `TIEN-DO.md`
+- [ ] (Bản 31) Theo đúng hẹn: lấy cách chọn hình của bản 28 làm gốc, giữ trang API, các sửa lỗi; đề xuất giữ thêm bỏ hình trùng và không để đoạn trống vì đo thấy tốt hơn
+- [ ] (Bản 31, người dùng dặn) Trang báo chỉ để xác nhận tin ở đoạn đầu: cả bài 1 đến 3 tờ. Phải là trần riêng cho trang báo; nay chỉ có trần chung 30 % cho báo và tấm chữ
+- [ ] (Bản 31, người dùng dặn) Trang báo đã bôi vàng thì phải lại gần câu đó. Nay cột chữ rộng hay trang có khoảng trắng bên phải thì mức lại gần tính ra gần bằng 1 (`paged`, `column` trong `drawn.rs`); lại không đủ gần thì bỏ trang đó
+- [ ] (Bản 31, người dùng dặn) Câu không có hình trực tiếp thì nghĩ hình thay thế: "cắt đứt quan hệ ngoại giao" tìm ảnh lãnh đạo hai nước gặp hoặc bắt tay, vẽ gạch chéo lên. Luật chung cho mọi chủ đề, không viết cứng tên nước
+- [ ] (Bản 31, người dùng dặn) Lấy ẢNH trong bài báo nhiều hơn là chụp TRANG báo; ảnh đứng trước tấm chữ
+- [ ] (Bản 31) Bước vẽ cuối bỏ qua trần: bản 30 vượt 42 giây, tấm chữ dài 13 đến 15,6 giây. Tấm chữ không quá 7 giây
+- [ ] (Bản 31) Nơi quay "không rõ" và hình không có thứ lời nhắc mà vẫn được 75 đến 85 điểm (đoạn 14, 23, 24); video đã loại 65 điểm lại được nhận 80 điểm 23 giây sau (đoạn 17)
 - [x] (Bản 30) Biểu tượng HBH trong app, file cài và lối tắt. Tên app: xem dòng dưới
 - [x] (Bản 31, đã viết, đi cùng bản kế tiếp) Đổi tên hiển thị thành HBHStudio: người dùng đã chốt. Cửa sổ, lối tắt, Cài đặt, trình cài đặt đổi tên; lối tắt cũ được dọn khi cài đè.
       Giữ nguyên: mã cài đặt, thư mục cài, thư mục dữ liệu, `concat.exe`, tên tệp cài (app tìm bản mới theo tên đó), thư mục dự án `Desktop/Concat`, tên dịch vụ Concat Hub và ghi công tác giả gốc.

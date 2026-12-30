@@ -223,6 +223,8 @@ trả lời; model có nhận ra hay không thì phải đo trên bài thật.
   ảnh thì trùng một lần là thôi.
 - (Bắt được khi thử bản 30, đã sửa) Loại hình trùng gắt quá thì ngược lại thành một dãy tấm chữ: 75/80 đoạn của bài thử (YouTube bị chặn, phim giả ít kiểu). Giờ khi tấm chữ
   hết phần thời lượng thì cho hình giống quay lại, cách ít nhất 8 đoạn và tối đa 3 lần. Khi đo bài thật phải đếm cả số tấm chữ, không chỉ số hình trùng.
+- (Bản 30, chưa sửa) Quá nhiều trang báo: 9 trang, có lúc 40 giây liền toàn nền trắng. Sửa "không có báo" bằng cách mở cho mọi đoạn mà không đặt trần riêng cho trang báo. Thêm nguồn hình nào cũng phải kèm trần cho nguồn đó.
+- (Bản 30, chưa sửa) Trang báo bôi vàng nhưng không lại gần, chữ quá nhỏ để đọc (đoạn 5, 9).
 - (Bản 29, bản 30 trả lại như cũ) Đẩy trang báo của đoạn sự kiện ra sau video: trái với luật "tin thì ưu tiên báo". Không đổi thứ tự mà người dùng đã chốt.
 - (Bản 29, bản 30 đã sửa) Một đoạn trống 14,9 giây: lời đọc nhiều hơn 8 vế thì `Card::spoken` trả về rỗng, và cả 3 video tìm được bị loại vì sai thời gian, rồi không có gì thế vào.
 - (Bản 29, bản 30 đã sửa) Cảnh bị cắt mất đầu được ghi là "gần đạt" dù còn sai nước, sai cờ. Vì thế video tàu chiến bị loại hai lần cho một đoạn, lần sau vẫn được nhận cho chính đoạn đó.
