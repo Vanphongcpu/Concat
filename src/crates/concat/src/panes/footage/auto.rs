@@ -2447,7 +2447,7 @@ impl Sieve<'_> {
             let was = first.details.video.id.clone();
             (self.tell)(ScriptMsg::Reviewed(self.run, task.id, was, settled));
         }
-        let doubted = self.seen_again(asker, doubted)?;
+        let mut doubted = self.seen_again(asker, doubted)?;
         // Not the first of them: those that are up longest, all over it.
         let lasts: Vec<(i32, f64)> = (placed.iter())
             .filter(|(task, _)| doubted.iter().any(|(id, ..)| *id == task.id))

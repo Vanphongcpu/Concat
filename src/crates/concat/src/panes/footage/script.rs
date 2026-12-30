@@ -640,6 +640,7 @@ impl FootagePane {
                             signs: passage.signs.clone(),
                             never: passage.never.clone(),
                             level: passage.level,
+                            own: false,
                             seconds: passage.seconds,
                         },
                         scenes: (first.into_iter())
