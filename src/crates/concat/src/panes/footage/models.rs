@@ -702,7 +702,7 @@ fn own_words(base: &str, one: &Judged, times: Option<f64>) -> String {
         return format!("{}: {}", one.model, super::keys::sold_words(base, why));
     }
     let none = |held: &[usize]| match held {
-        [] => "0".to_owned(),
+        [] => t("footage.ownNone"),
         held => listed(held),
     };
     let faults = one.let_through.len() + one.turned_down.len() + one.unsaid.len();
@@ -803,6 +803,30 @@ mod tests {
         assert_eq!(numbers("7, 14 và 18; đoạn 7, 0"), [7, 14, 18]);
         assert!(numbers("chưa rõ").is_empty());
         assert_eq!(listed(&[7, 14]), "7, 14");
+    }
+
+    #[test]
+    fn whatever_the_page_says_is_in_the_languages() {
+        let whole = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let read = |path: &std::path::Path| std::fs::read_to_string(path).expect("a file");
+        let said = read(&whole.join("locales/en.json"));
+        let mut lacking = Vec::new();
+        for folder in ["src/panes", "src/panes/footage", "ui/workspace"] {
+            for entry in std::fs::read_dir(whole.join(folder)).expect("a folder") {
+                let path = entry.expect("an entry").path();
+                if !path.is_file() {
+                    continue;
+                }
+                for part in read(&path).split("\"footage.").skip(1) {
+                    let name = part.split('"').next().unwrap_or_default();
+                    let is_key = !name.is_empty() && name.chars().all(char::is_alphanumeric);
+                    if is_key && !said.contains(&format!("\"footage.{name}\":")) {
+                        lacking.push(name.to_owned());
+                    }
+                }
+            }
+        }
+        assert!(lacking.is_empty(), "nobody says {lacking:?}");
     }
 
     #[test]

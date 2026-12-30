@@ -378,11 +378,13 @@ impl FootagePane {
                     let google = key.base.is_empty();
                     let mut told = Vec::new();
                     if google {
-                        told.push(t(if key.paid {
-                            "footage.aiPaid"
+                        // Each by itself: what is not written as one is taken
+                        // out of the languages as said by nobody.
+                        told.push(if key.paid {
+                            t("footage.aiPaid")
                         } else {
-                            "footage.aiFree"
-                        }));
+                            t("footage.aiFree")
+                        });
                     } else if let Some(key) = studio.prefs.opens(key) {
                         told.extend(key.models().into_iter().map(str::to_owned));
                     } else {

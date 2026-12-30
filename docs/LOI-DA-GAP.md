@@ -97,6 +97,8 @@ trả lời; model có nhận ra hay không thì phải đo trên bài thật.
 - AI trả lời "không có" vào ô hình thay thế: app coi chữ "không có" là một hình cần tìm. Ô tùy chọn nào AI điền cũng phải lọc các câu trả lời kiểu này.
 - Dịch mã trong lúc bài thử trọn app đang chạy: máy cạn bộ nhớ, cửa sổ app đứng 37 giây, bài thử báo hỏng oan. Máy 16 GB thì hai việc này phải lần lượt.
 - Ảnh giả trong bài thử vẽ bằng máy: AI nhìn hình có sẵn trong app thấy không giống lời thì loại, đúng việc của nó. Ảnh để thử phải là ảnh thật của thứ cần thử.
+- Chữ "miễn phí" và "trả tiền" dưới khóa biến thành mã `footage.aiFree`: `scripts/locales.py` xóa chữ nào không viết thẳng trong `t("…")`, mà chỗ này viết `t(if … )`. Mỗi chữ phải
+  có `t("…")` riêng. Bài kiểm tra `whatever_the_page_says_is_in_the_languages` giữ việc này. Sau mỗi lần sửa chữ phải soi ảnh chụp app.
 - Tệp môi trường đặt biến một chữ (`S`) đè lên biến của lệnh đang chạy, bài thử tìm nhầm thư mục. Đặt tên biến dài và riêng.
 
 ## Chờ và chọn model

@@ -1028,11 +1028,11 @@ impl FootagePane {
         if keys.is_empty() || text.trim().is_empty() {
             let none = studio.prefs.ai_keys.is_empty();
             let why = if none {
-                "footage.geminiNoKey"
+                t("footage.geminiNoKey")
             } else {
-                "footage.keysOff"
+                t("footage.keysOff")
             };
-            let note = tf("footage.geminiDidNot", &[&t(why)]);
+            let note = tf("footage.geminiDidNot", &[&why]);
             self.cut_as(script::passages(&text), note, studio);
             return;
         }

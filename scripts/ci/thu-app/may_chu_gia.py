@@ -276,20 +276,15 @@ def gemini(port, log):
             # the first times: a head goes with them, but for the last time.
             told = [part["text"] for part in parts if part.get("text", "").startswith("CẢNH DUYỆT")]
             films = ["Lấy từ" in one for one in told] + [False] * sheets
-            covered = [part["inlineData"]["data"] == TITLED for part in parts if "inlineData" in part] + [False] * sheets
+            covered = [TITLED in str(part["inlineData"]) for part in parts if "inlineData" in part] + [False] * sheets
             left = WORDED["left"]
-            # The number has no photograph of its own: each is turned down once,
-            # and is right under the words after that.
-            seen = []
-            for one in told:
-                named = re.search(r"Lấy từ[^:]*: (.*)", one)
-                photo = ("sáu mươi tỷ" in one, named[1] if named else "")
-                seen.append(photo[0] and photo not in ONCE)
-                ONCE.add(photo)
+            # The number has no photograph of its own, and one is right under
+            # the words: only what is offered by itself is told of a channel.
+            seen = ["sáu mươi tỷ" in one and "(kênh" in one for one in told]
             if any(films):
                 WORDED["left"] = max(0, left - 1)
             return "CHECK", [
-                {"n": n + 1, "as_seen": "hai đoàn", "reads": "", "named": "", "thing": "yes", "deed": "none", "fit": 80, "ok": not (n < len(told) and (re.search(WRONG, told[n]) or seen[n] or covered[n])), "logo": "top-right" if n == 0 else "none",
+                {"n": n + 1, "as_seen": "hai đoàn", "reads": "", "named": "", "thing": "yes", "deed": "none", "fit": 80, "ok": not (n < len(told) and (re.search(WRONG, told[n]) or n < len(seen) and seen[n] or covered[n])), "logo": "top-right" if n == 0 else "none",
                  "band": "bottom" if left and films[n] else "none", "size": 14 if left and films[n] else 0, "cuts": left > 1}
                 for n in range(sheets)
             ]
@@ -401,9 +396,8 @@ BUSY = {"left": 0}
 WRONG = "Su-35|cảnh quay thật|phụt lửa|Hàn Quốc|Bộ trưởng Quốc phòng Nga lên tiếng|tàu sân bay Hornet|nhìn không rời|honors teachers|tàu cá|Nuclear submarine"
 # Two are of the same words, and what is over one of them tells.
 TITLED = base64.b64encode((pathlib.Path(__file__).resolve().parents[3] / "src/crates/concat-host/assets/exam/titled.jpg").read_bytes()).decode()
-# What is said of what no film shows; and the photographs turned down for one.
+# What is said of what no film shows.
 UNSEEN = "sáu mươi tỷ|chấm dứt"
-ONCE = set()
 # Which picture is right for what is said there; none for the rest.
 RIGHT = {"SR-71": 1, "hạ cánh": 10, "Phi hành gia": 11, "màu xám": 9, "cánh quạt": 12, "đường ray": 6, "Quảng trường Đỏ": 2}
 # What the shop sells, and how many tokens of the key one of each takes.
