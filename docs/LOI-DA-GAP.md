@@ -45,6 +45,7 @@ Bản 28 (29/12/2026): đủ các ô. Kiểm tra mã 313 + 84 + 354 đạt; bài
 | 35 đoạn mà chỉ 5 cặp câu tìm, video ra giống nhau | Câu tìm theo chủ đề, không theo cảnh | Bản 34: câu tìm riêng; `a_scene_is_looked_for_by_its_own_words_where_it_has_them` |
 | Hình đúng một nửa cũng bị loại | Người nói và nơi được nhắc gộp chung một đoạn, đòi có cả hai | Bản 34: `who_speaks_and_the_place_spoken_of_are_two_pictures`; nhiều tên thì đúng một là đủ |
 | Cảnh 95 điểm bị loại vì khúc cuối đen | Chỉ dò cảnh khác trong 0,8 giây ở mép; đen dài hơn thì cả ba khung đều đen nên không thấy | Bản 34: đo khúc đen tới khi hết rồi dời đúng chừng đó, một lần; `a_black_end_is_moved_out_of_once` |
+| Một câu nói hai thứ của cùng một nước chỉ ra một hình | Chỉ tách khi khác người hay khác nước; câu ngắn thì bị gộp | Bản 34: `a_scene_of_two_things_comes_back_as_two`, `a_sentence_of_two_things_is_parted_where_it_turns` |
 | Một chỗ của video bị cắt lại tới 23 lần cho một đoạn | Bị trùng thì chỉ nhớ để trừ điểm | Bản 34: `was_double` bỏ hẳn chỗ đó cho tới khi mở lại (chưa có bài kiểm tự động riêng) |
 | Mở bài kể chuyến thăm mà ra cảnh bàn phím, điện thoại | Lời chào, câu bình luận bị coi là "vật", lấy phim kho | Câu nằm trong chuyện nào thì là SỰ KIỆN của chuyện đó. SỰ KIỆN không bao giờ lấy phim Pixabay |
 | Quá nhiều Pixabay (43/57 cảnh ở bản 17) | Pixabay chạy đầu tiên, được tới 70% bài | Tìm video đúng sự kiện trước; phim kho nhiều nhất khoảng 34% (`SIGNS`) |

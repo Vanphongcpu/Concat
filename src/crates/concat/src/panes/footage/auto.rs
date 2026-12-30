@@ -647,6 +647,8 @@ const SPAN: f64 = 300.0;
 /// 1.27 million. What is left of them is parted among the passages that are
 /// still open, all over the narration; see [`share`].
 const TOKENS: f64 = 820_000.0;
+/// How much of them is kept for the whole to be looked over at the end.
+const KEPT: f64 = 0.1;
 /// What a passage takes in a round, in tokens and in seconds, where none was
 /// measured yet.
 const A_PASSAGE: (f64, f64) = (14_000.0, 30.0);
@@ -984,6 +986,8 @@ fn by_sight(
         placed: Mutex::default(),
         begun: Instant::now(),
         spent: gemini::spent(),
+        known: Mutex::default(),
+        counts: Default::default(),
         each: Mutex::new(A_PASSAGE),
         longer: (asker.told / SPAN).max(1.0).sqrt(),
         asked: Mutex::default(),
@@ -1129,7 +1133,7 @@ fn by_sight(
             // What is left goes to passages all over it: with one end for all
             // of them whatever is told last had only words.
             let lasts = lasting(&open);
-            let few = share(&lasts, sieve.affords());
+            let few = share(&lasts, sieve.affords(KEPT));
             log::info!(
                 "footage: another round for {} of {} passages, {:?}",
                 few.len(),
@@ -1229,6 +1233,14 @@ fn by_sight(
         asker.told
     );
     log::info!("footage: shown by {}", sieve.came().told());
+    let count = |nth: usize| sieve.counts[nth].load(Ordering::Relaxed);
+    log::info!(
+        "footage: {} cut, {} of them would do and {} looked like another; {} more were known to before they were cut",
+        count(0),
+        count(1),
+        count(2),
+        count(3)
+    );
     log::info!(
         "footage: YouTube was searched {} times, and channels of it {} times",
         asker.asked[0].load(Ordering::Relaxed),
@@ -1557,6 +1569,11 @@ struct Sieve<'a> {
     begun: Instant,
     /// What the questions took before it began.
     spent: u64,
+    /// What each place that was cut looked like, by its video.
+    known: Mutex<HashMap<String, Vec<(f64, Look)>>>,
+    /// How many were cut, would do, looked like another, and were known to
+    /// before they were cut.
+    counts: [AtomicUsize; 4],
     /// What a passage took in the last round, in tokens and in seconds.
     each: Mutex<(f64, f64)>,
     longer: f64,
@@ -1769,10 +1786,71 @@ fn overview(placed: &[(Task, Settled)]) -> Vec<gemini::Placed> {
         .collect()
 }
 
+/// Why the pictures of a scene that is up are looked at once more, the dearest
+/// to be wrong about first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Risk {
+    /// It was turned down and is up for want of another.
+    Known,
+    /// The whole was found to be wrong with it.
+    Doubted,
+    /// Only a small model saw it.
+    Unsure,
+    /// It shows something else than its passage asked for.
+    Steered,
+}
+
+/// What of that there is with a passage; none for words and pages, which are
+/// not pictures of anything, and for what was seen to be right.
+fn risk_of(task: &Task, first: &Chosen, more: &[Chosen], doubted: bool) -> Option<Risk> {
+    let drawn = |one: &Chosen| {
+        let still = one.details.video.still.as_ref();
+        still.is_some_and(|still| still.card.is_some())
+    };
+    if drawn(first) || more.iter().any(drawn) {
+        return None;
+    }
+    let known = [t("footage.fitNearly"), t("footage.fitArchive")];
+    if !first.sure && known.contains(&first.why) {
+        Some(Risk::Known)
+    } else if doubted {
+        Some(Risk::Doubted)
+    } else if !first.sure || more.iter().any(|one| !one.sure) {
+        Some(Risk::Unsure)
+    } else if task.steered {
+        Some(Risk::Steered)
+    } else {
+        None
+    }
+}
+
+/// `most` of `all`, as far apart as they are.
+fn a_few<T>(all: Vec<T>, most: usize) -> Vec<T> {
+    let count = all.len();
+    if count <= most {
+        return all;
+    }
+    let taken: Vec<usize> = (0..most)
+        .map(|nth| (2 * nth + 1) * count / (2 * most))
+        .collect();
+    (all.into_iter().enumerate())
+        .filter(|(nth, _)| taken.contains(nth))
+        .map(|(_, one)| one)
+        .collect()
+}
+
 /// Those of `open` by their numbers, and for how long each is told.
 fn lasting(open: &[Open]) -> Vec<(i32, f64)> {
     let mut lasts: Vec<(i32, f64)> = (open.iter())
-        .map(|one| (one.task.id, one.task.sought.seconds))
+        .map(|one| {
+            // How it opens is what whoever watches stays for.
+            let weight = if one.task.front || one.task.opens {
+                2.0
+            } else {
+                1.0
+            };
+            (one.task.id, one.task.sought.seconds * weight)
+        })
         .collect();
     lasts.sort_by_key(|(id, _)| *id);
     lasts
@@ -2107,6 +2185,25 @@ impl Sieve<'_> {
         gemini::spent().saturating_sub(self.spent) as f64 > TOKENS * self.longer
     }
 
+    /// Whether they will have, with what those at work now are still to ask.
+    fn dear_with(&self, at_work: usize) -> bool {
+        let (each, _) = *self.each.lock().unwrap_or_else(PoisonError::into_inner);
+        let spent = gemini::spent().saturating_sub(self.spent) as f64;
+        spent + at_work as f64 * each > TOKENS * (1.0 - KEPT) * self.longer
+    }
+
+    /// Which passage is shown already by what is at `place`, as far as that was
+    /// cut before for any passage: it need not be fetched to be seen again.
+    fn known_double(&self, one: &Open, place: (&str, f64)) -> Option<i32> {
+        const NEAR: f64 = 0.7;
+        let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        let look = (known.get(place.0)?.iter()).find(|(at, _)| (at - place.1).abs() < NEAR)?;
+        let look = look.1.clone();
+        drop(known);
+        let how = (self.again(), self.doubled(one.task.id));
+        Self::up_already(&self.shown(), one, place, &look, how)
+    }
+
     /// Keeps in mind what a round took for each of its `count` passages.
     fn took(&self, count: usize, tokens: u64, time: std::time::Duration) {
         // One or two say little of the others.
@@ -2119,11 +2216,12 @@ impl Sieve<'_> {
 
     /// For how many passages there are tokens and time left, each taking what
     /// one took in the last round.
-    fn affords(&self) -> usize {
+    /// With `kept` of them left for later.
+    fn affords(&self, kept: f64) -> usize {
         let each = *self.each.lock().unwrap_or_else(PoisonError::into_inner);
         let spent = gemini::spent().saturating_sub(self.spent) as f64;
         affordable(
-            TOKENS * self.longer - spent,
+            TOKENS * (1.0 - kept) * self.longer - spent,
             LAST_LOT * 60.0 * self.longer - self.begun.elapsed().as_secs_f64(),
             each,
         )
@@ -2349,12 +2447,13 @@ impl Sieve<'_> {
             let was = first.details.video.id.clone();
             (self.tell)(ScriptMsg::Reviewed(self.run, task.id, was, settled));
         }
+        let doubted = self.seen_again(asker, doubted)?;
         // Not the first of them: those that are up longest, all over it.
         let lasts: Vec<(i32, f64)> = (placed.iter())
             .filter(|(task, _)| doubted.iter().any(|(id, ..)| *id == task.id))
             .map(|(task, _)| (task.id, task.sought.seconds))
             .collect();
-        let few = share(&lasts, self.affords().min(CHANGED - changed));
+        let few = share(&lasts, self.affords(0.0).min(CHANGED - changed));
         doubted.retain(|(id, ..)| few.contains(id));
         let more = !doubted.is_empty();
         self.sought_again(asker, doubted)?;
@@ -2402,6 +2501,165 @@ impl Sieve<'_> {
                 (self.tell)(ScriptMsg::Reviewed(self.run, task.id, was, settled));
             }
         }
+    }
+
+    /// Has the pictures themselves looked at where there is reason to: a scene
+    /// the whole was found to be wrong with, one that only a small model saw,
+    /// and one that shows something else than its passage asked for. The rest
+    /// were seen when they were cut. Gives back what is to be looked for anew:
+    /// what is right all the same is not.
+    fn seen_again(
+        &self,
+        asker: &mut Asker,
+        doubted: Vec<(i32, String, String)>,
+    ) -> Result<Vec<(i32, String, String)>, Failed> {
+        /// How many are looked at, all of them in one or two questions.
+        const SEEN: usize = 10;
+        if self.late(MENDED) {
+            return Ok(doubted);
+        }
+        let placed: Vec<(Task, Settled)> = (self.placed.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect();
+        let mut asked: Vec<(Risk, &(Task, Settled))> = Vec::new();
+        let mut wrong = Vec::new();
+        for one in &placed {
+            let Settled::Found(first, more, _) = &one.1 else {
+                continue;
+            };
+            let doubt = doubted.iter().any(|(id, ..)| *id == one.0.id);
+            match risk_of(&one.0, first, more, doubt) {
+                // What is the matter with it was seen as it was cut.
+                Some(Risk::Known) => {
+                    wrong.push((one.0.id, first.details.video.id.clone(), first.why.clone()));
+                }
+                Some(risk) => asked.push((risk, one)),
+                None => {}
+            }
+        }
+        // The dearest to be wrong about first.
+        asked.sort_by_key(|(risk, (task, _))| (*risk, task.id));
+        asked.truncate(SEEN);
+        let mut scenes = Vec::new();
+        let mut plain = Vec::new();
+        let mut of = Vec::new();
+        for (risk, (task, settled)) in asked {
+            let Settled::Found(first, more, _) = settled else {
+                continue;
+            };
+            let count = 1 + more.len();
+            let mut shown = Vec::new();
+            for chosen in std::iter::once(first).chain(more) {
+                let length = chosen.details.video.duration;
+                let span = super::script::span(chosen.at, task.sought.seconds, count, length);
+                // It is on the disk since it was chosen.
+                let Ok((path, _)) = super::cut_here(asker, &chosen.details, span) else {
+                    continue;
+                };
+                let all = frames(&path, !chosen.still());
+                shown.extend(a_few(all, if risk == Risk::Steered { 1 } else { 3 }));
+            }
+            halted(asker)?;
+            let Some(sheet) = look::strip(&shown) else {
+                continue;
+            };
+            let mut scene = gemini::Needed {
+                from: called(&first.details),
+                ..needed(task)
+            };
+            // What it asked for itself will do as well as what it was told to.
+            let own = (self.asked.lock().unwrap_or_else(PoisonError::into_inner))
+                .get(&task.id)
+                .map(|one| one.own.see.clone())
+                .unwrap_or_default();
+            if task.steered && !own.is_empty() && own != scene.see {
+                scene.see = format!("{}; hoặc {own}", scene.see);
+            }
+            scenes.push((scene, sheet));
+            plain.push((
+                worded(task),
+                shown.into_iter().map(|(_, frame)| frame).collect(),
+            ));
+            of.push((task.id, first.details.video.id.clone()));
+        }
+        let mut doubted = doubted;
+        if !scenes.is_empty() {
+            log::info!("footage: {} scenes are looked at once more", scenes.len());
+            let said = match self.judged(asker, &scenes, &plain) {
+                Ok(said) => said,
+                Err(None) => return Err(None),
+                // The whole is there: this was to make it better.
+                Err(Some(why)) => {
+                    log::warn!("footage: not looked at once more: {why}");
+                    return Ok(doubted);
+                }
+            };
+            for ((id, video), said) in of.into_iter().zip(said) {
+                log::info!(
+                    "footage: passage {id}: {video} once more, {}: {}",
+                    if said.ok { "right" } else { "not right" },
+                    said.seen
+                );
+                // Nobody who can tell saw it: as it was.
+                if !said.sure {
+                    continue;
+                }
+                doubted.retain(|(of, ..)| *of != id);
+                if said.ok {
+                    self.vouched(id);
+                } else {
+                    self.marked_unsure(id, &said.seen);
+                    doubted.push((id, video, said.seen));
+                }
+            }
+        }
+        for one in wrong {
+            if !doubted.iter().any(|(id, ..)| *id == one.0) {
+                doubted.push(one);
+            }
+        }
+        Ok(doubted)
+    }
+
+    /// Takes the mark off a passage that only a small model saw, now that
+    /// another did; what the whole was found to be wrong with keeps it.
+    fn vouched(&self, id: i32) {
+        self.told_anew(id, |first| {
+            if first.sure || first.why.contains(" · ") {
+                return false;
+            }
+            first.sure = true;
+            true
+        });
+    }
+
+    fn marked_unsure(&self, id: i32, why: &str) {
+        self.told_anew(id, |first| {
+            first.sure = false;
+            first.why = format!("{} · {why}", first.why);
+            true
+        });
+    }
+
+    /// Changes what is told of passage `id`, and not what is up; `change` says
+    /// whether it did.
+    fn told_anew(&self, id: i32, change: impl FnOnce(&mut Chosen) -> bool) {
+        let mut placed = self.placed.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((_, settled)) = placed.get_mut(&id) else {
+            return;
+        };
+        let Settled::Found(first, ..) = settled else {
+            return;
+        };
+        if !change(first) {
+            return;
+        }
+        let was = first.details.video.id.clone();
+        let settled = settled.clone();
+        drop(placed);
+        (self.tell)(ScriptMsg::Reviewed(self.run, id, was, settled));
     }
 
     /// Looks once more for passages whose scene the whole was found to be
@@ -3335,12 +3593,13 @@ impl Sieve<'_> {
         // And whether it was put off before: once is enough.
         let waiting: VecDeque<_> = lots(topics).into_iter().map(|lot| (lot, false)).collect();
         let waiting = Mutex::new(waiting);
+        let at_work = AtomicUsize::new(0);
         let lacking = Mutex::new(Vec::new());
         let ends: Vec<(Result<(), Failed>, Vec<String>)> = std::thread::scope(|scope| {
             let hands: Vec<_> = (0..lanes(asker))
                 .map(|_| {
                     let mut asker = asker.clone();
-                    let (waiting, lacking) = (&waiting, &lacking);
+                    let (waiting, lacking, at_work) = (&waiting, &lacking, &at_work);
                     scope.spawn(move || {
                         let left = || waiting.lock().unwrap_or_else(PoisonError::into_inner);
                         loop {
@@ -3350,7 +3609,15 @@ impl Sieve<'_> {
                                 (lot.iter().flat_map(|topic| &topic.scenes))
                                     .any(|one| one.near == Near::Same)
                             };
-                            if self.late(LAST_LOT)
+                            // Of the second round there is as much as there
+                            // are tokens for, those at work counted; the
+                            // third was given what it may have.
+                            let akin = (left().front()).is_some_and(|(lot, _)| {
+                                (lot.iter().flat_map(|topic| &topic.scenes))
+                                    .any(|one| one.near == Near::Akin)
+                            });
+                            let dear = akin && self.dear_with(at_work.load(Ordering::Relaxed));
+                            if (dear || self.late(LAST_LOT))
                                 && !left().front().is_some_and(|(lot, _)| first(lot))
                             {
                                 let over: Vec<Open> = (left().drain(..))
@@ -3368,7 +3635,11 @@ impl Sieve<'_> {
                             let Some((lot, again)) = next else {
                                 return (Ok(()), asker.lost);
                             };
-                            match self.lot(&mut asker, lot, again) {
+                            let count = lot.iter().map(|topic| topic.scenes.len()).sum();
+                            at_work.fetch_add(count, Ordering::Relaxed);
+                            let found = self.lot(&mut asker, lot, again);
+                            at_work.fetch_sub(count, Ordering::Relaxed);
+                            match found {
                                 Ok((back, later)) => {
                                     if !later.is_empty() {
                                         left().push_back((later, true));
@@ -3705,6 +3976,7 @@ impl Sieve<'_> {
                     || !still && is_wrong(&wrong, one.task.id, (id, at))
                     || spent.contains(&(id.to_owned(), still))
                     || !self.again() && was_double(id, at)
+                    || self.known_double(one, (id, at)).is_some()
                     || (refused.iter()).any(|(task, of, from)| {
                         *task == one.task.id && of == id && (*from == at || *from == WHOLE)
                     });
@@ -4940,6 +5212,12 @@ impl Sieve<'_> {
                                 let one = &few[*nth];
                                 let look = eye.look(&all);
                                 let place = one.offered[*at].place();
+                                self.counts[0].fetch_add(1, Ordering::Relaxed);
+                                (self.known.lock())
+                                    .unwrap_or_else(PoisonError::into_inner)
+                                    .entry(place.0.to_owned())
+                                    .or_default()
+                                    .push((place.1, look.clone()));
                                 let least = one_scene((&task.who, &task.who), one.open.near);
                                 let beside = (looks.iter())
                                     .any(|((of, _), held)| of == nth && look.alike(held) >= least);
@@ -4957,6 +5235,7 @@ impl Sieve<'_> {
                                         task.id,
                                         place.0
                                     );
+                                    self.counts[2].fetch_add(1, Ordering::Relaxed);
                                     self.double(task.id, &one.offered[*at].shot, place);
                                     if fresh {
                                         super::forget_cut(&path);
@@ -5111,6 +5390,9 @@ impl Sieve<'_> {
                                 }
                             }
                         }
+                        if said.ok {
+                            self.counts[1].fetch_add(1, Ordering::Relaxed);
+                        }
                         let shows = said.ok || said.nearly;
                         // Another lot may have laid the like of it meanwhile.
                         if said.ok
@@ -5263,8 +5545,14 @@ impl Sieve<'_> {
                         let next = (0..one.offered.len())
                             .filter(|at| !one.tried.contains(at))
                             .filter(|at| {
-                                self.again()
-                                    || !self.was_double(one.open.task.id, one.offered[*at].place())
+                                let place = one.offered[*at].place();
+                                let double = !self.again()
+                                    && self.was_double(one.open.task.id, place)
+                                    || self.known_double(&one.open, place).is_some();
+                                if double {
+                                    self.counts[3].fetch_add(1, Ordering::Relaxed);
+                                }
+                                !double
                             })
                             .filter(|at| {
                                 let film = matches!(one.offered[*at].shot, Shot::Film(..));
@@ -7634,6 +7922,33 @@ mod tests {
         open[1].come_back();
         assert_eq!(open[1].task.see, "các nhà quan sát tranh luận");
         assert!(open[1].task.who.is_empty() && !open[1].task.steered);
+    }
+
+    #[test]
+    fn only_a_scene_there_is_reason_to_is_looked_at_once_more() {
+        let chosen = |details: Details, sure: bool, why: &str| Chosen {
+            details: Arc::new(details),
+            at: 0.0,
+            until: 0.0,
+            sure,
+            why: why.into(),
+        };
+        let film = || (*details("v", "")).clone();
+        let words = || carded(Card::spoken("một hai ba bốn").expect("words"), None);
+        let mut task = task_of(1, "", "");
+        let good = chosen(film(), true, "đúng");
+        assert_eq!(risk_of(&task, &good, &[], false), None);
+        assert_eq!(risk_of(&task, &good, &[], true), Some(Risk::Doubted));
+        let small = chosen(film(), false, "đúng");
+        assert_eq!(risk_of(&task, &small, &[], false), Some(Risk::Unsure));
+        let nearly = chosen(film(), false, &t("footage.fitNearly"));
+        assert_eq!(risk_of(&task, &nearly, &[], false), Some(Risk::Known));
+        assert_eq!(risk_of(&task, &chosen(words(), false, ""), &[], true), None);
+        task.steered = true;
+        assert_eq!(risk_of(&task, &good, &[], false), Some(Risk::Steered));
+        assert_eq!(a_few((0..9).collect(), 3), [1, 4, 7]);
+        assert_eq!(a_few((0..9).collect(), 1), [4]);
+        assert_eq!(a_few(vec![1, 2], 3), [1, 2]);
     }
 
     #[test]

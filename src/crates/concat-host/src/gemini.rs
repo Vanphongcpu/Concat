@@ -894,7 +894,17 @@ fn split_at(server: &str, keys: &[Key], script: &str, stop: &AtomicBool) -> Spli
     let units = script::scenes(script);
     match read_in_parts(server, keys, script, &units, stop) {
         Ok((found, short)) => {
-            let done = found.len();
+            // One sentence may have become two passages: by the words.
+            let read_of: usize = (found.iter())
+                .map(|(_, one)| one.text.split_whitespace().count())
+                .sum();
+            let mut words = 0;
+            let done = (units.iter())
+                .take_while(|unit| {
+                    words += unit.text.split_whitespace().count();
+                    words <= read_of
+                })
+                .count();
             // Told what each is of; joined into stories now that all are known.
             let mut passages = script::blocks(found);
             let read = passages.len();
@@ -1203,6 +1213,14 @@ fn part_of(
             "land": {"type": "string"},
             "never": {"type": "array", "items": {"type": "string"}},
             "level": {"type": "string", "enum": ["easy", "middle", "hard"]},
+            "then": {"type": "object", "properties": {
+                "at": {"type": "string"},
+                "see": {"type": "string"},
+                "vi": {"type": "string"},
+                "en": {"type": "string"},
+                "who": {"type": "string"},
+                "land": {"type": "string"},
+            }},
         },
         "required": ["n", "topic", "see", "who", "kind", "key", "signs", "land", "never", "level"],
     });
@@ -1503,6 +1521,10 @@ fn question(part: &[Unit], about: &str, topics: &[Topic]) -> String {
          - \"vi\", \"en\": câu tìm RIÊNG cho chính hình ở \"see\", chỉ khi nguồn hình chung không tìm ra nó: người, nơi, vật hay việc khác với tên \
          nguồn. \"vi\" là câu tìm YouTube tiếng Việt 3 đến 9 tiếng, viết như tên video, có tên riêng hay vật nhìn thấy được; \"en\" là 2 đến 5 từ \
          tiếng Anh tả cùng thứ. Hai cảnh cần cùng một hình thì ghi y như nhau. Nguồn hình chung đã đúng thứ cần thấy thì để trống cả hai.\n\
+         - \"then\": CHỈ khi nửa sau của cảnh nói sang vật, việc hay nơi KHÁC mà mắt thấy khác hẳn, dù vẫn cùng người, cùng nước (điều tàu sân bay, \
+         đồng thời tăng phòng không ở căn cứ). Khi đó các mục trên tả nửa đầu, còn \"then\" ghi cho nửa sau: \"at\" là 3 đến 6 tiếng đầu của nửa sau, \
+         chép y nguyên, ở ngay sau dấu phẩy hay từ nối; \"see\", \"vi\", \"en\", \"who\", \"land\" như trên, \"vi\" phải có. Liệt kê nhiều thứ trong một hình, \
+         hay nói thêm về cùng một vật, thì KHÔNG ghi \"then\".\n\
          - Mỗi cảnh chỉ MỘT hình. Người nói và nơi người đó nhắc tới là hai thứ: tả thứ người xem cần thấy hơn, đừng gộp cả hai, đừng cho rằng người nói \
          đang có mặt ở nơi ấy. Câu trích lời ai thì \"who\" là người nói, không phải hãng tin. Câu nghi ngờ, nhận định, bình luận thì cho thấy chính người \
          hay việc đang được bàn, không lấy phong cảnh của nước đó cho có. Mệnh đề nối tiếp câu trước thì giữ đúng nơi, đúng nước của câu trước. Câu nói \
@@ -4854,6 +4876,8 @@ fn read(answer: &str, part: &[Unit], topics: &[Topic]) -> Option<Vec<(usize, Pas
         land: Option<String>,
         never: String,
         level: Option<Level>,
+        /// Where it goes over to another thing, and what that is told as.
+        then: Option<(String, Value)>,
     }
     let mut told: Vec<Option<Told>> = vec![None; part.len()];
     for entry in &listed(answer)? {
@@ -4889,6 +4913,13 @@ fn read(answer: &str, part: &[Unit], topics: &[Topic]) -> Option<Vec<(usize, Pas
                     .collect::<Vec<_>>()
                     .join(", "),
                 level: entry["level"].as_str().and_then(Level::named),
+                then: Some(&entry["then"])
+                    .filter(|then| !line(then, "vi", 120).is_empty())
+                    .filter(|then| {
+                        let see = line(then, "see", 400);
+                        !see.is_empty() && !no_scene(&see)
+                    })
+                    .map(|then| (line(then, "at", 120), then.clone())),
             });
         }
     }
@@ -4899,7 +4930,7 @@ fn read(answer: &str, part: &[Unit], topics: &[Topic]) -> Option<Vec<(usize, Pas
     let mut before = told.iter().flatten().next()?.topic;
     // The country what is being said was of, while its sentence goes on.
     let mut land_before: Option<String> = None;
-    let passages = part.iter().zip(told).map(|(unit, told)| {
+    let passages = part.iter().zip(told).flat_map(|(unit, told)| {
         let Told {
             topic,
             mut see,
@@ -4910,6 +4941,7 @@ fn read(answer: &str, part: &[Unit], topics: &[Topic]) -> Option<Vec<(usize, Pas
             land,
             never,
             level,
+            then,
         } = told.unwrap_or_else(|| Told {
             topic: before,
             ..Told::default()
@@ -4939,6 +4971,7 @@ fn read(answer: &str, part: &[Unit], topics: &[Topic]) -> Option<Vec<(usize, Pas
         let is_own = vi != topic.vi || en != topic.en;
         let mut passage = script::passage(&unit.text, &vi, &en);
         passage.see = see;
+        passage.own = is_own;
         let common = sort == Sort::Thing;
         passage.sort = sort;
         passage.common = common;
@@ -4976,7 +5009,36 @@ fn read(answer: &str, part: &[Unit], topics: &[Topic]) -> Option<Vec<(usize, Pas
         } else {
             0
         };
-        (of + topics.len() * key as usize, passage)
+        let two = then.and_then(|(at, then)| {
+            let (first, second) = script::turned(&passage.text, &at)?;
+            let vi = line(&then, "vi", 120).replace(',', " ");
+            let en = line(&then, "en", 80).replace(',', " ");
+            let en = if script::vietnamese(&en) {
+                ""
+            } else {
+                en.as_str()
+            };
+            let mut other = script::passage(&second, &vi, en);
+            // Of the same people and the same country, unless it says so.
+            other.see = line(&then, "see", 400);
+            other.who = script::telling(&line(&then, "who", 200));
+            other.nation = match line(&then, "land", 120) {
+                land if land.is_empty() => passage.nation.clone(),
+                land => land,
+            };
+            (other.sort, other.common) = (passage.sort, passage.common);
+            other.never.clone_from(&passage.never);
+            other.level = Level::at_least(level, sort, &other.who, &other.nation);
+            other.own = true;
+            passage.seconds = script::passage(&first, &vi, "").seconds;
+            passage.text = first;
+            passage.own = true;
+            let key = 1 + crate::media::fnv1a(vi.to_lowercase().as_bytes()) % 1_000_003;
+            Some((of + topics.len() * key as usize, other))
+        });
+        let mut both = vec![(of + topics.len() * key as usize, passage)];
+        both.extend(two);
+        both
     });
     Some(passages.collect())
 }
@@ -5683,6 +5745,47 @@ mod tests {
             split.passages[1].vi, "giá dầu",
             "the topic's, where it has none"
         );
+    }
+
+    #[test]
+    fn a_scene_of_two_things_comes_back_as_two() {
+        const TWO: &str = "Nước A điều tàu sân bay tới vùng biển B, đồng thời tăng cường hệ thống phòng \
+            không tại các căn cứ quân sự.\nGiá dầu thế giới tăng vọt chỉ sau một đêm ở mọi nơi.";
+        let entry = |then: Value| {
+            says(json!([
+                {"n": 1, "topic": 1, "see": "tàu sân bay ngoài khơi", "who": "", "kind": "event", "then": then},
+                {"n": 2, "topic": 2, "see": "tàu chở dầu", "who": "", "kind": "event"},
+            ]))
+        };
+        let texts = |then: Value| -> Vec<(String, String)> {
+            let (at, _) = server(vec![topics(), entry(then)]);
+            let split = split_at(&at, &["k".into()], TWO, &AtomicBool::new(false));
+            assert_eq!(split.short, None);
+            let all: Vec<&str> = (split.passages.iter())
+                .map(|one| one.text.as_str())
+                .collect();
+            assert_eq!(all.join(" "), TWO.replace('\n', " "), "no word is lost");
+            (split.passages.into_iter())
+                .map(|one| (one.see, one.vi))
+                .collect()
+        };
+        let two = texts(
+            json!({"at": "đồng thời tăng cường hệ thống", "see": "bệ phóng tên lửa phòng không",
+            "vi": "phòng không căn cứ quân sự", "en": "air defense base"}),
+        );
+        assert_eq!(two.len(), 3);
+        assert_eq!(two[0].0, "tàu sân bay ngoài khơi");
+        assert_eq!(two[1].0, "bệ phóng tên lửa phòng không");
+        assert_eq!(two[1].1, "phòng không căn cứ quân sự");
+        // Words that are not there, or nothing to look for, part nothing.
+        for bad in [
+            json!({"at": "chỗ không có thật", "see": "a", "vi": "b"}),
+            json!({"at": "đồng thời tăng cường", "see": "a"}),
+            json!("đồng thời"),
+            Value::Null,
+        ] {
+            assert_eq!(texts(bad).len(), 2);
+        }
     }
 
     #[test]

@@ -54,6 +54,10 @@ Vì sao đổi: bài thật của bản 32 chỉ có 5 cặp câu tìm cho 35 đ
 - **Không cắt đi cắt lại một chỗ** (`was_double`); sau ba lần trùng thì nới ngưỡng giống nhau cho đoạn không đứng cạnh.
 - **Hạn thời gian** (`LAST_LOT` 23, `MENDED` 26 phút cho bài 5 phút, bài dài thì thêm theo căn bậc hai): hết giờ thì sang bước dùng những gì đã có.
 - **Chia token và giờ theo đoạn còn lại** (`TOKENS` 820 nghìn, `affordable`, `share`): lấy phần còn lại chia cho mức một đoạn vừa tốn, ra được bao nhiêu đoạn thì chọn đoạn trải đều cả bài, chuỗi trống dài nhất được cắt trước; hết token vẫn còn 4 suất. Lượt tìm thêm lúc duyệt cuối cũng chọn như vậy, không lấy mấy đoạn đầu.
+- **Một câu hai vật** (`then`, `turned`): ngay trong lượt tách kịch bản, model ghi chỗ câu sang vật khác; app cắt lời đúng chỗ đó, mỗi nửa một hình, một câu tìm. Nửa nào dưới 7 tiếng (khoảng 2 giây) thì không tách.
+- **Dành 10 % token cho duyệt cuối** (`KEPT`); vòng hai tính cả lô đang chạy (`dear_with`); đoạn mở đầu được ưu tiên gấp đôi khi chia.
+- **Duyệt cuối bằng ảnh, có chọn lọc** (`seen_again`, `risk_of`): chỉ cảnh bị nghi sai, cảnh mới qua model nhỏ (ba khung) và cảnh khác mục tiêu gốc (một khung); tối đa 10 cảnh. Đúng thì thôi không tìm lại, sai thì vào danh sách tìm thêm. Cảnh từng bị loại mà phải dùng thì tìm thêm luôn, không hỏi lại.
+- **Nhớ hình của chỗ đã cắt** (`known_double`): đoạn khác được giao đúng chỗ đó thì so bằng hình đã nhớ, không tải và cắt lại. Cuối nhật ký có số lượt cắt, đạt, trùng và tránh được.
 - **Đầu, đuôi đen** (`black_ends`): cắt lại một lần lệch khỏi khúc đen rồi mới chấm. **Ảnh khác dịp** (`archived`): luôn ghi rõ là hình tư liệu.
 - **Duyệt cả bài** (`long_words`, `sought_again`): báo chuỗi chữ quá 7 giây; đoạn bị chê mà không có cảnh dự phòng được tìm thêm một lượt, tối đa 6 đoạn, không có gì hơn thì giữ cảnh cũ.
 
