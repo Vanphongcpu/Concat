@@ -361,6 +361,23 @@ fn stills_of(studio: &Studio) -> usize {
 }
 
 /// `channel` onto a list the settings hold, once.
+/// The channels in `text`, a mark between two. A field of one line has a list
+/// that was copied with spaces for its lines: addresses are told apart by them,
+/// and a name may have some in it.
+fn names_in(text: &str) -> Vec<String> {
+    (text.split([',', ';', '\n', '\r', '\t']))
+        .flat_map(|part| {
+            let address = |word: &str| word.contains("youtube.com/") || word.starts_with('@');
+            if part.split_whitespace().any(address) {
+                part.split_whitespace().map(str::to_owned).collect()
+            } else {
+                vec![part.trim().to_owned()]
+            }
+        })
+        .filter(|name: &String| name.chars().any(char::is_alphanumeric))
+        .collect()
+}
+
 fn add_channel(
     channel: String,
     most: usize,
@@ -920,12 +937,8 @@ impl FootagePane {
             }
             // By its name as well: that is what a claim is signed with.
             ScriptMsg::AvoidAdded(text) => {
-                for name in text.split([',', ';', '\n']).map(str::trim) {
-                    if name.chars().any(char::is_alphanumeric) {
-                        add_channel(name.to_owned(), AVOIDED, studio, |prefs| {
-                            &mut prefs.footage_avoided
-                        });
-                    }
+                for name in names_in(&text) {
+                    add_channel(name, AVOIDED, studio, |prefs| &mut prefs.footage_avoided);
                 }
             }
             ScriptMsg::AvoidRemoved(nth) => {
@@ -3463,6 +3476,24 @@ mod tests {
             to: Tick::new(to),
             ours,
         }
+    }
+
+    #[test]
+    fn a_list_of_channels_is_pasted_whole() {
+        // As a field of one line has it.
+        let pasted = "https://www.youtube.com/@AFP https://www.youtube.com/channel/UCf4 @BBC";
+        assert_eq!(
+            super::names_in(pasted),
+            [
+                "https://www.youtube.com/@AFP",
+                "https://www.youtube.com/channel/UCf4",
+                "@BBC"
+            ]
+        );
+        assert_eq!(
+            super::names_in("AFP News Agency, VTV 24;"),
+            ["AFP News Agency", "VTV 24"]
+        );
     }
 
     #[test]
