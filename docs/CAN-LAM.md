@@ -3,7 +3,7 @@
 ## Bản 34
 
 - [x] Câu tìm riêng từng cảnh, không gộp hai hình, giữ ý gốc, tư liệu đúng người, tấm chữ có ảnh, hạn thời gian, tìm thêm sau duyệt cả bài (bản 34, chờ đo thật).
-- [ ] Cứu cảnh có đầu đuôi đen hay cắt mất đầu người bằng một lần cắt lại lệch chỗ: chưa làm riêng, vẫn theo cách tìm chỗ sạch của bản 32.
+- [x] Cứu cảnh có đầu hay đuôi đen bằng một lần cắt lại lệch chỗ (bản 34, `black_ends`). Khung cắt mất đầu người: trả lại khung cũ như bản 29; người quay vốn đã mất đầu thì vẫn bị loại.
 - [ ] Ảnh liền ba cảnh, một nguồn dùng dồn: đã trừ điểm lúc chia, chưa soát lại bằng luật ở lượt duyệt cuối.
 - [ ] Nút xếp tạm từng cảnh ngay khi có: chờ người dùng quyết.
 - [ ] Đo trên bài thật của người dùng và năm chủ đề khác nhau.

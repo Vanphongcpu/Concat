@@ -644,6 +644,10 @@ const ROUNDS: f64 = 17.0;
 const LAST_LOT: f64 = 23.0;
 const MENDED: f64 = 26.0;
 const SPAN: f64 = 300.0;
+/// And for how many tokens: past the first no other round is begun, past the
+/// second nothing more is mended. A real one took 1.27 million.
+const ROUNDS_COST: f64 = 700_000.0;
+const MENDED_COST: f64 = 820_000.0;
 
 /// A passage still without a scene.
 #[derive(Clone)]
@@ -977,6 +981,7 @@ fn by_sight(
         again: AtomicBool::new(false),
         placed: Mutex::default(),
         begun: Instant::now(),
+        spent: gemini::spent(),
         longer: (asker.told / SPAN).max(1.0).sqrt(),
         asked: Mutex::default(),
         redone: Mutex::default(),
@@ -1116,9 +1121,9 @@ fn by_sight(
             if open.is_empty() {
                 break;
             }
-            if sieve.late(ROUNDS) {
+            if sieve.late(ROUNDS) || sieve.dear(ROUNDS_COST) {
                 log::info!(
-                    "footage: no time for another round, {} passages do with what there is",
+                    "footage: no time or tokens for another round, {} passages do with what there is",
                     open.len()
                 );
                 break;
@@ -1526,6 +1531,8 @@ struct Sieve<'a> {
     placed: Mutex<BTreeMap<i32, (Task, Settled)>>,
     /// When it began, and how much longer than usual it may take.
     begun: Instant,
+    /// What the questions took before it began.
+    spent: u64,
     longer: f64,
     /// Each passage as it was once the whole was planned.
     asked: Mutex<HashMap<i32, Open>>,
@@ -1734,6 +1741,16 @@ fn overview(placed: &[(Task, Settled)]) -> Vec<gemini::Placed> {
             }
         })
         .collect()
+}
+
+/// `why` a scene was chosen, with it that it is of another day.
+fn archived(why: &str) -> String {
+    let archive = t("footage.fitArchive");
+    if why.is_empty() || why.contains(&archive) {
+        archive
+    } else {
+        format!("{why} · {archive}")
+    }
 }
 
 /// The rows of passages told by nothing but words that go on for longer than
@@ -1997,6 +2014,12 @@ impl Sieve<'_> {
         self.begun.elapsed().as_secs_f64() > minutes * 60.0 * self.longer
     }
 
+    /// Whether the questions took more than so many tokens by now, by the same
+    /// measure.
+    fn dear(&self, tokens: f64) -> bool {
+        gemini::spent().saturating_sub(self.spent) as f64 > tokens * self.longer
+    }
+
     /// Whether what looks alike may come again.
     fn again(&self) -> bool {
         self.again.load(Ordering::Relaxed)
@@ -2094,7 +2117,14 @@ impl Sieve<'_> {
         (self.tell)(ScriptMsg::Doing(self.run, what));
     }
 
-    fn settle(&self, task: &Task, settled: Settled) {
+    fn settle(&self, task: &Task, mut settled: Settled) {
+        // Of whom it is and not of what is told: that is said, and nobody
+        // takes it for the day itself.
+        if task.any_day
+            && let Settled::Found(first, ..) = &mut settled
+        {
+            first.why = archived(&first.why);
+        }
         let was = (self.redone.lock())
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&task.id);
@@ -2268,7 +2298,7 @@ impl Sieve<'_> {
         asker: &mut Asker,
         doubted: Vec<(i32, String, String)>,
     ) -> Result<(), Failed> {
-        if doubted.is_empty() || self.late(LAST_LOT) {
+        if doubted.is_empty() || self.late(LAST_LOT) || self.dear(MENDED_COST) {
             return Ok(());
         }
         let mut open = Vec::new();
@@ -2317,7 +2347,7 @@ impl Sieve<'_> {
     /// is cut and held against what is said here.
     fn beside(&self, asker: &mut Asker, open: Vec<Open>) -> Result<Vec<Open>, Failed> {
         /// How many are tried for a passage.
-        const TRIED: usize = 3;
+        const TRIED: usize = 2;
         let back = abreast(asker, parted(open, 1), |asker, few| {
             let mut back = Vec::new();
             for one in few {
@@ -2333,7 +2363,7 @@ impl Sieve<'_> {
                     .flat_map(|(task, settled)| goes_on(task, settled, seconds))
                     .take(TRIED)
                 {
-                    if self.late(MENDED) {
+                    if self.late(MENDED) || self.dear(MENDED_COST) {
                         break;
                     }
                     shown = self.stands_up(asker, &one.task, &spare)?;
@@ -6030,7 +6060,9 @@ fn cut_clean(
     let long = span.1 - span.0;
     let clean = |path: &Path| cleanest(long, &footage::shots_in(path, &asker.stop));
     let (held, by) = clean(&path);
-    let edge = (by == 0.0).then(|| ragged(&path)).flatten();
+    let edge = (by == 0.0)
+        .then(|| black_ends(&path).or_else(|| ragged(&path)))
+        .flatten();
     let Some(by) = edge.or((by != 0.0).then_some(by)) else {
         return as_it_is(path);
     };
@@ -6045,7 +6077,7 @@ fn cut_clean(
     }
     match super::cut_here(asker, &chosen.details, moved) {
         Ok((other, new))
-            if edge.is_some() && ragged(&other).is_none()
+            if edge.is_some() && ragged(&other).is_none() && black_ends(&other).is_none()
                 || edge.is_none() && clean(&other).0 > held + 0.4 =>
         {
             log::info!(
@@ -6067,6 +6099,65 @@ fn cut_clean(
         Err(None) => Err(None),
         Err(Some(_)) => as_it_is(path),
     }
+}
+
+/// How far a scene that begins or ends black is to be moved to be free of it:
+/// one of 95 was turned down for its last moment.
+fn black_ends(path: &Path) -> Option<f64> {
+    /// How often it is looked at, in seconds.
+    const EACH: f64 = 0.4;
+    let path = path.to_string_lossy();
+    let length = concat_host::media::probe(&path).ok()?.duration?;
+    if length < 3.0 {
+        return None;
+    }
+    let dark = |at: f64| {
+        let at = at.min(length - 0.1);
+        (concat_host::media::still_at(&path, at, 64).ok()).map(|frame| is_black(&frame))
+    };
+    // From both ends inwards, no further than it is black.
+    let run = |from: &dyn Fn(f64) -> f64| -> Option<usize> {
+        let most = (length / 2.0 / EACH) as usize;
+        for nth in 0..most {
+            if !dark(from(nth as f64 * EACH))? {
+                return Some(nth);
+            }
+        }
+        Some(most)
+    };
+    past_black(
+        length,
+        EACH,
+        run(&|in_from| in_from)?,
+        run(&|in_from| length - 0.1 - in_from)?,
+    )
+}
+
+/// How far to move what is `length` long where so many looks, `each` seconds
+/// apart, from its beginning and from its end are black. Not where both are, or
+/// most of it: that is no scene.
+fn past_black(length: f64, each: f64, head: usize, tail: usize) -> Option<f64> {
+    let by = |looks: usize| looks as f64 * each + 0.2;
+    match (head, tail) {
+        (0, 0) => None,
+        (head, 0) if by(head) < length / 2.0 => Some(by(head)),
+        (0, tail) if by(tail) < length / 2.0 => Some(-by(tail)),
+        _ => None,
+    }
+}
+
+/// Whether there is nothing in `frame`: a night has lights in it.
+fn is_black(frame: &concat_core::Frame) -> bool {
+    /// How bright the brightest hundredth of it may be.
+    const LIT: u8 = 36;
+    let mut bright: Vec<u8> = (frame.pixels().chunks_exact(4))
+        .map(|one| one[..3].iter().copied().max().unwrap_or_default())
+        .collect();
+    if bright.is_empty() {
+        return false;
+    }
+    let at = bright.len() - 1 - bright.len() / 100;
+    *bright.select_nth_unstable(at).1 < LIT
 }
 
 /// How far a scene is to be moved for its first or its last moment to be of
@@ -7428,6 +7519,23 @@ mod tests {
         open[1].come_back();
         assert_eq!(open[1].task.see, "các nhà quan sát tranh luận");
         assert!(open[1].task.who.is_empty() && !open[1].task.steered);
+    }
+
+    #[test]
+    fn a_black_end_is_moved_out_of_once() {
+        assert_eq!(past_black(8.0, 0.4, 0, 0), None);
+        assert_eq!(past_black(8.0, 0.4, 0, 4), Some(-1.8));
+        assert_eq!(past_black(8.0, 0.4, 2, 0), Some(1.0));
+        assert_eq!(past_black(8.0, 0.4, 1, 1), None, "it only gets shorter");
+        assert_eq!(past_black(8.0, 0.4, 10, 0), None, "nothing is in it");
+    }
+
+    #[test]
+    fn whom_it_is_of_on_another_day_is_said_once() {
+        let archive = t("footage.fitArchive");
+        assert_eq!(archived(""), archive);
+        assert_eq!(archived("đúng người"), format!("đúng người · {archive}"));
+        assert_eq!(archived(&archived("đúng người")), archived("đúng người"));
     }
 
     #[test]
