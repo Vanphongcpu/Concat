@@ -186,6 +186,16 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
 
 - [ ] App đứng 21 giây khi mở hộp chọn thư mục: mã đã mở hộp ở luồng riêng, chưa tìm ra vì sao đứng; cần nhật ký lúc bị
 
+## Bản 32
+
+- [ ] (Người dùng báo ở bản 31, đã dặn sửa) Danh sách model của shop: tích một con xong thì nhóm tự đóng, phải mở lại từ đầu mới tích được con tiếp. Phải tích liền nhiều
+      con được, nhóm vẫn mở, trang không nhảy chỗ. Đọc mã thấy: mỗi lần tích, `sync_models` đưa vào trang một danh sách mới (`VecModel` mới), nên khối `Folded` bị dựng lại và quên
+      là đang mở (`shown`). Hướng sửa: giữ nguyên danh sách, chỉ đổi dòng vừa tích; hoặc nhớ nhóm nào đang mở ở phía app. Phải có bài kiểm tra và bấm thử thật hai con liền
+- [ ] (Đề xuất, chờ người dùng chốt) Không gạch chéo đỏ lên ảnh có lãnh đạo hay cờ Việt Nam: bài thử Windows của bản 31 ra đúng ảnh như vậy
+- [ ] (Đề xuất, chờ người dùng chốt) Cảnh model việc thường loại mà còn lưỡng lự thì cho model việc khó xem lại: `checked` nay chỉ xem lại cảnh được cho qua. Kết quả thi: kimi loại
+      nhầm 5 trong 10 cảnh đúng, gpt-6-sol 2. Đo trên bài thật trước, vì tốn thêm token
+- [ ] (Đề xuất) Nhật ký thi ghi rõ sai câu nào, nay chỉ có số câu sai theo loại; con không xem được ảnh thì ghi "không thi", đừng hiện 0/37
+
 ## Lỗi chưa sửa xong
 
 - [ ] `Can't write packet with unknown timestamp` khi chép nguyên cảnh YouTube (bản 27: 6 lần). App có đường dự phòng nên cảnh vẫn ra, chỉ chậm hơn. `+igndts`
