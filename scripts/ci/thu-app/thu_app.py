@@ -572,7 +572,7 @@ def main():
             check(any("Ảnh" in name for name in files) and (told or any("Pixabay" in name for name in files)), f"có cảnh từ ảnh và từ Pixabay{' (AI trên máy loại phim sọc màu)' if told else ''}: {files}")
             text = read(newest(logs))
             check(re.search(r"passage \d+: drawn here, Said", text) and re.search(r"s of Said", text), "có tấm chữ ghi con số")
-            check(re.search(r"drawn here, Said.*over Some", text), "tấm chữ nằm trên một tấm ảnh")
+            check(re.search(r"drawn here, Said.*over \[\"", text), "tấm chữ nằm trên một tấm ảnh")
             check(re.search(r"trung gian gemini-3\.8-flash: \d+ questions", text), "khóa trung gian được dùng, đếm riêng")
             check("is steered" in text and "it is of" in text, "đạo diễn đọc cả bài và đổi hình đoạn mở đầu")
             check(re.search(r"model-viec-kho, passed on, answered in \d+ s, Deep, \d+ tokens read", text), "model việc khó nhận câu đạo diễn, có ghi giây và token")
@@ -639,8 +639,8 @@ def hears(exe, work, out):
     sound = work / "máy của tôi" / "giọng đọc.mp3"
     shutil.copy(crate / "assets/tinyasr/vi.mp3", sound)
     order = {"config": str(data), "data": str(data), "request": {
-        "path": str(sound), "audio_stream": None, "source_start": 0.0, "window": 75.5,
-        "model_id": "tinyasr-vi", "language": "vi"}}
+        "path": str(sound), "audioStream": None, "sourceStart": 0.0, "window": 75.5,
+        "modelId": "tinyasr-vi", "language": "vi"}}
 
     def words(text):
         return re.findall(r"\w+", text.lower())
@@ -664,7 +664,7 @@ def hears(exe, work, out):
             stop.cancel()
         kind = kind or "như máy có"
         done = [line["done"] for line in lines if "done" in line]
-        if not check(done, f"TinyASR nghe xong ({kind}), mã {child.returncode}: {lines[-1:]}"):
+        if not check(done, f"TinyASR nghe xong ({kind}), mã {child.returncode}{'' if done else f': {lines[-1:]}'}"):
             return
         heard = [word for line in done[0] for word in words(line["text"])]
         known_words = sum(word in right for word in heard)
