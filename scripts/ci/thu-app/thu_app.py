@@ -766,7 +766,11 @@ def shares(text, most, photographed=True):
         check(float(words) <= most_words + 0.1, f"tấm chữ {words} %, tối đa {most_words:.1f} %")
     else:
         say(f"    KHÔNG ĐO tỷ lệ tấm chữ ({words} %): kho giả của bài này chỉ có chừng 25 hình")
-    check("the whole looked over by" in text, "đã duyệt lại cả bài trước khi đặt")
+    over = text.find("the whole looked over by")
+    check(over >= 0, "đã duyệt lại cả bài")
+    ahead = len(re.findall(r"on the timeline ahead", text[:over]))
+    anew = len(re.findall(r"in place of [1-9]", text))
+    check(ahead, f"{ahead} cảnh chắc chắn đã xuống dòng thời gian trước lượt duyệt, sau đó đổi {anew}")
     return float(video), float(photos), float(words)
 
 

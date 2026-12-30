@@ -1558,6 +1558,7 @@ impl FootagePane {
             // Moved, cut or taken away by the user meanwhile: theirs stays.
             let theirs = !studio.lies_as_laid(&old);
             if theirs {
+                log::info!("footage: passage {passage}: changed by hand, and left so");
                 if let Some(at) = at {
                     let held = &mut self.script.passages[at];
                     (held.coming, held.short, held.laid) = (0, false, true);
@@ -1566,6 +1567,7 @@ impl FootagePane {
             } else {
                 let before = laying.laid.len();
                 let old: Vec<ItemId> = old.into_iter().map(|(id, _)| id).collect();
+                let instead = old.len();
                 let name = format!("{LASTING}footage-{run}");
                 let on = (&mut laying.lane, &mut laying.laid);
                 if !studio.lay_scene(&name, on, old, scene) {
@@ -1580,6 +1582,10 @@ impl FootagePane {
                     return;
                 }
                 self.script.laid_on = laying.lane;
+                log::info!(
+                    "footage: passage {passage}: on the timeline {}, in place of {instead}",
+                    if choosing { "ahead" } else { "at the end" }
+                );
                 let new = studio.as_laid(&laying.laid[before..]);
                 if let Some(at) = at {
                     self.script.passages[at].items.extend(new);
