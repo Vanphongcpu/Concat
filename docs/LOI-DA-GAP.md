@@ -39,6 +39,12 @@ Bản 28 (29/12/2026): đủ các ô. Kiểm tra mã 313 + 84 + 354 đạt; bài
 
 | Thấy gì | Vì sao | Cách làm đúng |
 |---|---|---|
+| Tấm chữ toàn nền xanh tối, không ảnh, nhiều đoạn liền (bản 32) | Đoạn trên 7 giây chia nhiều tấm thì tấm chữ cố ý không gắn ảnh; đoạn không tìm ra ảnh riêng cũng để trống nền | Bản 34: chữ nào cũng đứng trên ảnh, `no_words_are_up_for_longer_than_seven_seconds` kiểm cả hai. Kiểu dự phòng cũng phải xem tận mắt |
+| Câu nghi ngờ, bình luận bị đổi sang phong cảnh (bản 32) | Đạo diễn ghi đè người và hình của câu, rồi hình ghi đè lại thành điều bắt buộc | Bản 34: giữ `own` trước khi đổi; `what_a_passage_says_itself_is_not_steered_away` |
+| Đạo diễn sửa đúng tên mà app không đổi | Mục không kèm ý hình bị bỏ qua lúc đọc | Bản 34: chỉ sửa tên cũng nhận; `who_directs_says_what_it_is_of_and_changes_a_few` |
+| 35 đoạn mà chỉ 5 cặp câu tìm, video ra giống nhau | Câu tìm theo chủ đề, không theo cảnh | Bản 34: câu tìm riêng; `a_scene_is_looked_for_by_its_own_words_where_it_has_them` |
+| Hình đúng một nửa cũng bị loại | Người nói và nơi được nhắc gộp chung một đoạn, đòi có cả hai | Bản 34: `who_speaks_and_the_place_spoken_of_are_two_pictures`; nhiều tên thì đúng một là đủ |
+| Một chỗ của video bị cắt lại tới 23 lần cho một đoạn | Bị trùng thì chỉ nhớ để trừ điểm | Bản 34: `was_double` bỏ hẳn chỗ đó cho tới khi mở lại (chưa có bài kiểm tự động riêng) |
 | Mở bài kể chuyến thăm mà ra cảnh bàn phím, điện thoại | Lời chào, câu bình luận bị coi là "vật", lấy phim kho | Câu nằm trong chuyện nào thì là SỰ KIỆN của chuyện đó. SỰ KIỆN không bao giờ lấy phim Pixabay |
 | Quá nhiều Pixabay (43/57 cảnh ở bản 17) | Pixabay chạy đầu tiên, được tới 70% bài | Tìm video đúng sự kiện trước; phim kho nhiều nhất khoảng 34% (`SIGNS`) |
 | Ảnh gần như không dùng, báo không ra tấm nào | Chỉ tìm ảnh khi đã thiếu; GDELT bận một lần là tắt báo cả lượt | NƠI tìm ảnh ngay từ đầu; hỏi báo Việt Nam trước; nguồn bận chỉ nghỉ vài phút, không kéo nguồn khác tắt theo |

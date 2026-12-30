@@ -27,8 +27,9 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 29 | Giữ cảnh đã đạt, bỏ cả video hỏng, tìm YouTube song song có trần 12 lệnh, mở đầu ưu tiên hình động, trang báo sạch, mọi lượt một hàng (xem dưới) | 35 đoạn, 24,2 phút, 951 nghìn token: 20 đoạn dùng được ngay, 11 nên sửa, 4 nên thay (1 đoạn trống 14,9 giây), không có trang báo nào vì một câu hỏi rớt mạng; YouTube chặn 0 lần |
 | 30 | Mục API hai ô, tự nhận khóa Gemini, OpenAI, Claude; nhiều shop; mở đầu luôn tìm báo, báo trở lại trước video; hình giống nhau chỉ dùng một (so bằng hình); không để đoạn trống; rớt mạng giữa chừng thì hỏi model kế tiếp; biểu tượng HBH | 36 đoạn, 28,7 phút, 1,024 triệu token, chạy không có giọng đọc: 20 đoạn dùng được ngay (56 %), 12 nên sửa, 4 nên thay. Không hơn bản 28. Được: hết đoạn trống, video và ảnh trùng còn 6 cảnh (bản 28: 18). Hỏng: 9 trang báo và 5 tấm chữ chiếm 43 % bài |
 | 31 | Đổi tên thành HBHStudio. Chọn hình theo gốc bản 28: trang báo chỉ 1 đến 3 tờ ở đoạn đầu và luôn lại gần câu bôi vàng; sau đó video, ảnh, ảnh nói cùng ý (gạch chéo khi điều trong ảnh đã chấm dứt), hết cách mới tới tấm chữ, mỗi tấm tối đa 7 giây; chấm hình chặt hơn khi không rõ nơi quay; nhật ký ghi tỷ lệ từng loại hình. Đề thi AI 37 câu theo lỗi thật của bản 30, cho AI thi bằng cảnh của dự án đang mở | 35 đoạn, có giọng đọc, khoảng 28 phút, 995 nghìn token: 21 đoạn dùng được ngay (60 %), 10 nên sửa, 4 nên thay. **Chưa đạt** mốc 61 %, token và tỷ lệ tấm chữ; số cảnh sai chưa giảm (xem dưới) |
-| 32 | Ba kiểu tấm chữ mới, bỏ hẳn nền trắng bôi vàng; 45 giây đầu không dùng tấm chữ; câu có tên người thì tìm ảnh người đó trước khi dùng chữ; soát chữ với lời đọc; loại hình ngược ý; bỏ khúc dính chuyển cảnh; tích nhiều model liền; nút X về trang chủ. Theo phân tích của ChatGPT: khóa người và nước bắt buộc, thiếu chủ thể thì loại, model việc khó soát lại, dò chuyển cảnh, duyệt cả bài trước khi đặt, báo cáo chọn cảnh | Bản thử sớm, đạt trên Windows. Đang đo trên bài thật 35 đoạn |
-| 33 | Model việc khó tách kịch bản; "Tốt nhất" thì khóa miễn phí tự đứng dự phòng; dán cả danh sách kênh cần tránh một lần; có dòng báo đang chờ duyệt cả bài; bài thử không còn hỏi kho ảnh thật | Chờ đo trên bài thật |
+| 32 | Ba kiểu tấm chữ mới, bỏ hẳn nền trắng bôi vàng; 45 giây đầu không dùng tấm chữ; câu có tên người thì tìm ảnh người đó trước khi dùng chữ; soát chữ với lời đọc; loại hình ngược ý; bỏ khúc dính chuyển cảnh; tích nhiều model liền; nút X về trang chủ. Theo phân tích của ChatGPT: khóa người và nước bắt buộc, thiếu chủ thể thì loại, model việc khó soát lại, dò chuyển cảnh, duyệt cả bài trước khi đặt, báo cáo chọn cảnh | 35 đoạn, 43,5 phút, 1.272 nghìn token: 19 đoạn dùng được ngay (54 %), 14 nên sửa, 2 nên thay; video 28,9 %, ảnh 24,1 %, trang báo 7,3 %, tấm chữ 39,7 %. **Kém bản 31** về thời gian, token và tấm chữ |
+| 33 | Model việc khó tách kịch bản; "Tốt nhất" thì khóa miễn phí tự đứng dự phòng; dán cả danh sách kênh cần tránh một lần; có dòng báo đang chờ duyệt cả bài; bài thử không còn hỏi kho ảnh thật | Không phát hành riêng, gộp vào bản 34 |
+| 34 | Đổi cách chọn cảnh theo yêu cầu của người dùng (xem dưới): mỗi cảnh một hình và câu tìm riêng, giữ ý gốc qua mọi vòng, tấm chữ luôn đứng trên ảnh, tư liệu đúng người, nối cảnh bên cạnh trước khi dùng chữ, hạn thời gian, tìm thêm sau lượt duyệt cả bài | Chờ đo trên bài thật |
 
 ## Dựng file cài nhanh hơn (dùng từ bản 27)
 
@@ -38,6 +39,23 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 - Lượt đầu tiên trên `main` chưa có gì lưu sẵn nên vẫn chừng 31 phút. Đổi `src/patches` hay `Cargo.lock` cũng vậy.
 
 Việc chưa làm của mọi bản: xem `CAN-LAM.md`.
+
+## Bản 34
+
+Vì sao đổi: bài thật của bản 32 chỉ có 5 cặp câu tìm cho 35 đoạn, 10 đoạn bị lượt duyệt cuối chê mà không đoạn nào được đổi, hai vòng cuối mất 21 phút cho 9 đoạn.
+
+- **Câu tìm riêng**: người tách kịch bản ghi thêm `vi`, `en` cho từng cảnh khi nguồn chung không ra đúng hình; tìm bằng câu riêng trước, câu chung sau.
+- **Một đoạn một hình** (`apart`): hai cảnh khác người hay khác nước không gộp làm một đoạn. Mệnh đề nối tiếp giữ nước của câu trước.
+- **Giữ ý gốc** (`Open::own`, `come_back`, `names_its_own`): đạo diễn không được thay người mà chính câu đã nêu; hình minh họa tìm không ra thì quay về ý gốc; người, nước bắt buộc lấy từ ý gốc.
+- **Đạo diễn chỉ sửa tên** thì nay được nhận (trước đây bị bỏ vì không kèm ý hình).
+- **Tấm chữ luôn có ảnh** (`laid_out`, `under`, `photo_near`): ảnh của đoạn, rồi ảnh nhân vật chính, rồi ảnh đã duyệt gần nhất. Không có ảnh nào cả bài mới dùng nền tối, chữ to ở giữa.
+- **Tư liệu đúng người** (`Verdict::archive`): sai dịp nhưng đúng người có tên thì được dùng khi không có gì hơn, ghi rõ là hình tư liệu và để dấu nên xem lại.
+- **Nối cảnh bên cạnh** (`beside`, `goes_on`) trước khi dùng chữ; vẫn cắt và chấm lại với lời của đoạn đó.
+- **Không cắt đi cắt lại một chỗ** (`was_double`); sau ba lần trùng thì nới ngưỡng giống nhau cho đoạn không đứng cạnh.
+- **Hạn thời gian** (`ROUNDS` 17, `LAST_LOT` 23, `MENDED` 26 phút cho bài 5 phút, bài dài thì thêm theo căn bậc hai): hết giờ thì sang bước dùng những gì đã có.
+- **Duyệt cả bài** (`long_words`, `sought_again`): báo chuỗi chữ quá 7 giây; đoạn bị chê mà không có cảnh dự phòng được tìm thêm một lượt, tối đa 6 đoạn, không có gì hơn thì giữ cảnh cũ.
+
+Chưa biết cho tới khi chạy bài thật: các mốc 70 % dùng được, dưới 30 phút, dưới 900 nghìn token, chữ dưới 10 %.
 
 ## Kết quả bản 31 trên máy thật (30/12/2026)
 

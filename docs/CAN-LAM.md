@@ -1,5 +1,13 @@
 # Việc cần làm
 
+## Bản 34
+
+- [x] Câu tìm riêng từng cảnh, không gộp hai hình, giữ ý gốc, tư liệu đúng người, tấm chữ có ảnh, hạn thời gian, tìm thêm sau duyệt cả bài (bản 34, chờ đo thật).
+- [ ] Cứu cảnh có đầu đuôi đen hay cắt mất đầu người bằng một lần cắt lại lệch chỗ: chưa làm riêng, vẫn theo cách tìm chỗ sạch của bản 32.
+- [ ] Ảnh liền ba cảnh, một nguồn dùng dồn: đã trừ điểm lúc chia, chưa soát lại bằng luật ở lượt duyệt cuối.
+- [ ] Nút xếp tạm từng cảnh ngay khi có: chờ người dùng quyết.
+- [ ] Đo trên bài thật của người dùng và năm chủ đề khác nhau.
+
 Mọi việc đã trao đổi mà chưa làm nằm ở đây, kể cả lỗi chưa sửa. Làm xong thì đánh dấu `[x]` và ghi số bản. Bàn thêm việc mới thì thêm dòng ngay lúc đó.
 Trước khi bắt đầu một bản và trước khi đẩy lên `main` đều đọc lại tệp này. Lỗi đã gặp và cách sửa: `LOI-DA-GAP.md`. Kết quả đo từng bản: `TIEN-DO.md`.
 
