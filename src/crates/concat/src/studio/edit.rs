@@ -107,6 +107,15 @@ impl Studio {
                     crate::panes::export::ExportMsg::Overwrite,
                 ));
             }
+            Some(Confirm::LeaveLooking) => {
+                self.handle(crate::panes::Msg::Footage(
+                    crate::panes::footage::FootageMsg::Script(
+                        crate::panes::footage::ScriptMsg::Stop,
+                    ),
+                ));
+                // Nothing is looked for any more: it is not asked about again.
+                self.leave_project();
+            }
             Some(Confirm::Restart) => self.restart_here(),
             Some(Confirm::ResetSettings) => match self.prefs.reset(&self.host.dirs) {
                 Ok(()) => self.restart_here(),
@@ -174,6 +183,13 @@ impl Studio {
                 title: t("close.unsavedTitle").into(),
                 message: tf("close.unsavedMessage", &[error]).into(),
                 action: t("close.quitWithoutSaving").into(),
+                ..Default::default()
+            },
+            Confirm::LeaveLooking => crate::ui::ConfirmData {
+                open: true,
+                title: t("close.lookingTitle").into(),
+                message: t("close.lookingMessage").into(),
+                action: t("close.lookingLeave").into(),
                 ..Default::default()
             },
             Confirm::Restart => crate::ui::ConfirmData {

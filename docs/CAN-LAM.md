@@ -188,34 +188,21 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
 
 ## Bản 32
 
-- [ ] (Người dùng báo ở bản 31, đã dặn sửa) Danh sách model của shop: tích một con xong thì nhóm tự đóng, phải mở lại từ đầu mới tích được con tiếp. Phải tích liền nhiều
-      con được, nhóm vẫn mở, trang không nhảy chỗ. Đọc mã thấy: mỗi lần tích, `sync_models` đưa vào trang một danh sách mới (`VecModel` mới), nên khối `Folded` bị dựng lại và quên
-      là đang mở (`shown`). Hướng sửa: giữ nguyên danh sách, chỉ đổi dòng vừa tích; hoặc nhớ nhóm nào đang mở ở phía app. Phải có bài kiểm tra và bấm thử thật hai con liền
-- [ ] (Người dùng dặn sửa) Nút X khi đang mở dự án phải về trang chủ (trang danh sách dự án) như CapCut; ở trang chủ bấm X lần nữa mới tắt app. Nay `on_titlebar_close` trong
-      `lib.rs` lưu rồi tắt luôn. Hướng sửa: đang có dự án thì làm như mục "close-project" của menu, không thì mới tắt. Lưu hỏng thì vẫn ở lại dự án và báo như nay.
-      Alt+F4, đóng từ thanh tác vụ, Ctrl+Q, tắt máy: giữ như cũ, tắt hẳn. Phải xem khi đang "Tự tìm và cắt" mà bấm X thì bài ra sao: đừng để mất bài đang chạy mà không hỏi.
-      Bấm thử thật: X lần một về trang chủ, việc đã làm còn đủ khi mở lại, X lần hai mới tắt
-- [ ] (Đề xuất, chờ người dùng chốt) Không gạch chéo đỏ lên ảnh có lãnh đạo hay cờ Việt Nam: bài thử Windows của bản 31 ra đúng ảnh như vậy
+- [x] (32) Bỏ hẳn tấm chữ nền trắng bôi vàng; người dùng dặn không bao giờ dùng lại. Ba kiểu mới đã duyệt mẫu: chữ trắng trên ảnh thật; ảnh bên trái, danh sách bên phải; con số
+      hay mốc thời gian thật lớn. Không có ảnh thì nền xanh đậm
+- [x] (32) Không có tấm chữ ở 45 giây đầu, chỉ còn khi mọi cách khác đều hết (nhật ký ghi rõ). Câu dài 12 đến 24 giây: trang báo nửa đầu, ảnh nửa sau. Trước khi dùng chữ thì tìm báo lại
+- [x] (32) Câu có tên người mà không có hình đúng dịp thì lấy ảnh người đó, dịp nào cũng được, vẫn phải đúng người
+- [x] (32) Câu gọi bằng chức danh thì tra ra tên người; hình ngược ý câu, vật cùng tên mà khác công dụng thì loại (sửa ở câu hỏi cho AI)
+- [x] (32) Tấm chữ được soát lại với lời đọc trước khi vẽ, sai nghĩa thì dùng nguyên văn lời đọc
+- [x] (32) Nguồn ảnh báo bận thì hỏi lại một lần ở cuối bài, trước tấm chữ
+- [x] (32) Đầu hay cuối cảnh dính cú máy khác (logo, chuyển cảnh) thì dời cảnh 0,9 giây; ảnh đứng cắt phần dưới nhiều hơn để khỏi mất đỉnh đầu
+- [x] (32) Tích model xong nhóm vẫn mở, tích liền được nhiều con
+- [x] (32) Nút X: đang mở dự án thì lưu rồi về trang chủ, ở trang chủ mới tắt app; đang tìm cảnh thì hỏi trước. Alt+F4 và thanh tác vụ như cũ
+- [x] (32) Không gạch chéo đỏ lên hình có lãnh đạo hay cờ Việt Nam
+- [x] (32) Thi bằng cảnh của dự án: hỏi đúng ý đã dùng để chọn cảnh, nhật ký ghi AI thấy gì; con không xem được ảnh ghi "Không thi"
+- [ ] (Chưa làm) Khung cắt của VIDEO còn có thể mất đỉnh đầu; mở đầu bằng một ảnh tối đứng lâu; một chuyện hiện lại hai lần bằng hai video gần giống. Xem ở bài thật bản 32
 - [ ] (Đề xuất, chờ người dùng chốt) Cảnh model việc thường loại mà còn lưỡng lự thì cho model việc khó xem lại: `checked` nay chỉ xem lại cảnh được cho qua. Kết quả thi: kimi loại
       nhầm 5 trong 10 cảnh đúng, gpt-6-sol 2. Đo trên bài thật trước, vì tốn thêm token
-- [ ] (Lỗi của bản 31, thấy khi thi thật) "Thi bằng cảnh của dự án này" hỏi khác lúc dựng: `own_scenes` lấy `see` ban đầu của đoạn, còn lúc dựng `task.see` đã đổi theo ý khác
-      (`take_idea`, `reword`, `symbols`) mà không ghi lại vào đoạn; `steered`, `stands`, `early` cũng thiếu. Cảnh chọn theo ý sau bị chấm theo ý đầu nên dễ bị loại oan.
-      Phải lưu ý đã dùng để chọn cảnh cùng với đoạn, và ghi lý do loại (`Verdict.seen`) vào nhật ký thi
-- [x] (Đã đo) Luật `nothing in it that tells of it`: 4 lần trong cả bài, không phải nguyên nhân chính. 3 lần có vẻ oan: cảnh yên ả của đúng thành phố (đọc được "Malecón" trong hình) và cảnh thiết bị bay
-- [ ] (Người dùng dặn sau khi xem bài thật bản 31) Câu có tên người mà không có video đúng dịp thì lấy ẢNH người đó, không viết chữ. Nhật ký đoạn 16 (Rubio ở Mar-a-Lago): đã tìm ra ảnh Trump
-      ôm Rubio, chấm 65, loại vì "wrong time"; một video Rubio ở bục chấm 80, loại vì "mixed"; rồi thành 3 tấm chữ liền 17,4 giây. `of_the_whole` chỉ cứu câu về nhân vật
-      chính, câu có tên người khác bị bỏ qua. Hướng sửa: thêm bước ảnh chân dung theo `who` trước tấm chữ, không xét đúng dịp, vẫn phải đúng người
-- [ ] (Người dùng dặn) Không có tấm chữ ở đoạn đầu (45 giây đầu, `front`): phải là video, trang báo hay ảnh. Bản 31: đoạn 1 (16,1 giây) và 2 (12,4 giây) bị bỏ tìm báo vì dài hơn 12 giây
-      (`PAGES`), có một tờ là thôi tìm. Hướng sửa: câu dài thì chia, trang báo một phần, hình một phần; đoạn 5 (cơ sở hải quân bị phá) tìm báo và ảnh báo
-- [ ] (Người dùng dặn) Bỏ kiểu chữ đen bôi vàng trên nền trắng (`PAPER` trong `drawn.rs`), quá xấu. Nó hiện ra mỗi khi không có ảnh nền: cả 5 đoạn chữ của bản 31 đều vậy. Ba kiểu mẫu đã gửi, chờ chọn
-- [ ] (Đề xuất, từ bài thật bản 31, chờ người dùng chốt) Xếp theo mức lợi:
-      1. Câu gọi bằng chức danh ("người đứng đầu nhà nước") thì tra ra tên người từ cả bài, ghi vào `who`; hình là người khác thì loại (đoạn 26)
-      2. Hình ngược ý câu thì loại: câu nói "chưa từng là mối đe dọa" mà hình là người tập bắn súng (đoạn 25). Vật cùng tên chung mà khác công dụng cũng loại (đoạn 13, 14)
-      3. Tấm chữ sai nghĩa: đoạn 2 ghép sai chủ ngữ. Phải soát lại chữ với lời đọc trước khi vẽ, sai thì dùng nguyên văn lời đọc
-      4. Tấm chữ 16,8 % và ảnh 15,4 %: tìm ảnh báo báo bận 7 lần. Hỏi lại các đoạn hụt ảnh lúc cuối bài, trước khi dùng tấm chữ
-      5. Dính logo hay hiệu ứng chuyển cảnh ở đầu, cuối cảnh (đoạn 10, 20): soi khung đầu và khung cuối, cắt bớt
-      6. Khung cắt mất đỉnh đầu (đoạn 17); mở đầu là một ảnh tối đứng 16 giây (đoạn 1); một cảnh dùng hai lần (đoạn 10 và 20)
-- [ ] (Đề xuất) Nhật ký thi ghi rõ sai câu nào, nay chỉ có số câu sai theo loại; con không xem được ảnh thì ghi "không thi", đừng hiện 0/37
 
 ## Lỗi chưa sửa xong
 

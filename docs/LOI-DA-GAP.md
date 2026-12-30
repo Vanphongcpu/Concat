@@ -105,6 +105,20 @@ trả lời; model có nhận ra hay không thì phải đo trên bài thật.
   có `t("…")` riêng. Bài kiểm tra `whatever_the_page_says_is_in_the_languages` giữ việc này. Sau mỗi lần sửa chữ phải soi ảnh chụp app.
 - Tệp môi trường đặt biến một chữ (`S`) đè lên biến của lệnh đang chạy, bài thử tìm nhầm thư mục. Đặt tên biến dài và riêng.
 
+### Thấy ở bản 31 trên bài thật (đã sửa ở bản 32, chưa đo lại)
+
+- Tấm chữ đen bôi vàng trên nền trắng, xấu và nhìn như chưa tìm được gì: cả 5 đoạn chữ đều không có ảnh nền nên rơi vào kiểu dự phòng, mà kiểu đó chưa ai duyệt. Đã xóa hẳn,
+  **không dùng lại**. Kiểu dự phòng cũng phải đưa người dùng duyệt như kiểu chính. Bài `no_card_is_white`.
+- Câu nói về ngoại trưởng thành 3 tấm chữ, dù đã tìm ra ảnh ông: ảnh bị loại vì khác dịp. Nay có bước ảnh chân dung (`portrayed`, `any_day`): không xét dịp, chỉ xét đúng người.
+- Tấm chữ ngay đoạn mở đầu: câu dài hơn 12 giây không được tìm báo, và có một tờ là thôi tìm. Nay câu dài chia đôi (`paged_for`), và tìm báo lần nữa trước khi dùng chữ.
+- Tấm chữ sai nghĩa ("A nổ súng vào B" thành "A và B nổ súng"): chữ rút gọn do AI viết mà không ai soát. Nay có `true_to`; AI không trả lời thì dùng nguyên văn lời đọc.
+- Hình ngược ý câu, vật cùng tên khác công dụng, sai người giữ chức: câu hỏi soát chưa nói tới. Đã thêm; chỉ bài thật mới cho biết AI có theo không.
+- Đầu, cuối cảnh dính logo chuyển cảnh: chỉ soi từ 4 % đến 96 % cảnh. Nay so khung đầu, khung cuối với khung kế bên (`ragged`).
+- Tích một model là nhóm tự đóng: đưa vào trang một danh sách mới thì giao diện dựng lại từ đầu và quên trạng thái. Danh sách đang mở thì chỉ đổi dòng (`changed_in`).
+- Nút X tắt luôn app khi đang mở dự án. Lưu hỏng thì phải còn đường thoát: vẫn hỏi "Thoát mà không lưu".
+- "Thi bằng cảnh của dự án" hỏi bằng ý ban đầu chứ không phải ý đã dùng để chọn cảnh, nên loại oan. Nay lưu ý đó cùng đoạn (`AskedBy`).
+- `rustfmt lib.rs` định dạng luôn mọi tệp con: xem `git status` ngay sau khi chạy, trả lại tệp không sửa.
+
 ## Chờ và chọn model
 
 - Một câu Flash quá 80 giây là app bỏ Flash 10 phút, dồn hết việc thường sang model chậm và đắt hơn, 31 phút mới xong 22 đoạn (bản 24).

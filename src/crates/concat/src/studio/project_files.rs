@@ -368,6 +368,21 @@ impl Studio {
         })
     }
 
+    /// Out of the open project to the launch screen, as the window's X goes:
+    /// asked about first where its scenes are being looked for.
+    pub fn leave_project(&mut self) {
+        if self.footage.is_looking() {
+            self.confirm = Some(Confirm::LeaveLooking);
+            return;
+        }
+        // One that cannot be written stays open, and there is a way out all
+        // the same.
+        match self.close_project() {
+            Ok(()) => log::info!("close: out of the project, to the launch screen"),
+            Err(error) => self.offer_quit_without_saving(error),
+        }
+    }
+
     /// [`Studio::close_project`] without the notice: the project saved, then
     /// let go, or left open when the save fails.
     fn save_and_release(&mut self) -> Result<(), String> {

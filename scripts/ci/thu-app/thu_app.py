@@ -428,6 +428,26 @@ def ended(screen, child):
         return False
 
 
+def out_by_the_x(screen, child, out, logs):
+    """The window's own X, which is there on Windows alone: from a project to
+    the launch screen, and from there out of the app."""
+    left, _, right, _ = screen.box(screen.hwnd)
+    at = right - left - 23, 16
+    screen.click(*at)
+    check(until(lambda: "out of the project, to the launch screen" in read(newest(logs)), 20), "bấm X trong dự án thì về trang chủ")
+    time.sleep(2)
+    screen.picture(out / "8-bam-x-ve-trang-chu.png")
+    check(child.poll() is None, "bấm X trong dự án không tắt app")
+    screen.click(*at)
+    try:
+        child.wait(25)
+        return check(True, "bấm X ở trang chủ thì tắt app")
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()
+        return check(False, "bấm X ở trang chủ thì tắt app")
+
+
 # ── the trial ────────────────────────────────────────────────────────────────
 
 
@@ -643,7 +663,10 @@ def shop_days(screen, exe, where, out, logs, config):
         screen.click(38, 397)
         time.sleep(2)
         screen.picture(out / f"6-shop-{'go' if 'gỡ' in day else 'moi'}.png")
-        check(ended(screen, child), "đóng app được")
+        if WINDOWS and "gỡ" in day:
+            out_by_the_x(screen, child, out, logs)
+        else:
+            check(ended(screen, child), "đóng app được")
     journal(read(newest(logs)))
 
 

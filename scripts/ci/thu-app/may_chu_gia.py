@@ -180,6 +180,8 @@ def gemini(port, log):
             return "PLAN", plans
         if "Tấm ảnh này màu gì" in question:
             return "COLOUR", [{"colour": "red" if sheets else "none"}]
+        if "TẤM CHỮ 1:" in question:
+            return "TRUE TO", [{"n": int(n), "true": True} for n in re.findall(r"^TẤM CHỮ (\d+): ", question, re.M)]
         if "ĐOẠN TÌM BÁO 1:" in question:
             return "HEADED", [{"n": int(n), "best": [1]} for n in re.findall(r"^ĐOẠN TÌM BÁO (\d+): ", question, re.M)]
         if "ĐOẠN CẦN BÁO 1:" in question:

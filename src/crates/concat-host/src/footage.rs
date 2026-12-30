@@ -2046,7 +2046,7 @@ pub(crate) fn moving(
         // What is cut off is more of the bottom: heads are at the top.
         format!(
             "scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,\
-             crop={width}:{height}:(iw-ow)/2:(ih-oh)*0.3"
+             crop={width}:{height}:(iw-ow)/2:(ih-oh)*0.18"
         )
     };
     if f64::from(size.0) >= f64::from(size.1) * 1.25 {
@@ -2062,7 +2062,7 @@ pub(crate) fn moving(
     let (zoom, across) = over(id);
     let told = |what: &str| what.replace('N', &frames.to_string());
     format!(
-        "{filters},format=yuv444p,zoompan=z='{}':x='{}':y='(ih-ih/zoom)*0.42':d={frames}:s={width}x{height}:fps=30",
+        "{filters},format=yuv444p,zoompan=z='{}':x='{}':y='(ih-ih/zoom)*0.3':d={frames}:s={width}x{height}:fps=30",
         told(zoom),
         told(across)
     )

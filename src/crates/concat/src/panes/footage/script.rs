@@ -81,6 +81,8 @@ pub enum ScriptMsg {
     Doing(u64, String),
     /// What was chosen for a passage, and the run it is of.
     Settled(u64, i32, Settled),
+    /// What the scene that comes next for a passage was chosen by.
+    AskedBy(u64, i32, auto::AskedBy),
     /// The run is over; with why, where it could not go on.
     AutoEnded(u64, Failed),
     Stop,
@@ -182,6 +184,8 @@ struct Passage {
     short: bool,
     /// What may stand in for a scene that will not be cut.
     spares: Vec<Shot>,
+    /// What its scene was chosen by, where the app chose it.
+    asked: Option<auto::AskedBy>,
 }
 
 /// A scene of a video.
@@ -497,6 +501,8 @@ struct SavedPassage {
     /// Why it was chosen.
     #[serde(default)]
     note: String,
+    #[serde(default)]
+    asked: Option<auto::AskedBy>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -554,15 +560,16 @@ impl FootagePane {
         let mut scenes = Vec::new();
         let mut passages = Vec::new();
         for passage in saved.passages {
-            let kept = (passage.unsure, passage.laid, passage.note);
+            let kept = (passage.unsure, passage.laid, passage.note, passage.asked);
             scenes.push((passage.scenes, passage.spares, passage.item, kept));
             passages.push(passage.written);
         }
         self.take_passages(passages);
         self.script.laid_from = saved.laid_from;
         for (passage, (scenes, spares, item, kept)) in self.script.passages.iter_mut().zip(scenes) {
-            let (unsure, laid, note) = kept;
+            let (unsure, laid, note, asked) = kept;
             passage.note = note;
+            passage.asked = asked;
             let shot = |scene: SavedScene| Shot {
                 details: Arc::new(Details::kept(scene.video)),
                 at: scene.at,
@@ -639,6 +646,7 @@ impl FootagePane {
                         } else {
                             String::new()
                         },
+                        asked: passage.asked.clone(),
                     }
                 })
                 .collect(),
@@ -690,10 +698,16 @@ impl FootagePane {
                 coming: 0,
                 short: false,
                 spares: Vec::new(),
+                asked: None,
                 more: Vec::new(),
             });
         }
         self.script.open = self.script.passages.first().map_or(0, |passage| passage.id);
+    }
+
+    /// Whether scenes are being looked for, or laid.
+    pub(crate) fn is_looking(&self) -> bool {
+        self.script.running.is_some() || self.script.laying.is_some()
     }
 
     fn stop_looking(&mut self) {
@@ -740,6 +754,14 @@ impl FootagePane {
             ScriptMsg::Doing(run, what) => {
                 if run == self.script.run {
                     self.script.doing = what;
+                }
+            }
+            ScriptMsg::AskedBy(run, id, by) => {
+                if run == self.script.run
+                    && let Some(passage) = self.passage(id)
+                    && passage.picked.is_none()
+                {
+                    passage.asked = Some(by);
                 }
             }
             ScriptMsg::Settled(run, id, settled) => {
@@ -1139,6 +1161,7 @@ impl FootagePane {
                 front: nth < EARLY && begins < FRONT,
                 steered: false,
                 stands: None,
+                any_day: false,
                 shots: shots(passage.seconds),
                 sought,
                 videos,
@@ -1596,6 +1619,7 @@ impl FootagePane {
         };
         passage.unpick();
         passage.picked = Some(find.clone());
+        passage.asked = None;
         let sought = passage.sought();
         if let Find::Tube(video) = find {
             passage.busy = true;
@@ -1690,11 +1714,22 @@ impl FootagePane {
                 let Some(name) = cut_from(&names, &details.video.id, at) else {
                     continue;
                 };
-                let needed = gemini::Needed {
-                    text: passage.text.clone(),
+                // By what it was chosen, and not by what was thought of first.
+                let by = passage.asked.clone().unwrap_or_else(|| auto::AskedBy {
                     see: passage.see.clone(),
                     who: passage.who.clone(),
                     nation: passage.nation.clone(),
+                    ..auto::AskedBy::default()
+                });
+                let needed = gemini::Needed {
+                    text: passage.text.clone(),
+                    see: by.see,
+                    who: by.who,
+                    nation: by.nation,
+                    early: by.early,
+                    steered: by.steered,
+                    stands: by.stands,
+                    any_day: by.any_day,
                     seconds: passage.seconds,
                     from: auto::called(details),
                     event: passage.sort == script::Sort::Event,
@@ -2459,6 +2494,15 @@ impl Asker {
                     None
                 }
             })
+    }
+
+    /// Whether the world's papers turned somebody away, and are asked again by
+    /// now.
+    pub(super) fn press_again(&self) -> bool {
+        let shut = (self.press_shut.lock()).unwrap_or_else(PoisonError::into_inner);
+        let turned = shut.is_some();
+        drop(shut);
+        turned && self.press_waits()
     }
 
     /// Whether the world's papers are asked: turned away, they are let be for

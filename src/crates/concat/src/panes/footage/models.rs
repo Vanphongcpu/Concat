@@ -621,7 +621,7 @@ impl FootagePane {
                 }
             })
             .collect();
-        page.set_model_groups(slint::ModelRc::new(slint::VecModel::from(groups)));
+        show_groups(page, groups);
         let mut notes = Vec::new();
         if self.shops_silent.contains(&picked) {
             notes.push(t("footage.modelsNone"));
@@ -690,6 +690,44 @@ impl FootagePane {
     }
 }
 
+/// Puts `groups` on the page. Where they are those that are there, only what
+/// is another in them is changed: put there anew each was shut, and whoever
+/// ticked one had to open it again to tick the next.
+fn show_groups(page: &Footage, groups: Vec<ShopModelGroup>) {
+    if let Some(groups) = changed_in(&page.get_model_groups(), groups) {
+        page.set_model_groups(slint::ModelRc::new(slint::VecModel::from(groups)));
+    }
+}
+
+/// Makes `held` what `groups` are, row by row; gives them back where they are
+/// others than those held.
+fn changed_in(
+    held: &slint::ModelRc<ShopModelGroup>,
+    groups: Vec<ShopModelGroup>,
+) -> Option<Vec<ShopModelGroup>> {
+    use slint::Model;
+    let names = |group: &ShopModelGroup| -> Vec<slint::SharedString> {
+        group.rows.iter().map(|row| row.name).collect()
+    };
+    let same = held.row_count() == groups.len()
+        && (held.iter().zip(&groups)).all(|(held, new)| names(&held) == names(new));
+    if !same {
+        return Some(groups);
+    }
+    for (nth, (mut own, new)) in held.iter().zip(groups).enumerate() {
+        for (at, row) in new.rows.iter().enumerate() {
+            if own.rows.row_data(at).is_some_and(|one| one != row) {
+                own.rows.set_row_data(at, row);
+            }
+        }
+        if own.label != new.label {
+            own.label = new.label;
+            held.set_row_data(nth, own);
+        }
+    }
+    None
+}
+
 /// Whether one on trial that answered `well` times and `ill` times did not
 /// goes: a few lost answers are the shop's bad hour and no more.
 fn gives_way(well: u32, ill: u32) -> bool {
@@ -741,6 +779,10 @@ fn mark_words(shop: &Shop, mark: &Mark) -> String {
     let Some(right) = mark.right else {
         return t("footage.modelFailed");
     };
+    // Nothing at all right: it was shown the pictures and cannot see any.
+    if right == 0 {
+        return t("footage.modelBlind");
+    }
     let times = shop.sells(&mark.model).and_then(|sold| sold.times);
     let mut said = tf(
         "footage.modelMark",
@@ -788,6 +830,34 @@ fn row(shop: &Shop, one: &Sold) -> ShopModelData {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ticking_one_leaves_the_list_that_is_open() {
+        use slint::Model;
+        let group = |label: &str, rows: &[(&str, bool)]| {
+            let rows: Vec<ShopModelData> = (rows.iter())
+                .map(|(name, on)| ShopModelData {
+                    name: (*name).into(),
+                    note: "".into(),
+                    on: *on,
+                })
+                .collect();
+            ShopModelGroup {
+                label: label.into(),
+                rows: slint::ModelRc::new(slint::VecModel::from(rows)),
+            }
+        };
+        let before = group("GPT (0/2)", &[("a", false), ("b", false)]);
+        let rows = before.rows.clone();
+        let held = slint::ModelRc::new(slint::VecModel::from(vec![before]));
+        let after = group("GPT (1/2)", &[("a", false), ("b", true)]);
+        assert!(changed_in(&held, vec![after]).is_none());
+        // The very rows that are on the page.
+        assert!(rows.row_data(1).is_some_and(|row| row.on));
+        assert_eq!(held.row_data(0).expect("there").label, "GPT (1/2)");
+        let others = group("GPT (0/1)", &[("c", false)]);
+        assert!(changed_in(&held, vec![others]).is_some());
+    }
 
     #[test]
     fn one_on_trial_goes_only_when_it_fails_time_after_time() {

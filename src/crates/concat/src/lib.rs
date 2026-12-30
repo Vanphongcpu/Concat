@@ -823,7 +823,23 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             }
         }
     });
+    // Out of a project it goes to the launch screen first, and from there out
+    // of the app. The system's own ways out below are out at once.
     app.on_titlebar_close(|| {
+        let mut home = false;
+        Shell::with(|shell, app| {
+            let mut studio = shell.studio.borrow_mut();
+            home = studio.session.is_some();
+            if home {
+                studio.leave_project();
+                sync_full_screen(&app, &mut studio);
+                studio.refresh_art();
+                studio.publish(&app, &shell.models);
+            }
+        });
+        if home {
+            return;
+        }
         closing("by the window's close button");
         Shell::with(|shell, app| {
             shell.studio.borrow_mut().save_layout(app.window());
@@ -2208,10 +2224,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             let msg = ModelsMsg::Allowance(text.to_string());
             state.handle(Msg::Footage(FootageMsg::Models(msg)));
         }));
-        page.on_own_set(on_window!(|state, right: bool, text: slint::SharedString| {
-            let msg = ModelsMsg::OwnSet(right, text.to_string());
-            state.handle(Msg::Footage(FootageMsg::Models(msg)));
-        }));
+        page.on_own_set(on_window!(
+            |state, right: bool, text: slint::SharedString| {
+                let msg = ModelsMsg::OwnSet(right, text.to_string());
+                state.handle(Msg::Footage(FootageMsg::Models(msg)));
+            }
+        ));
         page.on_keys_ordered(on_window!(|state, order: i32| {
             state.handle(Msg::Footage(FootageMsg::KeysOrder(order)));
         }));
