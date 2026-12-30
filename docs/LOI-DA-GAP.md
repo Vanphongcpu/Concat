@@ -1,10 +1,14 @@
 # Lỗi đã gặp ở Kho cảnh, đừng lặp lại
 
+## HBHStudio GPT trước lần dựng đầu
+
+Kho mới chưa có bản GPT để thử cài đè. Lần đầu cài lại cùng bộ cài và kiểm tra dữ liệu còn nguyên. Từ lần sau phải tải bản GPT đã phát hành và kiểm tra tệp chương trình thay đổi. Lỗi truy cập GitHub phải làm bài thử thất bại.
+
 **Đọc tệp này trước khi sửa phần tìm cảnh theo kịch bản.** Mỗi lần gặp lỗi mới: ghi thêm
 một mục (thấy gì, vì sao, đã sửa thế nào, lần sau tránh gì). Tiến độ từng bản ở
 [TIEN-DO.md](TIEN-DO.md).
 
-Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội dung riêng của ai vào đây.
+Kho GPT riêng tư, vẫn giữ nguyên quy tắc: không ghi khóa, tên máy, đường dẫn máy hay nội dung riêng của ai vào đây.
 
 ## Soát trước mỗi lần dựng
 

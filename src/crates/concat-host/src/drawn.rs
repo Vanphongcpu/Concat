@@ -60,6 +60,8 @@ pub enum Card {
         /// A day and what is on it.
         points: Vec<(String, String)>,
     },
+    /// One that moves, over photographs; see motion.rs.
+    Moving(crate::motion::Moving),
     /// Nothing written: a photograph of what is over, struck through. Two who
     /// shake hands, for two who do not any more.
     Struck {},
@@ -175,6 +177,10 @@ impl Card {
                 fits.then(|| self.clone())
             }
             Card::Struck {} => Some(self.clone()),
+            // What is too long is not cut: half a sentence says nothing.
+            Card::Moving(card) => {
+                (card.whole() && read(&card.read()) <= seconds + 0.6).then(|| self.clone())
+            }
             Card::Figure { over, figure } => Card::Said {
                 lead: over.clone(),
                 main: figure.clone(),
@@ -417,6 +423,7 @@ impl Card {
         match self {
             Card::Page { quote, .. } => quote.clone(),
             Card::Struck {} => String::new(),
+            Card::Moving(card) => card.told(),
             Card::Said { lead, main, tail } => format!("{lead} {main} {tail}").trim().to_owned(),
             Card::Figure { over, figure } => format!("{over} {figure}"),
             Card::Lines { head, lines } => format!("{head} {}", lines.join(" ")),
@@ -637,16 +644,18 @@ impl Drop for Film {
 /// How many frames there are in a second.
 pub const RATE: u32 = 30;
 
-/// Draws `card` for a film `seconds` long and `lines` high: over `photo`, or
-/// on paper where there is none.
+/// Draws `card` for a film `seconds` long and `lines` high: over `photos`,
+/// which for most is the first of them, or on what is dark where there is
+/// none.
 pub fn film(
     dirs: &AppDirs,
     card: &Card,
-    photo: Option<&Path>,
+    photos: &[PathBuf],
     seconds: f64,
     lines: u32,
     stop: &AtomicBool,
 ) -> Result<Film, String> {
+    let photo = photos.first().map(PathBuf::as_path);
     static TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let turn = TURN.fetch_add(1, Ordering::Relaxed);
     let folder = std::env::temp_dir().join(format!("concat-card-{}-{turn}", std::process::id()));
@@ -661,6 +670,24 @@ pub fn film(
         Card::Struck {} => {
             let photo = photo.ok_or("there is no photograph to strike through")?;
             struck(&mut film, photo, seconds, lines)?;
+        }
+        Card::Moving(moving) => {
+            let made = browser()
+                .ok_or_else(|| "there is no browser on this machine".to_owned())
+                .and_then(|with| {
+                    let folder = &film.folder;
+                    crate::motion::film(folder, &with, moving, photos, seconds, lines, stop)
+                });
+            match made {
+                Ok((inputs, filter)) => (film.inputs, film.filter) = (inputs, filter),
+                Err(why) if stop.load(Ordering::Relaxed) => return Err(why),
+                // The same words as they were drawn before, sooner than none.
+                Err(why) => {
+                    log::warn!("footage: {card:?} does not move: {why}");
+                    let plain = Card::spoken(&moving.told()).ok_or(why)?;
+                    carded(&mut film, &plain, photo, seconds, lines)?;
+                }
+            }
         }
         _ => carded(&mut film, card, photo, seconds, lines)?,
     }
@@ -894,7 +921,7 @@ struct Screen<'a> {
 fn screens(card: &Card) -> Vec<Screen<'_>> {
     let one = |lead, main, tail| Screen { lead, main, tail };
     match card {
-        Card::Page { .. } | Card::Struck {} => Vec::new(),
+        Card::Page { .. } | Card::Struck {} | Card::Moving(_) => Vec::new(),
         Card::Said { lead, main, tail } => vec![one(lead, main, tail)],
         Card::Figure { over, figure } => vec![one(over, figure, "")],
         Card::Lines { lines, .. } => lines.iter().map(|line| one("", line, "")).collect(),
@@ -1603,6 +1630,20 @@ fn sober(page: &str, link: &str, quote: &str, marked: bool) -> String {
 
 /// A photograph of `html`, which the browser `with` makes at `to`.
 fn photographed(with: &Path, html: &Path, to: &Path, stop: &AtomicBool) -> Result<(), String> {
+    photographed_at(with, html, "", (PAGE.0, PAGE.1), DENSE, to, stop)
+}
+
+/// The same of a page as large as `size`, with `part` after its address: what
+/// it is to show of itself.
+pub(crate) fn photographed_at(
+    with: &Path,
+    html: &Path,
+    part: &str,
+    size: (u32, u32),
+    dense: u32,
+    to: &Path,
+    stop: &AtomicBool,
+) -> Result<(), String> {
     let own = to.with_extension("browser");
     let mut args: Vec<OsString> = [
         "--headless",
@@ -1619,8 +1660,8 @@ fn photographed(with: &Path, html: &Path, to: &Path, stop: &AtomicBool) -> Resul
     .to_vec();
     #[cfg(target_os = "linux")]
     args.push("--no-sandbox".into());
-    args.push(format!("--force-device-scale-factor={DENSE}").into());
-    args.push(format!("--window-size={},{}", PAGE.0, PAGE.1).into());
+    args.push(format!("--force-device-scale-factor={dense}").into());
+    args.push(format!("--window-size={},{}", size.0, size.1).into());
     let with_path = |name: &str, path: &Path| {
         let mut arg = OsString::from(name);
         arg.push(path);
@@ -1639,6 +1680,7 @@ fn photographed(with: &Path, html: &Path, to: &Path, stop: &AtomicBool) -> Resul
             .replace(' ', "%20")
             .replace('#', "%23"),
     );
+    address.push_str(part);
     args.push(address.into());
     let mut command = Command::new(with);
     command
@@ -1656,8 +1698,8 @@ fn photographed(with: &Path, html: &Path, to: &Path, stop: &AtomicBool) -> Resul
     let begun = Instant::now();
     let whole = || {
         let told = std::fs::read(to).ok()?;
-        told.ends_with(&[b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82])
-            .then_some(())
+        let png = told.ends_with(&[b'I', b'E', b'N', b'D', 0xae, 0x42, 0x60, 0x82]);
+        (png || told.ends_with(&[0xff, 0xd9])).then_some(())
     };
     let ended = loop {
         if stop.load(Ordering::Relaxed) {

@@ -1,0 +1,12 @@
+<!doctype html>
+<!-- Mot to nhieu khung xep doc, de Edge chup mot lan. #tu=0&so=10&nhip=30 -->
+<meta charset="utf-8">
+<style>*{margin:0}html,body{background:#000;overflow:hidden}iframe{display:block;border:0;width:1920px;height:1080px}</style>
+<body><script>
+const q = new URLSearchParams(location.hash.slice(1));
+for (let n = 0; n < +q.get("so"); n++) {
+  const f = document.createElement("iframe");
+  f.src = "tam-chu-ve.html#t=" + ((+q.get("tu") + n) / +q.get("nhip")).toFixed(4);
+  document.body.append(f);
+}
+</script>

@@ -1,0 +1,23 @@
+{
+ "kieu": 9,
+ "dai": 4.4,
+ "nhip": [
+  {
+   "truoc": "Thiếu",
+   "y": "điện"
+  },
+  {
+   "truoc": "Thiếu",
+   "y": "lương thực"
+  },
+  {
+   "truoc": "Khủng hoảng",
+   "y": "nhất nhiều thập kỷ"
+  }
+ ],
+ "anh": [
+  "dark.jpg",
+  "shelf.jpg",
+  "cap.jpg"
+ ]
+}

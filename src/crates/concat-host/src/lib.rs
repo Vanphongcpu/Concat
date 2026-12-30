@@ -47,6 +47,7 @@ pub mod logs;
 pub mod look;
 pub mod machine;
 pub mod media;
+pub mod motion;
 pub mod memory;
 pub mod models;
 pub mod net;

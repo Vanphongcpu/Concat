@@ -118,6 +118,8 @@ pub struct Video {
 #[serde(default)]
 pub struct Still {
     pub url: String,
+    /// More photographs under the same words, after that one.
+    pub more: Vec<String>,
     pub thumb: String,
     /// The page it is on, whose it is, and on what terms.
     pub page: String,
@@ -2084,7 +2086,7 @@ fn shown_moving(
     if let Some(card) = &still.card {
         return drawn(
             dirs,
-            (&cutter, card, &still.url),
+            (&cutter, card, still),
             length,
             lines,
             to,
@@ -2136,7 +2138,7 @@ fn shown_moving(
 /// A scene drawn here.
 fn drawn(
     dirs: &AppDirs,
-    (cutter, card, photo): (&Path, &crate::drawn::Card, &str),
+    (cutter, card, still): (&Path, &crate::drawn::Card, &Still),
     length: f64,
     lines: u32,
     to: &Path,
@@ -2147,16 +2149,18 @@ fn drawn(
         std::fs::create_dir_all(folder).map_err(|error| Trouble::Other(error.to_string()))?;
     }
     let frames = (length * f64::from(crate::drawn::RATE)).round().max(1.0);
-    // Without its photograph it is as true, on paper.
-    let photo = (!photo.is_empty())
-        .then(|| crate::stock::kept(dirs, photo))
-        .and_then(|photo| {
-            photo
+    // Without its photograph it is as true.
+    let photos: Vec<PathBuf> = std::iter::once(&still.url)
+        .chain(&still.more)
+        .filter(|url| !url.is_empty())
+        .filter_map(|url| {
+            crate::stock::kept(dirs, url)
                 .map_err(|why| log::info!("footage: no photograph under the words: {why}"))
                 .ok()
-        });
+        })
+        .collect();
     // A frame more is drawn than is taken.
-    let film = crate::drawn::film(dirs, card, photo.as_deref(), length + 0.1, lines, cancel)
+    let film = crate::drawn::film(dirs, card, &photos, length + 0.1, lines, cancel)
         .map_err(|why| {
             if cancel.load(Ordering::Relaxed) {
                 Trouble::Cancelled
@@ -3406,6 +3410,7 @@ mod tests {
     #[ignore = "needs ffmpeg, a browser and the network"]
     fn cards_are_drawn() {
         use crate::drawn::Card;
+        use crate::motion::Moving;
         let folder = PathBuf::from(std::env::var("CONCAT_CARDS").expect("a folder"));
         let dirs = AppDirs {
             config: folder.join("config"),
@@ -3464,6 +3469,55 @@ mod tests {
                 },
             ),
             ("gach", 6.0, Card::Struck {}),
+            (
+                "noi",
+                5.0,
+                Card::Moving(Moving::Place {
+                    word: "Kinki".into(),
+                    under: "nơi đặt nhà máy điện lớn nhất vùng".into(),
+                    mark: "lớn nhất vùng".into(),
+                }),
+            ),
+            (
+                "nguoi",
+                5.0,
+                Card::Moving(Moving::Speaker {
+                    name: "Nguyễn Văn A".into(),
+                    role: "Bộ trưởng".into(),
+                    says: "Dự án sẽ xong trước cuối năm nay".into(),
+                    day: String::new(),
+                    news: Vec::new(),
+                }),
+            ),
+            (
+                "hai-phe",
+                5.0,
+                Card::Moving(Moving::Sides {
+                    left: ("Bên mua".into(), "muốn hạ giá ngay trong quý này".into()),
+                    right: ("Bên bán".into(), "chỉ hạ khi có hợp đồng dài hạn".into()),
+                }),
+            ),
+            (
+                "nhip",
+                5.0,
+                Card::Moving(Moving::Beats {
+                    beats: vec![
+                        ("hết".into(), "điện".into()),
+                        ("hết".into(), "nước".into()),
+                        ("và".into(), "hết đường về".into()),
+                    ],
+                }),
+            ),
+            (
+                "loi",
+                6.0,
+                Card::Moving(Moving::Quote {
+                    says: "Chúng tôi không có lý do gì để chờ thêm nữa".into(),
+                    mark: "không có lý do gì".into(),
+                    by: "Nguyễn Văn A".into(),
+                    source: "Tokyo, 23/12".into(),
+                }),
+            ),
         ];
         // Over `CONCAT_PHOTO` where there is one, and on paper as well.
         let photo = std::env::var("CONCAT_PHOTO").unwrap_or_default();
@@ -3477,7 +3531,9 @@ mod tests {
             .filter(|(name, _, _, photo)| !name.ends_with("-anh") || !photo.is_empty())
             .filter(|(name, ..)| !name.starts_with("bao") || name == "bao" && page)
             // Nothing is struck through but a photograph.
-            .filter(|(name, ..)| name != "gach")
+            .filter(|(name, _, card, photo)| {
+                name != "gach" && !(matches!(card, Card::Moving(_)) && photo.is_empty())
+            })
             .collect();
         std::thread::scope(|scope| {
             for (name, length, card, photo) in &ways {
@@ -3487,6 +3543,7 @@ mod tests {
                     let still = Still {
                         card: Some((*card).clone()),
                         url: photo.clone(),
+                        more: vec![photo.clone()],
                         ..Still::default()
                     };
                     let to = folder.join(format!("{name}.mp4"));

@@ -132,10 +132,6 @@ pub struct Passage {
     /// How easily one is wrong about it.
     #[serde(default)]
     pub level: Level,
-    /// It has a picture of its own, and is looked for by its own words: it is
-    /// not told with what is beside it for being short.
-    #[serde(default)]
-    pub own: bool,
     /// About how long it is said for.
     pub seconds: f64,
 }
@@ -411,7 +407,6 @@ pub(crate) fn passage(text: &str, vi: &str, en: &str) -> Passage {
         signs: String::new(),
         never: String::new(),
         level: Level::Middle,
-        own: false,
         seconds: seconds(text),
     }
 }
@@ -461,18 +456,13 @@ pub(crate) fn scenes(script: &str) -> Vec<Unit> {
 const BLOCK: (usize, usize) = (18, 54);
 /// Fewer words than this are a stub, told with what is beside them.
 const STUB: usize = 14;
-/// And for one with a picture of its own: two seconds, less is not seen.
-pub(crate) const GLANCE: usize = 7;
 
 /// `passages`, each with what it is of by number, joined into the stories
 /// they tell: those one after another that are of the same thing, as long
 /// as one stretch of footage may stay up. A sentence or two on something
 /// else in the midst of one does not break it, unless it names someone.
 pub(crate) fn blocks(mut passages: Vec<(usize, Passage)>) -> Vec<Passage> {
-    let strict = |passage: &Passage| {
-        !passage.common && !passage.who.trim().is_empty()
-            || passage.own && count(&passage.text) >= GLANCE
-    };
+    let strict = |passage: &Passage| !passage.common && !passage.who.trim().is_empty();
     for at in 1..passages.len().saturating_sub(1) {
         let around = passages[at - 1].0;
         let (of, passage) = &passages[at];
@@ -497,12 +487,7 @@ pub(crate) fn blocks(mut passages: Vec<(usize, Passage)>) -> Vec<Passage> {
     };
     for one in passages {
         match groups.last_mut() {
-            Some(group)
-                if group[0].0 == one.0
-                    && !(group.last()).is_some_and(|last| apart(&last.1, &one.1)) =>
-            {
-                group.push(one);
-            }
+            Some(group) if group[0].0 == one.0 => group.push(one),
             _ => groups.push(vec![one]),
         }
     }
@@ -559,74 +544,6 @@ pub(crate) fn blocks(mut passages: Vec<(usize, Passage)>) -> Vec<Passage> {
     blocks
 }
 
-/// Words that begin a part of a sentence that may be of another thing.
-const TURNS: [&str; 13] = [
-    "đồng thời",
-    "trong khi",
-    "sau đó",
-    "tiếp đó",
-    "bên cạnh",
-    "cùng lúc",
-    "còn",
-    "và",
-    "nhưng",
-    "rồi",
-    "while",
-    "and",
-    "then",
-];
-
-/// `text` in two where the words `at` begin, for a sentence that is of two
-/// things; none where they are not in it, where it does not turn there, and
-/// where a half would be up for no more than a glance.
-pub(crate) fn turned(text: &str, at: &str) -> Option<(String, String)> {
-    let bare = |word: &str| {
-        word.trim_matches(|c: char| !c.is_alphanumeric())
-            .to_lowercase()
-    };
-    let words: Vec<&str> = text.split_whitespace().collect();
-    let begins: Vec<String> = at.split_whitespace().map(bare).take(6).collect();
-    if begins.len() < 2 || words.len() < 2 * GLANCE {
-        return None;
-    }
-    let from = (GLANCE..=words.len() - GLANCE).find(|from| {
-        let rest = &words[*from..];
-        let there = rest.len() >= begins.len()
-            && rest
-                .iter()
-                .zip(&begins)
-                .all(|(word, begin)| bare(word) == *begin);
-        let paused = words[from - 1].ends_with([',', ';', ':', '.', '!', '?', '…']);
-        let said = begins.join(" ");
-        let turns = TURNS
-            .iter()
-            .any(|turn| said == *turn || said.starts_with(&format!("{turn} ")));
-        there && (paused || turns)
-    })?;
-    Some((words[..from].join(" "), words[from..].join(" ")))
-}
-
-/// Whether two passages of one topic are each of somebody or somewhere else:
-/// who speaks, and then the town he speaks of. Told as one, no picture had both
-/// in it, and every one that was right for a half was turned down.
-fn apart(one: &Passage, other: &Passage) -> bool {
-    let differ = |one: &str, other: &str| {
-        let names = |text: &str| -> Vec<String> {
-            (text.split(','))
-                .map(|name| name.trim().to_lowercase())
-                .filter(|name| !name.is_empty())
-                .collect()
-        };
-        let (one, other) = (names(one), names(other));
-        !one.is_empty() && !other.is_empty() && !one.iter().any(|name| other.contains(name))
-    };
-    let enough = count(&one.text) >= GLANCE && count(&other.text) >= GLANCE;
-    // Of one country and by one army, and a ship and then a battery: what is
-    // seen is another thing.
-    let things = one.own && other.own && one.vi != other.vi;
-    enough && (things || differ(&one.who, &other.who) || differ(&one.nation, &other.nation))
-}
-
 /// One passage of several of the same thing.
 fn joined(parts: Vec<Passage>) -> Passage {
     let mut whole = parts[0].clone();
@@ -660,8 +577,7 @@ fn joined(parts: Vec<Passage>) -> Passage {
     }
     sees.truncate(3);
     names.truncate(4);
-    // One of them is enough: it is one picture.
-    whole.see = sees.join("; hoặc ");
+    whole.see = sees.join("; ");
     whole.who = names.join(", ");
     whole.signs = signs.join(", ");
     whole.level = parts
@@ -685,22 +601,6 @@ fn joined(parts: Vec<Passage>) -> Passage {
     nevers.truncate(5);
     whole.never = nevers.join(", ");
     whole.nation = nations.join(", ");
-    // What each of them is looked for by first, and then the rest.
-    let mut ways: Vec<&str> = Vec::new();
-    let asks: Vec<&Passage> = (parts.iter().enumerate())
-        .filter(|(nth, part)| *nth == 0 || count(&part.text) >= SCENE.0)
-        .map(|(_, part)| part)
-        .collect();
-    for nth in 0..3 {
-        for part in &asks {
-            let way = part.vi.split(',').nth(nth).unwrap_or_default().trim();
-            if !way.is_empty() && !ways.contains(&way) {
-                ways.push(way);
-            }
-        }
-    }
-    ways.truncate(3);
-    whole.vi = ways.join(", ");
     whole.common = parts.iter().all(|part| part.common);
     if !whole.common && whole.sort == Sort::Thing {
         whole.sort = (parts.iter().map(|part| part.sort))
@@ -1801,58 +1701,6 @@ mod tests {
             long.iter().all(|words| (20..=54).contains(words)),
             "{long:?}"
         );
-    }
-
-    #[test]
-    fn who_speaks_and_the_place_spoken_of_are_two_pictures() {
-        let two =
-            |one: &str, other: &str| blocks(vec![piece(1, 16, one), piece(1, 16, other)]).len();
-        assert_eq!(two("Lê Văn An", "Cảng Xanh"), 2);
-        assert_eq!(two("Lê Văn An", ""), 1, "what goes on names nobody");
-        assert_eq!(two("Lê Văn An", "Cảng Xanh, Lê Văn An"), 1);
-        // Told as one, both are looked for.
-        let mut own = piece(1, 16, "");
-        own.1.vi = "cách khác, tìm 1".into();
-        let whole = blocks(vec![piece(1, 16, "Lê Văn An"), own]);
-        assert_eq!(whole[0].vi, "tìm 1, cách khác");
-        // Nor is a stub made of it.
-        let short = blocks(vec![piece(1, 16, "Lê Văn An"), piece(1, 5, "Cảng Xanh")]);
-        assert_eq!(short.len(), 1);
-    }
-
-    #[test]
-    fn a_sentence_of_two_things_is_parted_where_it_turns() {
-        let text = "Nước A điều tàu sân bay tới vùng biển B, đồng thời tăng cường hệ thống phòng \
-            không tại các căn cứ quân sự.";
-        let (one, other) = turned(text, "đồng thời tăng cường").expect("two");
-        assert!(one.ends_with("biển B,") && other.starts_with("đồng thời tăng"));
-        assert_eq!(format!("{one} {other}"), text, "no word is lost");
-        assert_eq!(
-            turned(text, "phòng không tại"),
-            None,
-            "in the midst of a name"
-        );
-        assert_eq!(turned(text, "không có trong câu"), None);
-        assert_eq!(turned(text, "căn cứ quân sự"), None, "a glance");
-        assert_eq!(turned("Tàu đi, đồng thời bay lên.", "đồng thời bay"), None);
-        // One country and one topic, and yet two pictures, however short.
-        let of = |text: &str, vi: &str| {
-            let mut one = piece(1, 8, "Nước A");
-            one.1.text = text.into();
-            one.1.vi = vi.into();
-            one.1.own = true;
-            one
-        };
-        let two = || {
-            vec![
-                of(&one, "tàu sân bay nước A"),
-                of(&other, "phòng không nước A"),
-            ]
-        };
-        assert_eq!(blocks(two()).len(), 2);
-        let mut same = two();
-        same[1].1.vi = same[0].1.vi.clone();
-        assert_eq!(blocks(same).len(), 1, "one picture is one passage");
     }
 
     #[test]

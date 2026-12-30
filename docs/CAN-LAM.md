@@ -1,12 +1,48 @@
 # Việc cần làm
 
+## HBHStudio GPT trước lần dựng đầu
+
+- [ ] Chạy đủ bài thử trên mã GPT, kiểm tra cài và gỡ cạnh HBHStudio 31 trước khi phát hành.
+- [ ] Chỉ bật lại cập nhật khi có cách tải bản riêng an toàn.
+
 ## Bản 34
 
 - [x] Câu tìm riêng từng cảnh, không gộp hai hình, giữ ý gốc, tư liệu đúng người, tấm chữ có ảnh, hạn thời gian, tìm thêm sau duyệt cả bài (bản 34, chờ đo thật).
 - [x] Cứu cảnh có đầu hay đuôi đen bằng một lần cắt lại lệch chỗ (bản 34, `black_ends`). Khung cắt mất đầu người: trả lại khung cũ như bản 29; người quay vốn đã mất đầu thì vẫn bị loại.
 - [ ] Ảnh liền ba cảnh, một nguồn dùng dồn: đã trừ điểm lúc chia, chưa soát lại bằng luật ở lượt duyệt cuối.
-- [ ] Nút xếp tạm từng cảnh ngay khi có: chờ người dùng quyết.
+- Xếp tạm từng cảnh ngay khi có: người dùng chốt làm ở bản 35, mục C.
 - [ ] Đo trên bài thật của người dùng và năm chủ đề khác nhau.
+
+## Bản 35 (mới lưu 30/12/2026, CHƯA LÀM: chờ đo xong chất lượng bản 34 và người dùng bảo)
+
+Bắt đầu từ mã bản 34 mới nhất (nhánh `claude/ban-21` của kho HBHStudio), không phải `main`. Đọc xong nói ngắn cách làm rồi mới làm. Chưa thử đạt trên Windows và người dùng chưa đồng ý thì không phát hành, không đẩy `main`.
+
+**A. Tấm chữ và ảnh**, theo `docs/ban-35/HUONG-DAN-BAN-35.md` (mã mẫu ở `docs/ban-35/ma-nguon/`; video mẫu `5-kieu.mp4` người dùng giữ, không đưa vào kho). Làm đúng thứ tự:
+
+- [ ] 1a. Ảnh được soi đúng khổ của nó, không thêm viền đen (`look::still`). Bản 34 vẫn còn: `under` gọi `look::strip`.
+- [ ] 1b. Đoạn dài: phần đầu là chữ có ảnh, các phần sau là ảnh. Bản 34 đã cho mọi phần có ảnh nền, nhưng vẫn là chữ ở mọi phần: xem lại, đừng làm chồng.
+- [ ] 1c. Chân dung đúng người chụp ở nước khác không bị loại vì "another country" (`against`). Bản 34 vẫn còn.
+- [ ] 1d. Ghi điểm cao nhất và lý do khi một đoạn không còn ảnh nào (`under`).
+- [ ] 2. Năm kiểu tấm chữ mới (nơi chốn, người phát biểu, hai bên, dồn dập, lời nguyên văn), kiểu thay thế khi thiếu ảnh. `motion.rs` chưa từng biên dịch.
+- [ ] 3. `true_to` lỗi mạng thì hỏi lại một lần; tấm bị loại thì hỏi lại kèm lý do; thiếu ảnh thì lấy khung phim làm nền.
+- [ ] Phải đo trước: mỗi tấm mới vẽ 11 đến 17 giây bằng Edge, bản 34 vốn đã nghẽn ở khâu vẽ. Vẽ lúc đang tải phim, giữ hạn 30 phút. Không tăng tổng token.
+
+**B. Nghe giọng tiếng Việt bằng TinyASR**, theo `docs/TINYASR.md` (bộ đo ở nhánh `claude/tinyasr`, thư mục `docs/tinyasr/`):
+
+- [ ] Gắn TinyASR cho bài tiếng Việt, giữ Whisper làm dự phòng khi lỗi hay thiếu tệp; sửa `hear` để không chọn theo dung lượng lớn nhất.
+- [ ] Đưa tên riêng trong kịch bản vào để nghe đúng, không viết cứng tên nào vào mã.
+- [ ] Giờ từng từ: thử `words::settle` rồi đo, không bù hai lần.
+- [ ] Mỗi ngày quét bản mới một lần, thử trên đoạn mẫu, **hỏi người dùng trước, không tự thay**; giữ bản cũ và nút quay về.
+- [ ] Đo lại theo mục 7 của tệp đó, thử trên Windows (đường dẫn có dấu, máy không có AVX-512).
+
+**C. Xếp cảnh xuống dòng thời gian ngay khi chọn xong** (người dùng chốt 30/12/2026):
+
+- [ ] Cảnh AI chấm chắc chắn đúng thì xếp ngay, đánh dấu "tạm". Cảnh còn nghi ngờ và tấm chữ để cuối bài mới xếp.
+- [ ] Duyệt cả bài xong thì đổi cảnh cần đổi rồi bỏ dấu "tạm". Không khóa cảnh sớm làm mất bước duyệt cuối. Hiện `Reviewed` bỏ qua cảnh đã đặt (`laid`): phải sửa chỗ này.
+- [ ] Cảnh người dùng đã sửa, dời hay xóa thì không đụng.
+- [ ] Thử: đổi cảnh tạm, hoàn tác, dừng giữa chừng, tắt app rồi mở lại, máy yếu vừa tìm vừa xem thử.
+
+Lưu ý: B làm phụ đề đúng và nhanh hơn, không làm hình chọn đúng hơn.
 
 Mọi việc đã trao đổi mà chưa làm nằm ở đây, kể cả lỗi chưa sửa. Làm xong thì đánh dấu `[x]` và ghi số bản. Bàn thêm việc mới thì thêm dòng ngay lúc đó.
 Trước khi bắt đầu một bản và trước khi đẩy lên `main` đều đọc lại tệp này. Lỗi đã gặp và cách sửa: `LOI-DA-GAP.md`. Kết quả đo từng bản: `TIEN-DO.md`.
@@ -220,7 +256,7 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
 - [x] (33) Tách kịch bản và ghi mỗi đoạn cần thấy gì bằng model việc khó (`read_in_parts`)
 - [x] (33) Dán cả danh sách kênh cần tránh, mỗi dòng một kênh
 - [x] (33) Màn hình nói rõ đủ cảnh và duyệt cả bài rồi mới xếp xuống dòng thời gian
-- [ ] (Đang hỏi) Xếp tạm từng cảnh ngay khi chọn xong, cuối bài mới đổi cảnh chưa ổn
+- Xếp tạm từng cảnh ngay khi chọn xong: chuyển sang bản 35, mục C
 - [x] (33) Chọn "Tốt nhất" thì app tự tích khóa Gemini miễn phí làm dự phòng, khóa trả tiền dùng trước (`Preferences::reserve`); người dùng bỏ tích thì giữ nguyên
 - [ ] (Chưa làm) Khung cắt của VIDEO còn có thể mất đỉnh đầu; mở đầu bằng một ảnh tối đứng lâu; một chuyện hiện lại hai lần bằng hai video gần giống. Xem ở bài thật bản 32
 - [ ] (Đề xuất, chờ người dùng chốt) Cảnh model việc thường loại mà còn lưỡng lự thì cho model việc khó xem lại: `checked` nay chỉ xem lại cảnh được cho qua. Kết quả thi: kimi loại

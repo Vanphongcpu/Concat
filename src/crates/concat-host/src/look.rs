@@ -126,6 +126,20 @@ pub fn strip(pictures: &[(f64, Frame)]) -> Option<Sheet> {
     })
 }
 
+/// One photograph as it is, its own shape kept and nothing put around it: with
+/// black on either side it was taken for a narrow picture, and turned down.
+pub fn still(picture: &Frame) -> Option<Sheet> {
+    const LONG: f64 = 640.0;
+    let (wide, high) = (f64::from(picture.width()), f64::from(picture.height()));
+    let scale = LONG / wide.max(high);
+    let even = |side: f64| ((side * scale / 2.0).round() as u32 * 2).max(2);
+    let small = fitted(picture, even(wide), even(high))?;
+    Some(Sheet {
+        jpeg: concat_media::jpeg(&small, 5).ok()?,
+        moments: vec![0.0],
+    })
+}
+
 /// `frame` at another size, its shape kept, on black: each pixel the mean
 /// of those it stands for.
 fn fitted(frame: &Frame, width: u32, height: u32) -> Option<Frame> {
