@@ -25,7 +25,7 @@ pub const ALLOWANCE: u64 = 200_000;
 /// itself.
 const DEAR: f64 = 2.0;
 /// What a test takes before any was made, before what the shop counts it as.
-const GUESS: u64 = 35_000;
+const GUESS: u64 = 55_000;
 /// Longer than this over one question is too long for a whole narration.
 const SLOW: f64 = 60.0;
 /// And longer than this is not waited for at all, hard or not: two of a
@@ -146,6 +146,10 @@ pub struct Mark {
     pub longest: f64,
     /// What it took, before what the shop counts it as.
     pub tokens: u64,
+    /// What it was wrong about, and how often.
+    pub slips: Vec<(exam::Slip, usize)>,
+    /// How far apart two marks of the same picture were at the most.
+    pub leapt: u32,
 }
 
 impl Mark {
@@ -426,6 +430,8 @@ impl Shop {
             seconds: one.seconds,
             longest: one.longest,
             tokens: one.tokens,
+            slips: one.slips.clone(),
+            leapt: one.leapt,
         };
         if unasked {
             let times = self.sells(&one.model).and_then(|sold| sold.times);
@@ -661,8 +667,11 @@ mod tests {
     fn did(model: &str, right: usize, seconds: f64, tokens: u64) -> Compared {
         Compared {
             model: model.into(),
-            right: Ok(right),
+            // As many wrong as there were of thirty.
+            right: Ok((right + exam::WHOLE).saturating_sub(30)),
             wavered: 0,
+            slips: Vec::new(),
+            leapt: 0,
             seconds,
             longest: seconds * 1.5,
             tokens,

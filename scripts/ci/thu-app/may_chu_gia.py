@@ -5,9 +5,11 @@ A runner asks neither the real one: YouTube turns data centres away, and a
 key to Gemini has no business here. What is tested is all the rest: search,
 reading, choosing, cutting with the shipped FFmpeg, and laying.
 """
+import base64
 import http.server
 import json
 import os
+import pathlib
 import re
 import threading
 import time
@@ -274,6 +276,7 @@ def gemini(port, log):
             # the first times: a head goes with them, but for the last time.
             told = [part["text"] for part in parts if part.get("text", "").startswith("CẢNH DUYỆT")]
             films = ["Lấy từ" in one for one in told] + [False] * sheets
+            covered = [part["inlineData"]["data"] == TITLED for part in parts if "inlineData" in part] + [False] * sheets
             left = WORDED["left"]
             # The number has no photograph of its own: each is turned down once,
             # and is right under the words after that.
@@ -286,7 +289,7 @@ def gemini(port, log):
             if any(films):
                 WORDED["left"] = max(0, left - 1)
             return "CHECK", [
-                {"n": n + 1, "as_seen": "hai đoàn", "reads": "", "named": "", "thing": "yes", "deed": "none", "fit": 80, "ok": not (n < len(told) and (re.search(WRONG, told[n]) or seen[n])), "logo": "top-right" if n == 0 else "none",
+                {"n": n + 1, "as_seen": "hai đoàn", "reads": "", "named": "", "thing": "yes", "deed": "none", "fit": 80, "ok": not (n < len(told) and (re.search(WRONG, told[n]) or seen[n] or covered[n])), "logo": "top-right" if n == 0 else "none",
                  "band": "bottom" if left and films[n] else "none", "size": 14 if left and films[n] else 0, "cuts": left > 1}
                 for n in range(sheets)
             ]
@@ -395,7 +398,9 @@ def gemini(port, log):
 # How many more times it says it is busy when asked who tells the same story.
 BUSY = {"left": 0}
 # What is wrong in the test the app brings for the models of a shop.
-WRONG = "Su-35|Tokyo|cảnh quay thật|Quốc hội|phụt lửa|Hàn Quốc|container"
+WRONG = "Su-35|cảnh quay thật|phụt lửa|Hàn Quốc|Bộ trưởng Quốc phòng Nga lên tiếng|tàu sân bay Hornet|nhìn không rời|honors teachers|tàu cá|Nuclear submarine"
+# Two are of the same words, and what is over one of them tells.
+TITLED = base64.b64encode((pathlib.Path(__file__).resolve().parents[3] / "src/crates/concat-host/assets/exam/titled.jpg").read_bytes()).decode()
 # What is said of what no film shows; and the photographs turned down for one.
 UNSEEN = "sáu mươi tỷ|chấm dứt"
 ONCE = set()

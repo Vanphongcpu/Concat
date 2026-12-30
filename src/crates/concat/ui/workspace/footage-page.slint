@@ -230,10 +230,19 @@ export global Footage {
     in property <string> models-allowance;
     /// 0 the list is read again, 1 those ticked are tested, 2 the test is
     /// stopped, 3 what is offered is taken, 4 or not, 5 what is on trial is
-    /// kept, 6 or given back.
+    /// kept, 6 or given back, 7 those ticked are tried with scenes of this
+    /// project.
     callback models-asked(what: int);
     callback model-ticked(name: string, on: bool);
     callback models-allowance-set(text: string);
+    /// The passages of this project of which the user says whether their
+    /// scene was right, what that takes, and what came of it.
+    in property <bool> own-there;
+    in property <string> own-wrong;
+    in property <string> own-right;
+    in property <string> own-note;
+    in property <bool> own-ready;
+    callback own-set(right: bool, text: string);
     /// Whether they open anything is being asked, and what came of it.
     in property <bool> trying;
     in property <string> tried;
@@ -1783,6 +1792,33 @@ component ShopModels inherits VerticalLayout {
         label: Footage.models-testing ? I18n.t("footage.modelsStop") : I18n.t("footage.compare");
         enabled: Footage.models-testing || Footage.models-ticked > 0;
         clicked => { Footage.models-asked(Footage.models-testing ? 2 : 1); }
+    }
+    if Footage.own-there && Footage.model-groups.length > 0: Folded {
+        label: I18n.t("footage.own");
+        Words { text: I18n.t("footage.ownHint"); color: Theme.fg-dim; }
+        Words { text: I18n.t("footage.ownWrong"); }
+        Field {
+            technical: true;
+            value: Footage.own-wrong;
+            placeholder: "7, 14, 18";
+            commits: true;
+            committed(text) => { Footage.own-set(false, text); }
+        }
+        Words { text: I18n.t("footage.ownRight"); }
+        Field {
+            technical: true;
+            value: Footage.own-right;
+            placeholder: "2, 5, 9";
+            commits: true;
+            committed(text) => { Footage.own-set(true, text); }
+        }
+        if Footage.own-note != "": Words { text: Footage.own-note; }
+        Button {
+            block: true;
+            label: Footage.models-testing ? I18n.t("footage.modelsStop") : I18n.t("footage.ownCompare");
+            enabled: Footage.models-testing || Footage.own-ready;
+            clicked => { Footage.models-asked(Footage.models-testing ? 2 : 7); }
+        }
     }
     Words { text: I18n.t("footage.modelsAllowance"); }
     Field {

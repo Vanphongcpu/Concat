@@ -3644,6 +3644,7 @@ impl Sieve<'_> {
                     log::info!("footage: nobody said of {words:?}: {like:?} by this machine");
                     gemini::Verdict {
                         ok: like.is_some_and(|like| like >= eye::LIKE),
+                        fit: 0,
                         logo: None,
                         band: None,
                         cuts: false,
@@ -4816,7 +4817,7 @@ fn remember<'a>(dirs: &AppDirs, id: &str, seen: impl Iterator<Item = &'a gemini:
 
 /// What a video is called, by whom, and when: for one who is to tell what
 /// it is of.
-fn called(details: &Details) -> String {
+pub(super) fn called(details: &Details) -> String {
     let video = &details.video;
     let mut name = format!("{} (kênh {}", video.title, video.channel);
     if !details.day.is_empty() {
@@ -4972,7 +4973,7 @@ fn needed(task: &Task) -> gemini::Needed {
 }
 
 /// Some pictures of a scene that is here, one each few seconds.
-fn frames(path: &Path) -> Vec<(f64, concat_core::Frame)> {
+pub(super) fn frames(path: &Path) -> Vec<(f64, concat_core::Frame)> {
     let path = path.to_string_lossy();
     let Some(length) = (concat_host::media::probe(&path).ok()).and_then(|told| told.duration)
     else {

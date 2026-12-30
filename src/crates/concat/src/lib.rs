@@ -2195,6 +2195,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                 3 => ModelsMsg::Take,
                 4 => ModelsMsg::Decline,
                 5 => ModelsMsg::Keep,
+                7 => ModelsMsg::OwnCompare,
                 _ => ModelsMsg::GiveBack,
             };
             state.handle(Msg::Footage(FootageMsg::Models(msg)));
@@ -2205,6 +2206,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         }));
         page.on_models_allowance_set(on_window!(|state, text: slint::SharedString| {
             let msg = ModelsMsg::Allowance(text.to_string());
+            state.handle(Msg::Footage(FootageMsg::Models(msg)));
+        }));
+        page.on_own_set(on_window!(|state, right: bool, text: slint::SharedString| {
+            let msg = ModelsMsg::OwnSet(right, text.to_string());
             state.handle(Msg::Footage(FootageMsg::Models(msg)));
         }));
         page.on_keys_ordered(on_window!(|state, order: i32| {

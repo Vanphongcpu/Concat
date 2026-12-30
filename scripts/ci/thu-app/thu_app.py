@@ -52,6 +52,8 @@ TABLE = (
     "Trong khi đó, bản thỏa thuận cũ giữa hai bên từ thập niên trước thì nay đã chính thức chấm dứt hẳn. | "
     "chấm dứt thỏa thuận cũ | old agreement ended | SỰ KIỆN"
 )
+# The pictures the app tries models with, which anybody may use.
+EXAM = pathlib.Path(__file__).resolve().parents[3] / "src/crates/concat-host/assets/exam"
 SETTINGS = {
     "pixabayKey": "khoa-thu",
     "locale": "vi",
@@ -324,8 +326,9 @@ def media(cutter, folder):
         ["-f", "lavfi", "-i", "mandelbrot=s=3000x2000", "-frames:v", "1", "-q:v", "2", "anh1.jpg"],
         ["-f", "lavfi", "-i", "mandelbrot=s=1200x1700:start_scale=1", "-frames:v", "1", "-q:v", "2", "anh2.jpg"],
         ["-f", "lavfi", "-i", "mandelbrot=s=640x400", "-frames:v", "1", "anh3.jpg"],
-        ["-f", "lavfi", "-i", "sierpinski=s=2400x1600", "-frames:v", "1", "-q:v", "2", "anh4.jpg"],
-        ["-f", "lavfi", "-i", "color=c=#208050:s=2400x1600,drawgrid=w=400:h=400:t=60:c=white", "-frames:v", "1", "-q:v", "2", "anh5.jpg"],
+        # Two that are of something: the small model here looks at them, and what is drawn is no handshake.
+        ["-i", str(EXAM / "shake.jpg"), "-vf", "scale=3000:-2", "-q:v", "2", "anh4.jpg"],
+        ["-i", str(EXAM / "accord.jpg"), "-vf", "crop=512:264:0:10,scale=3000:-2", "-q:v", "2", "anh5.jpg"],
     ]
     for args in makes:
         begun = time.time()
@@ -630,6 +633,10 @@ def shop_days(screen, exe, where, out, logs, config):
         time.sleep(5)
         screen.click(119, 66)
         check(until(true, 60), words)
+        if "gỡ" not in day:
+            # The one that answers here has all of it right, and says the same twice.
+            marks = [(one["model"], one["right"], one["slips"], one["leapt"]) for one in held(file)["marks"]]
+            check(marks and all(one[1:] == (37, [], 0) for one in marks), f"đề mới chấm đúng, ghi được lỗi từng loại: {marks}")
         same = held(config / "settings.json").get("geminiRelayModels", "") == ""
         check(same, "model việc thường không bị tự đổi")
         time.sleep(2)

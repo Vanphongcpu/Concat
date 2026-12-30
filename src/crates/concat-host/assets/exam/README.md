@@ -17,3 +17,13 @@ endorse this app.
 | shuttle.jpg | ED08-0306-09 |
 | spacewalk.jpg | iss072e487421 |
 | propeller.jpg | ARC-1993-AC93-0593-6 |
+| speech.jpg | 201001060002HQ |
+| visit.jpg | ARC-2011-ACD11-0169-012 |
+| medal.jpg | S70-15506 |
+| shake.jpg | 200909170006HQ |
+| accord.jpg | 200909170005HQ, 200909170002HQ, 200909170003HQ |
+| advert.jpg | 41g-90111 and ARC-1993-AC93-0593-6; the advertisement is made up |
+| titled.jpg, banded.jpg | S62-09048; the words over them are made up |
+
+Whoever is in them is no one's advertisement: the pictures only stand for
+what a narration may be shown by.

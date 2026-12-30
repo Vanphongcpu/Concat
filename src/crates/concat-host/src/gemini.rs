@@ -21,6 +21,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::drawn::Card;
+use crate::exam::Slip;
 use crate::footage::Edge;
 use crate::keys;
 use crate::look::Sheet;
@@ -1738,6 +1739,10 @@ pub struct Compared {
     pub right: Result<usize, Trouble>,
     /// How many it answered otherwise the second time: taken off already.
     pub wavered: usize,
+    /// What it was wrong about, and how often, the most first.
+    pub slips: Vec<(Slip, usize)>,
+    /// The furthest apart two marks of the same picture were, of a hundred.
+    pub leapt: u32,
     /// How long it was over a question, and over the longest.
     pub seconds: f64,
     pub longest: f64,
@@ -1759,6 +1764,8 @@ fn examined_at(server: &str, key: &Key, model: &str, stop: &AtomicBool) -> Compa
             model: model.to_owned(),
             right: Ok(0),
             wavered: 0,
+            slips: Vec::new(),
+            leapt: 0,
             seconds: 0.0,
             longest: 0.0,
             tokens: 0,
@@ -1794,41 +1801,81 @@ fn examined_at(server: &str, key: &Key, model: &str, stop: &AtomicBool) -> Compa
     let (whole, few) = (crate::exam::choices(false), crate::exam::choices(true));
     let mut points = 0;
     let mut wavered = 0;
+    let mut slips: Vec<Slip> = Vec::new();
+    let mut leapt = 0;
     let mut first = Vec::new();
     let mut all = || -> Result<(), Trouble> {
         // As many at once as are looked at in a narration, or it is timed over
         // more than it is ever asked.
-        for (shown, scenes) in shown.chunks(7).zip(scenes.chunks(7)) {
+        let about = crate::exam::NARRATION;
+        let mut before = Vec::new();
+        for (shown, scenes) in
+            (shown.chunks(crate::exam::AT_ONCE)).zip(scenes.chunks(crate::exam::AT_ONCE))
+        {
             heard(&mut || {
-                let about = crate::exam::NARRATION;
                 let said = checked_at(server, &key, about, shown, Weight::Light, stop)?;
-                points += (said.iter().zip(scenes))
-                    .filter(|(said, (.., right))| {
-                        said.as_ref().is_some_and(|said| said.ok == *right)
-                    })
-                    .count();
+                for (said, (.., slip)) in said.iter().zip(scenes) {
+                    if (said.as_ref()).is_some_and(|said| said.ok == slip.is_none()) {
+                        points += 1;
+                    } else {
+                        slips.push(slip.unwrap_or(Slip::Strict));
+                    }
+                }
+                before = said;
                 Ok(())
             })?;
         }
+        // The last of them again, from the other end: whoever saw it says the
+        // same of it wherever it stands.
+        heard(&mut || {
+            let last = shown.iter().rev().take(before.len()).cloned();
+            let again = checked_at(
+                server,
+                &key,
+                about,
+                &last.collect::<Vec<_>>(),
+                Weight::Light,
+                stop,
+            )?;
+            for (one, other) in before.iter().zip(again.iter().rev()) {
+                // One left out was not answered otherwise.
+                let (Some(one), Some(other)) = (one, other) else {
+                    continue;
+                };
+                leapt = leapt.max(one.fit.abs_diff(other.fit));
+                if one.ok != other.ok {
+                    wavered += 1;
+                    slips.push(Slip::Wavers);
+                }
+            }
+            Ok(())
+        })?;
         heard(&mut || {
             first = chosen_of(server, &key, &whole, stop)?;
-            points += (first.iter().zip(&whole))
+            let right = (first.iter().zip(&whole))
                 .filter(|(said, (_, right))| **said == Some(*right))
                 .count();
+            points += right;
+            slips.extend(std::iter::repeat_n(Slip::Choice, whole.len() - right));
             Ok(())
         })?;
         heard(&mut || {
             let second = chosen_of(server, &key, &few, stop)?;
-            wavered = (few.iter().zip(&second))
+            let otherwise = (few.iter().zip(&second))
                 .filter(|((text, _), said)| {
                     let before = whole.iter().position(|(one, _)| one == text);
                     before.and_then(|at| first[at]) != **said
                 })
                 .count();
+            wavered += otherwise;
+            slips.extend(std::iter::repeat_n(Slip::Wavers, otherwise));
             Ok(())
         })?;
         heard(&mut || {
-            points += written_up(server, &key, stop)?;
+            let right = written_up(server, &key, stop)?;
+            points += right;
+            let wrong = crate::exam::WORDS - right.min(crate::exam::WORDS);
+            slips.extend(std::iter::repeat_n(Slip::Search, wrong));
             Ok(())
         })
     };
@@ -1837,10 +1884,139 @@ fn examined_at(server: &str, key: &Key, model: &str, stop: &AtomicBool) -> Compa
         model: model.to_owned(),
         right: right.map(|()| points.saturating_sub(wavered)),
         wavered,
+        slips: counted(slips),
+        leapt,
         seconds: took.iter().sum::<f64>() / took.len().max(1) as f64,
         longest: took.iter().copied().fold(0.0, f64::max),
         tokens,
     }
+}
+
+/// Each of `slips` once and how often it was there, the most first.
+fn counted(slips: Vec<Slip>) -> Vec<(Slip, usize)> {
+    let mut held: Vec<(Slip, usize)> = Vec::new();
+    for slip in slips {
+        match held.iter_mut().find(|(one, _)| *one == slip) {
+            Some((_, count)) => *count += 1,
+            None => held.push((slip, 1)),
+        }
+    }
+    held.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    held
+}
+
+/// A scene the user has said of whether it was right.
+#[derive(Clone, Debug)]
+pub struct Own {
+    /// Which passage it is of, as the page counts them: one may have several.
+    pub passage: usize,
+    pub needed: Needed,
+    pub sheet: Sheet,
+    pub right: bool,
+}
+
+/// How a model judged the scenes of a narration of the user's own.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Judged {
+    pub model: String,
+    /// How many passages were asked about.
+    pub count: usize,
+    /// Those wrong that it let through, and those right that it turned down.
+    pub let_through: Vec<usize>,
+    pub turned_down: Vec<usize>,
+    /// Those nothing was said of.
+    pub unsaid: Vec<usize>,
+    pub seconds: f64,
+    pub tokens: u64,
+    /// Why it did not come to its end.
+    pub trouble: Option<Trouble>,
+}
+
+/// `models` asked about the user's own scenes, one after another, as they are
+/// asked about in a narration.
+pub fn judged(
+    key: &Key,
+    models: &[String],
+    about: &str,
+    scenes: &[Own],
+    stop: &AtomicBool,
+    told: impl Fn(&Judged),
+) {
+    for model in models {
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        let one = judged_at(&server(), key, model, about, scenes, stop);
+        log::info!("gemini: put to the user's own scenes: {one:?}");
+        told(&one);
+    }
+}
+
+fn judged_at(
+    server: &str,
+    key: &Key,
+    model: &str,
+    about: &str,
+    scenes: &[Own],
+    stop: &AtomicBool,
+) -> Judged {
+    let key = [key.only(model)];
+    let mut one = Judged {
+        model: model.to_owned(),
+        ..Judged::default()
+    };
+    let begun = std::time::Instant::now();
+    // What is said of each passage: it is right where all its scenes are.
+    let mut said: Vec<(usize, bool, Option<bool>)> = Vec::new();
+    for few in scenes.chunks(crate::exam::AT_ONCE) {
+        let shown: Vec<(Needed, Sheet)> = (few.iter())
+            .map(|own| (own.needed.clone(), own.sheet.clone()))
+            .collect();
+        ALL_TOOK.set(0);
+        let mut found = checked_at(server, &key, about, &shown, Weight::Light, stop);
+        // A line that is cut is no fault of the model.
+        if matches!(
+            found,
+            Err(Trouble::Busy | Trouble::Offline(_) | Trouble::Other(_))
+        ) && !stop.load(Ordering::Relaxed)
+        {
+            found = checked_at(server, &key, about, &shown, Weight::Light, stop);
+        }
+        one.tokens += ALL_TOOK.get();
+        let found = match found {
+            Ok(found) => found,
+            Err(why) => {
+                one.trouble = Some(why);
+                break;
+            }
+        };
+        for (own, verdict) in few.iter().zip(found) {
+            let ok = verdict.map(|verdict| verdict.ok);
+            log::info!("gemini: {model} on passage {}: {ok:?}", own.passage);
+            match said.iter_mut().find(|(held, ..)| *held == own.passage) {
+                Some((.., held)) => {
+                    // One turned down is enough, and none unsaid tells of it.
+                    *held = match (*held, ok) {
+                        (Some(false), _) | (_, Some(false)) => Some(false),
+                        (Some(true), Some(true)) => Some(true),
+                        _ => None,
+                    };
+                }
+                None => said.push((own.passage, own.right, ok)),
+            }
+        }
+    }
+    one.seconds = begun.elapsed().as_secs_f64();
+    one.count = said.len();
+    for (passage, right, ok) in said {
+        match ok {
+            None => one.unsaid.push(passage),
+            Some(true) if !right => one.let_through.push(passage),
+            Some(false) if right => one.turned_down.push(passage),
+            Some(_) => {}
+        }
+    }
+    one
 }
 
 /// `models` of the shop `key` is for put to the test, a few at once, each
@@ -3779,6 +3955,8 @@ fn watched_at(
 #[derive(Clone, Debug, PartialEq)]
 pub struct Verdict {
     pub ok: bool,
+    /// How well it goes with what is said, of a hundred.
+    pub fit: u32,
     /// Where a mark of someone's is still plain to see on it.
     pub logo: Option<Edge>,
     /// Words somebody put over it, along one side, and how much of the
@@ -4267,6 +4445,7 @@ fn verdict(entry: &Value, scene: &Needed) -> Option<Verdict> {
         aged: is("old", true),
         belied: is("belied", true),
         ok: ok && wrong.is_empty() && fit >= 60.0,
+        fit: fit.clamp(0.0, 100.0) as u32,
         seen,
         reads,
         logo: edge(entry["logo"].as_str().unwrap_or_default()),
@@ -5435,6 +5614,50 @@ mod tests {
     }
 
     #[test]
+    fn a_narration_of_ones_own_tells_which_were_let_through() {
+        let own = |passage, right| Own {
+            passage,
+            needed: Needed::default(),
+            sheet: small_sheet(3),
+            right,
+        };
+        // Passage 7 has two scenes, and one of them is turned down.
+        let (at, _) = server(vec![says(json!([
+            {"n": 1, "ok": true, "fit": 80},
+            {"n": 2, "ok": true, "fit": 90},
+            {"n": 3, "ok": false, "fit": 20},
+            {"n": 4, "ok": false, "fit": 30},
+            {"n": 5, "ok": true, "fit": 90},
+        ]))]);
+        let scenes = [
+            own(3, false),
+            own(7, false),
+            own(7, false),
+            own(9, true),
+            own(11, true),
+            own(12, true),
+        ];
+        let one = judged_at(
+            &at,
+            &"k".into(),
+            "m",
+            "bài",
+            &scenes,
+            &AtomicBool::new(false),
+        );
+        assert_eq!((one.count, one.trouble.clone()), (5, None));
+        assert_eq!(one.let_through, [3]);
+        assert_eq!(one.turned_down, [9]);
+        assert_eq!(one.unsaid, [12]);
+    }
+
+    #[test]
+    fn what_it_was_wrong_about_is_counted() {
+        let slips = vec![Slip::Lacks, Slip::Strict, Slip::Strict];
+        assert_eq!(counted(slips), [(Slip::Strict, 2), (Slip::Lacks, 1)]);
+    }
+
+    #[test]
     fn a_scene_cut_is_looked_at_once_more() {
         let scene = || (Needed::default(), small_sheet(3));
         let (at, asked) = server(vec![says(
@@ -5450,9 +5673,11 @@ mod tests {
             &stop,
         );
         let said = |ok, logo, seen: &str, doubt| {
+            let fit = seen[..2].parse().expect("a mark");
             let seen = seen.to_owned();
             Some(Verdict {
                 ok,
+                fit,
                 logo,
                 seen,
                 band: None,

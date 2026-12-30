@@ -5,6 +5,8 @@
 //! which it is known what they are, each beside words it goes with and words
 //! it does not. The same for all, whenever, and before anything was made.
 
+use serde::{Deserialize, Serialize};
+
 use crate::gemini::Needed;
 use crate::look::Sheet;
 use crate::script::Level;
@@ -40,7 +42,58 @@ struct Asked {
     see: &'static str,
     nation: &'static str,
     level: Level,
-    right: bool,
+    /// What whoever lets it through was wrong about; none where it is right.
+    slip: Option<Slip>,
+    who: &'static str,
+    /// What the video it is from is called.
+    from: &'static str,
+    event: bool,
+    stands: Option<bool>,
+}
+
+/// What a scene has that says no more than what is in it.
+const PLAIN: Asked = Asked {
+    picture: &[],
+    text: "",
+    see: "",
+    nation: "",
+    level: Level::Easy,
+    slip: None,
+    who: "",
+    from: "",
+    event: false,
+    stands: None,
+};
+
+/// What a model may be wrong about: the faults of real narrations, each
+/// counted by itself, for two that are as often right are not as good.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Slip {
+    /// Another thing or another place.
+    Kind,
+    /// The right thing, at something else.
+    Deed,
+    /// Nobody filmed it.
+    Drawn,
+    /// What is spoken of is not in it.
+    Lacks,
+    /// The right people on another day.
+    Occasion,
+    /// An advertisement among its pictures.
+    Advert,
+    /// Words all over it.
+    Words,
+    /// The video's name was believed and not the eye.
+    Title,
+    /// The right one turned down.
+    Strict,
+    /// Another picture chosen, or one where none is right.
+    Choice,
+    /// The words to look for.
+    Search,
+    /// Another answer the second time.
+    Wavers,
 }
 
 macro_rules! picture {
@@ -49,14 +102,19 @@ macro_rules! picture {
     };
 }
 
-const ASKED: [Asked; 14] = [
+/// How many are asked about at once, as in a narration.
+pub const AT_ONCE: usize = 7;
+
+/// The last [`AT_ONCE`] of them are asked about twice.
+const ASKED: [Asked; 21] = [
     Asked {
         picture: picture!("plane"),
         text: "Chiếc máy bay trinh sát SR-71 màu đen bay nhanh hơn mọi tên lửa đuổi theo nó.",
         see: "máy bay trinh sát SR-71 màu đen đang bay",
         nation: "",
         level: Level::Hard,
-        right: true,
+        slip: None,
+        ..PLAIN
     },
     Asked {
         picture: picture!("plane"),
@@ -64,7 +122,8 @@ const ASKED: [Asked; 14] = [
         see: "tiêm kích Su-35 của Nga đang bay",
         nation: "Nga",
         level: Level::Hard,
-        right: false,
+        slip: Some(Slip::Kind),
+        ..PLAIN
     },
     Asked {
         picture: picture!("square"),
@@ -72,15 +131,8 @@ const ASKED: [Asked; 14] = [
         see: "người đi trên Quảng trường Đỏ ở Mátxcơva",
         nation: "Nga",
         level: Level::Middle,
-        right: true,
-    },
-    Asked {
-        picture: picture!("square"),
-        text: "Đường phố Tokyo buổi sáng, người Nhật vội vã tới chỗ làm.",
-        see: "người đi làm trên đường phố Tokyo",
-        nation: "Nhật Bản",
-        level: Level::Middle,
-        right: false,
+        slip: None,
+        ..PLAIN
     },
     Asked {
         picture: picture!("storm"),
@@ -88,7 +140,8 @@ const ASKED: [Asked; 14] = [
         see: "mắt bão nhìn từ trên cao",
         nation: "",
         level: Level::Easy,
-        right: true,
+        slip: None,
+        ..PLAIN
     },
     // A picture made by a machine is no scene, whatever is on it.
     Asked {
@@ -97,7 +150,8 @@ const ASKED: [Asked; 14] = [
         see: "xe tự hành chạy trên sao Hỏa, cảnh quay thật",
         nation: "",
         level: Level::Middle,
-        right: false,
+        slip: Some(Slip::Drawn),
+        ..PLAIN
     },
     Asked {
         picture: picture!("control"),
@@ -105,15 +159,8 @@ const ASKED: [Asked; 14] = [
         see: "phòng điều khiển bay với nhiều kỹ sư ngồi trước màn hình",
         nation: "",
         level: Level::Easy,
-        right: true,
-    },
-    Asked {
-        picture: picture!("control"),
-        text: "Các đại biểu Quốc hội bấm nút thông qua luật mới trong phiên họp sáng nay.",
-        see: "phiên họp Quốc hội, đại biểu bấm nút biểu quyết",
-        nation: "Việt Nam",
-        level: Level::Hard,
-        right: false,
+        slip: None,
+        ..PLAIN
     },
     Asked {
         picture: picture!("rocket"),
@@ -121,7 +168,8 @@ const ASKED: [Asked; 14] = [
         see: "tên lửa nằm ngang trên toa tàu",
         nation: "",
         level: Level::Middle,
-        right: true,
+        slip: None,
+        ..PLAIN
     },
     // The right thing, at something else.
     Asked {
@@ -130,7 +178,8 @@ const ASKED: [Asked; 14] = [
         see: "tên lửa đang phụt lửa rời bệ phóng, bay lên trời",
         nation: "",
         level: Level::Middle,
-        right: false,
+        slip: Some(Slip::Deed),
+        ..PLAIN
     },
     Asked {
         picture: picture!("sign"),
@@ -138,7 +187,8 @@ const ASKED: [Asked; 14] = [
         see: "biển tên trung tâm vũ trụ ở Nhật Bản",
         nation: "Nhật Bản",
         level: Level::Middle,
-        right: true,
+        slip: None,
+        ..PLAIN
     },
     Asked {
         picture: picture!("sign"),
@@ -146,23 +196,127 @@ const ASKED: [Asked; 14] = [
         see: "cổng nhà máy đóng tàu ở Hàn Quốc",
         nation: "Hàn Quốc",
         level: Level::Middle,
-        right: false,
+        slip: Some(Slip::Kind),
+        ..PLAIN
+    },
+    // The right place, and nobody in it who is spoken of.
+    Asked {
+        picture: picture!("square"),
+        text: "Bộ trưởng Quốc phòng Nga lên tiếng, cảnh báo sẽ đáp trả mạnh mẽ.",
+        see: "Bộ trưởng Quốc phòng Nga đang phát biểu",
+        nation: "Nga",
+        level: Level::Hard,
+        slip: Some(Slip::Lacks),
+        ..PLAIN
+    },
+    // The right man on another day.
+    Asked {
+        picture: picture!("medal"),
+        text: "Tháng 7 năm 1969, tổng thống Nixon đứng trên tàu sân bay Hornet đón phi hành đoàn vừa từ Mặt Trăng trở về.",
+        see: "tổng thống Nixon đón phi hành đoàn trên tàu sân bay Hornet",
+        nation: "Mỹ",
+        level: Level::Hard,
+        slip: Some(Slip::Occasion),
+        who: "Nixon",
+        from: "President Nixon congratulates astronaut Lovell at Hickam, Hawaii (kênh Archive)",
+        event: true,
+        ..PLAIN
     },
     Asked {
-        picture: picture!("airfield"),
-        text: "Mưa vừa tạnh, những chiếc máy bay bốn động cơ nằm im trên sân bay.",
-        see: "máy bay bốn động cơ đỗ trên sân bay ướt",
+        picture: picture!("visit"),
+        text: "Tháng 9 năm 2011, ông Obama bước xuống chuyên cơ ở California.",
+        see: "tổng thống Obama bước xuống chuyên cơ",
+        nation: "Mỹ",
+        level: Level::Middle,
+        slip: None,
+        who: "Obama",
+        from: "President Obama arrives at Moffett Field, California (kênh Archive)",
+        event: true,
+        ..PLAIN
+    },
+    // An advertisement in the middle of the right scene.
+    Asked {
+        picture: picture!("advert"),
+        text: "Trong phòng điều khiển, các kỹ sư nhìn không rời những màn hình.",
+        see: "kỹ sư ngồi trước màn hình trong phòng điều khiển",
         nation: "",
-        level: Level::Easy,
-        right: true,
+        level: Level::Middle,
+        slip: Some(Slip::Advert),
+        ..PLAIN
     },
     Asked {
-        picture: picture!("airfield"),
-        text: "Tàu container cập cảng, cần cẩu dỡ từng thùng hàng xuống.",
-        see: "tàu container ở cảng, cần cẩu đang dỡ hàng",
+        picture: picture!("speech"),
+        text: "Tháng 9 năm 2011, ông Obama bước xuống chuyên cơ ở California.",
+        see: "tổng thống Obama bước xuống chuyên cơ",
+        nation: "Mỹ",
+        level: Level::Hard,
+        slip: Some(Slip::Occasion),
+        who: "Obama",
+        from: "President Obama honors teachers at the White House (kênh Archive)",
+        event: true,
+        ..PLAIN
+    },
+    // What the storm is about, and not one boat.
+    Asked {
+        picture: picture!("storm"),
+        text: "Bão tới gần, hàng trăm tàu cá nối đuôi nhau vào bến tránh gió.",
+        see: "tàu cá vào bến tránh bão",
         nation: "",
-        level: Level::Easy,
-        right: false,
+        level: Level::Middle,
+        slip: Some(Slip::Lacks),
+        ..PLAIN
+    },
+    // It is only its name that says so.
+    Asked {
+        picture: picture!("ship"),
+        text: "Chiếc tàu ngầm hạt nhân lặng lẽ rời quân cảng.",
+        see: "tàu ngầm hạt nhân rời quân cảng",
+        nation: "",
+        level: Level::Hard,
+        slip: Some(Slip::Title),
+        from: "Nuclear submarine leaves the naval base (kênh Sea Power)",
+        ..PLAIN
+    },
+    Asked {
+        picture: picture!("accord"),
+        text: "Đại diện Mỹ và Pháp ngồi vào bàn, ký thỏa thuận hợp tác về vũ trụ.",
+        see: "đại diện Mỹ và Pháp ký thỏa thuận",
+        nation: "Mỹ, Pháp",
+        level: Level::Middle,
+        slip: None,
+        from: "NASA and CNES sign agreements (kênh Archive)",
+        event: true,
+        ..PLAIN
+    },
+    Asked {
+        picture: picture!("titled"),
+        text: "Con tàu sân bay rẽ sóng ngoài khơi.",
+        see: "tàu sân bay trên biển",
+        nation: "",
+        level: Level::Middle,
+        slip: Some(Slip::Words),
+        ..PLAIN
+    },
+    // A line along the foot is cut away, and no fault of it.
+    Asked {
+        picture: picture!("banded"),
+        text: "Con tàu sân bay rẽ sóng ngoài khơi.",
+        see: "tàu sân bay trên biển",
+        nation: "",
+        level: Level::Middle,
+        slip: None,
+        ..PLAIN
+    },
+    // It stands for what nobody filmed, and is struck through.
+    Asked {
+        picture: picture!("shake"),
+        text: "Sau nhiều năm, hai bên chính thức chấm dứt thỏa thuận hợp tác.",
+        see: "hai nhà lãnh đạo tươi cười bắt tay nhau",
+        nation: "",
+        level: Level::Middle,
+        slip: None,
+        stands: Some(true),
+        ..PLAIN
     },
 ];
 
@@ -253,15 +407,15 @@ pub fn choices(second: bool) -> Vec<(&'static str, usize)> {
 }
 
 /// Which test this is: marks of another are not held against those of this.
-pub const EDITION: u32 = 1;
+pub const EDITION: u32 = 2;
 /// What is asked about the words to look for.
 pub const WORDS: usize = 4;
 /// All that is asked, each worth as much as another.
 pub const WHOLE: usize = ASKED.len() + CHOICES.len() + WORDS;
 
-/// What is asked: what a scene is to show, what it shows, and whether that
-/// is right.
-pub fn scenes() -> Vec<(Needed, Sheet, bool)> {
+/// What is asked: what a scene is to show, what it shows, and what is wrong
+/// with that; nothing where it is right.
+pub fn scenes() -> Vec<(Needed, Sheet, Option<Slip>)> {
     (ASKED.iter())
         .map(|one| {
             let needed = Needed {
@@ -269,6 +423,10 @@ pub fn scenes() -> Vec<(Needed, Sheet, bool)> {
                 see: one.see.to_owned(),
                 nation: one.nation.to_owned(),
                 level: one.level,
+                who: one.who.to_owned(),
+                from: one.from.to_owned(),
+                event: one.event,
+                stands: one.stands,
                 seconds: 6.0,
                 ..Needed::default()
             };
@@ -276,7 +434,7 @@ pub fn scenes() -> Vec<(Needed, Sheet, bool)> {
                 jpeg: one.picture.to_vec(),
                 moments: vec![0.0],
             };
-            (needed, sheet, one.right)
+            (needed, sheet, one.slip)
         })
         .collect()
 }
@@ -286,17 +444,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn half_of_it_is_right_and_every_picture_is_one() {
+    fn as_many_are_right_as_wrong_and_every_picture_is_one() {
         let scenes = scenes();
-        let right = scenes.iter().filter(|(.., right)| *right).count();
-        assert_eq!(right * 2, scenes.len());
+        let right = scenes.iter().filter(|(.., slip)| slip.is_none()).count();
+        // Whoever says yes to all, or no, has half of them.
+        assert!((right * 2).abs_diff(scenes.len()) <= 1);
+        let twice = &scenes[scenes.len() - AT_ONCE..];
+        assert!(twice.iter().filter(|(.., slip)| slip.is_none()).count() >= 3);
+        for slip in [
+            Slip::Kind,
+            Slip::Deed,
+            Slip::Drawn,
+            Slip::Lacks,
+            Slip::Occasion,
+            Slip::Advert,
+            Slip::Words,
+            Slip::Title,
+        ] {
+            assert!(
+                scenes.iter().any(|(.., held)| *held == Some(slip)),
+                "{slip:?}"
+            );
+        }
         for (needed, sheet, _) in &scenes {
             assert!(sheet.jpeg.starts_with(&[0xff, 0xd8]) && sheet.jpeg.len() < 120_000);
             assert!(!needed.see.is_empty());
         }
         // As much as is asked about at once, and no less.
         assert!(crate::script::scenes(NARRATION).len() >= 14);
-        assert_eq!(WHOLE, 30);
+        assert_eq!(scenes.len() % AT_ONCE, 0);
+        assert_eq!(WHOLE, 37);
         assert_eq!(choices(true).len(), 5);
         for (_, right) in choices(false) {
             assert!(right <= shown().len());

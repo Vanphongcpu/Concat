@@ -213,6 +213,21 @@ pub(super) fn span(at: f64, seconds: f64, count: usize, duration: f64) -> (f64, 
     (at, at + long)
 }
 
+/// Which of `names` is the cut of the video `id` that begins at `at`, or
+/// nearest to it: a scene is moved back where the video ends too soon.
+fn cut_from<'a>(names: &'a [String], id: &str, at: f64) -> Option<&'a str> {
+    let begins = |name: &str| {
+        let (_, rest) = name.split_once(&format!("[{id} "))?;
+        let (minutes, seconds) = rest.split_once('-')?.0.split_once('m')?;
+        Some(minutes.parse::<f64>().ok()? * 60.0 + seconds.parse::<f64>().ok()?)
+    };
+    (names.iter())
+        .filter_map(|name| Some((name.as_str(), (begins(name)? - at).abs())))
+        .filter(|(_, off)| *off < 3.0)
+        .min_by(|one, other| one.1.total_cmp(&other.1))
+        .map(|(name, _)| name)
+}
+
 /// What a passage is looked for by.
 #[derive(Clone, Debug)]
 pub(super) struct Sought {
@@ -1644,6 +1659,67 @@ impl FootagePane {
                 studio.handle(Msg::Footage(FootageMsg::Script(msg)));
             },
         );
+    }
+
+    /// The scenes of the project that is open the passages `numbers` are shown
+    /// by, as they are counted on the page: what each was to show, and its
+    /// file. What was drawn here is no scene. Nothing is fetched and nothing
+    /// changed.
+    pub(super) fn own_scenes(&self, numbers: &[usize]) -> Vec<(usize, gemini::Needed, PathBuf)> {
+        let Some(folder) =
+            (self.script.home.as_ref()).map(|home| PathBuf::from(home).join("footage"))
+        else {
+            return Vec::new();
+        };
+        let names: Vec<String> = (std::fs::read_dir(&folder).into_iter().flatten().flatten())
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .collect();
+        let mut found = Vec::new();
+        for number in numbers {
+            let passage = (number.checked_sub(1)).and_then(|nth| self.script.passages.get(nth));
+            let Some(passage) = passage else { continue };
+            let first = match (&passage.picked, &passage.details) {
+                (Some(Find::Tube(_)), Some(details)) => Some((details, passage.at)),
+                _ => None,
+            };
+            let more = passage.more.iter().map(|shot| (&shot.details, shot.at));
+            for (details, at) in first.into_iter().chain(more) {
+                if (details.video.still.as_ref()).is_some_and(|still| still.card.is_some()) {
+                    continue;
+                }
+                let Some(name) = cut_from(&names, &details.video.id, at) else {
+                    continue;
+                };
+                let needed = gemini::Needed {
+                    text: passage.text.clone(),
+                    see: passage.see.clone(),
+                    who: passage.who.clone(),
+                    nation: passage.nation.clone(),
+                    seconds: passage.seconds,
+                    from: auto::called(details),
+                    event: passage.sort == script::Sort::Event,
+                    never: passage.never.clone(),
+                    level: passage.level,
+                    ..gemini::Needed::default()
+                };
+                found.push((*number, needed, folder.join(name)));
+            }
+        }
+        found
+    }
+
+    /// Whether the project that is open has any passages with a scene.
+    pub(super) fn has_scenes(&self) -> bool {
+        (self.script.passages.iter())
+            .any(|passage| matches!(passage.picked, Some(Find::Tube(_))) && passage.laid)
+    }
+
+    /// What the narration is of, as the models are told it.
+    pub(super) fn own_about(&self) -> String {
+        let whole: Vec<&str> = (self.script.passages.iter())
+            .map(|passage| passage.text.as_str())
+            .collect();
+        whole.join(" ").chars().take(5000).collect()
     }
 
     /// The scene a picked video is cut to.
@@ -3250,6 +3326,22 @@ mod tests {
             to: Tick::new(to),
             ours,
         }
+    }
+
+    #[test]
+    fn a_scene_is_found_again_by_its_video_and_its_moment() {
+        let names: Vec<String> = [
+            "Hai [ab [c] [xyz 01m04.5-01m10.0 1080].mp4",
+            "Hai [xyz 02m00.0-02m06.0 1080x].mp4",
+            "Hai [xy 01m04.5-01m10.0 1080].mp4",
+            "ghi chú.txt",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        assert_eq!(cut_from(&names, "xyz", 64.5), Some(names[0].as_str()));
+        assert_eq!(cut_from(&names, "xyz", 121.0), Some(names[1].as_str()));
+        assert_eq!(cut_from(&names, "xyz", 300.0), None);
+        assert_eq!(cut_from(&names, "zz", 64.5), None);
     }
 
     #[test]

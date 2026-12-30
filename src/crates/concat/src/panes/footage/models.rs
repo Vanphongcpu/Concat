@@ -10,7 +10,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use concat_host::gemini::{self, Compared, Key, Maker};
+use concat_host::exam::Slip;
+use concat_host::gemini::{self, Compared, Judged, Key, Maker};
 use concat_host::shop::{self, Family, Mark, Pair, Shop, Sold};
 
 use super::keys::{is_used, sellers};
@@ -41,6 +42,46 @@ pub enum ModelsMsg {
     GiveBack,
     /// What a week's tests may take, in thousands of tokens.
     Allowance(String),
+    /// The passages whose scene was right, or was not, as they are counted.
+    OwnSet(bool, String),
+    /// Those ticked are asked about these.
+    OwnCompare,
+    /// One was, and what its shop counts a token as.
+    OwnJudged(String, Judged),
+}
+
+/// The scenes of the user's own narration that models are tried with.
+#[derive(Default)]
+pub(super) struct Own {
+    wrong: Vec<usize>,
+    right: Vec<usize>,
+    /// Which of them there is a scene of, of the project they were told of.
+    there: Vec<usize>,
+    scenes: usize,
+    /// What came of it, a line for each.
+    told: Vec<String>,
+}
+
+/// The numbers in what was written, each once.
+fn numbers(text: &str) -> Vec<usize> {
+    let mut found: Vec<usize> = (text.split(|c: char| !c.is_ascii_digit()))
+        .filter_map(|one| one.parse().ok())
+        .filter(|one| *one > 0)
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
+fn listed(numbers: &[usize]) -> String {
+    (numbers.iter().map(usize::to_string))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// What asking about `scenes` takes, before what the shop counts it as.
+fn own_takes(scenes: usize) -> u64 {
+    scenes as u64 * 1_800 + scenes.div_ceil(concat_host::exam::AT_ONCE) as u64 * 5_000
 }
 
 /// The tests that are running.
@@ -442,7 +483,119 @@ impl FootagePane {
                     self.keep_shop(&picked);
                 }
             }
+            ModelsMsg::OwnSet(right, text) => {
+                let found = numbers(&text);
+                if right {
+                    self.own.right = found;
+                } else {
+                    self.own.wrong = found;
+                }
+                // One cannot be both: what is wrong is what is looked for.
+                let wrong = self.own.wrong.clone();
+                self.own.right.retain(|one| !wrong.contains(one));
+                self.own.told.clear();
+                let all: Vec<usize> = (wrong.iter().chain(&self.own.right)).copied().collect();
+                let scenes = self.own_scenes(&all);
+                self.own.scenes = scenes.len();
+                self.own.there = scenes.into_iter().map(|(number, ..)| number).collect();
+                self.own.there.sort_unstable();
+                self.own.there.dedup();
+            }
+            ModelsMsg::OwnCompare => self.compare_own(&picked, studio),
+            ModelsMsg::OwnJudged(base, one) => {
+                if let Some(testing) = &mut self.testing {
+                    testing.left = testing.left.saturating_sub(1);
+                }
+                let times = (self.shops.get(&base))
+                    .and_then(|shop| shop.sells(&one.model))
+                    .and_then(|sold| sold.times);
+                let said = own_words(&base, &one, times);
+                self.own.told.push(said);
+            }
         }
+    }
+
+    /// Those ticked asked about the scenes the user said something of.
+    fn compare_own(&mut self, base: &str, studio: &Studio) {
+        if self.testing.is_some() || self.script.running.is_some() {
+            return;
+        }
+        let all: Vec<usize> = (self.own.wrong.iter().chain(&self.own.right))
+            .copied()
+            .collect();
+        let scenes = self.own_scenes(&all);
+        let models = (self.shop(base)).map_or_else(Vec::new, |shop| shop.ticked.clone());
+        let Some(key) = key_to(studio, base).filter(|_| !scenes.is_empty() && !models.is_empty())
+        else {
+            return;
+        };
+        let wrong = self.own.wrong.clone();
+        let about = self.own_about();
+        let (base, whose) = (base.to_owned(), base.to_owned());
+        let stop = Arc::new(AtomicBool::new(false));
+        self.own.told.clear();
+        self.testing = Some(Testing {
+            stop: Arc::clone(&stop),
+            unasked: false,
+            left: models.len(),
+        });
+        apart(
+            move || {
+                let scenes: Vec<gemini::Own> = (scenes.into_iter())
+                    .filter_map(|(passage, needed, path)| {
+                        let sheet = concat_host::look::strip(&super::auto::frames(&path))?;
+                        Some(gemini::Own {
+                            passage,
+                            needed,
+                            sheet,
+                            right: !wrong.contains(&passage),
+                        })
+                    })
+                    .collect();
+                gemini::judged(&key, &models, &about, &scenes, &stop, |one| {
+                    let (base, one) = (base.clone(), one.clone());
+                    crate::host::on_ui(move |studio, _, _| {
+                        let msg = ModelsMsg::OwnJudged(base, one);
+                        studio.handle(Msg::Footage(FootageMsg::Models(msg)));
+                    });
+                });
+            },
+            move |studio, ()| {
+                studio.handle(Msg::Footage(FootageMsg::Models(ModelsMsg::TestsOver(
+                    whose,
+                ))));
+            },
+        );
+    }
+
+    /// What is written under the boxes for the scenes of this project.
+    fn sync_own(&self, page: &Footage, shop: &Shop) {
+        let own = &self.own;
+        page.set_own_there(self.has_scenes());
+        page.set_own_wrong(listed(&own.wrong).into());
+        page.set_own_right(listed(&own.right).into());
+        page.set_own_ready(!own.there.is_empty() && !shop.ticked.is_empty());
+        let mut notes = Vec::new();
+        let mut lacking: Vec<usize> = (own.wrong.iter().chain(&own.right))
+            .copied()
+            .filter(|one| !own.there.contains(one))
+            .collect();
+        lacking.sort_unstable();
+        if !lacking.is_empty() {
+            notes.push(tf("footage.ownLacking", &[&listed(&lacking)]));
+        }
+        if !own.there.is_empty() {
+            let times: f64 = (shop.ticked.iter())
+                .filter_map(|name| shop.sells(name)?.times)
+                .sum();
+            let takes = own_takes(own.scenes) as f64 * times;
+            notes.push(tf(
+                "footage.ownEstimate",
+                &[&own.there.len(), &shop.ticked.len(), &thousands(takes)],
+            ));
+        }
+        notes.extend(own.told.iter().cloned());
+        page.set_own_note(notes.join("\n").into());
     }
 
     pub(super) fn sync_models(&self, page: &Footage, studio: &Studio) {
@@ -532,6 +685,7 @@ impl FootagePane {
         page.set_models_ticked(shop.ticked.len() as i32);
         page.set_models_reading(self.reading.contains(&picked));
         page.set_models_testing(self.testing.is_some());
+        self.sync_own(page, shop);
         page.set_models_allowance(format!("{}", shop.allowed() / 1000).into());
     }
 }
@@ -542,12 +696,53 @@ fn gives_way(well: u32, ill: u32) -> bool {
     ill >= 4 && ill * 3 > well
 }
 
+/// How one model judged the user's own scenes, in a line.
+fn own_words(base: &str, one: &Judged, times: Option<f64>) -> String {
+    if let Some(why) = &one.trouble {
+        return format!("{}: {}", one.model, super::keys::sold_words(base, why));
+    }
+    let none = |held: &[usize]| match held {
+        [] => "0".to_owned(),
+        held => listed(held),
+    };
+    let faults = one.let_through.len() + one.turned_down.len() + one.unsaid.len();
+    tf(
+        "footage.ownMark",
+        &[
+            &one.model,
+            &(one.count - faults.min(one.count)),
+            &one.count,
+            &none(&one.let_through),
+            &none(&one.turned_down),
+            &(one.seconds.round() as u64),
+            &thousands(one.tokens as f64 * times.unwrap_or(1.0)),
+        ],
+    )
+}
+
+fn slip_words(slip: Slip) -> String {
+    match slip {
+        Slip::Kind => t("footage.slipKind"),
+        Slip::Deed => t("footage.slipDeed"),
+        Slip::Drawn => t("footage.slipDrawn"),
+        Slip::Lacks => t("footage.slipLacks"),
+        Slip::Occasion => t("footage.slipOccasion"),
+        Slip::Advert => t("footage.slipAdvert"),
+        Slip::Words => t("footage.slipWords"),
+        Slip::Title => t("footage.slipTitle"),
+        Slip::Strict => t("footage.slipStrict"),
+        Slip::Choice => t("footage.slipChoice"),
+        Slip::Search => t("footage.slipSearch"),
+        Slip::Wavers => t("footage.slipWavers"),
+    }
+}
+
 fn mark_words(shop: &Shop, mark: &Mark) -> String {
     let Some(right) = mark.right else {
         return t("footage.modelFailed");
     };
     let times = shop.sells(&mark.model).and_then(|sold| sold.times);
-    tf(
+    let mut said = tf(
         "footage.modelMark",
         &[
             &right,
@@ -556,7 +751,19 @@ fn mark_words(shop: &Shop, mark: &Mark) -> String {
             &(mark.longest.round() as u64),
             &thousands(mark.tokens as f64 * times.unwrap_or(1.0)),
         ],
-    )
+    );
+    if !mark.slips.is_empty() {
+        let slips: Vec<String> = (mark.slips.iter())
+            .map(|(slip, count)| format!("{} {count}", slip_words(*slip)))
+            .collect();
+        said.push_str(" · ");
+        said.push_str(&tf("footage.modelSlips", &[&slips.join(", ")]));
+    }
+    if mark.leapt >= 15 {
+        said.push_str(" · ");
+        said.push_str(&tf("footage.modelLeapt", &[&mark.leapt]));
+    }
+    said
 }
 
 /// One model as the list has it.
@@ -589,6 +796,13 @@ mod tests {
         assert!(gives_way(10, 5));
         assert!(gives_way(0, 4));
         assert!(!gives_way(0, 1));
+    }
+
+    #[test]
+    fn the_passages_told_of_are_numbers_however_they_are_written() {
+        assert_eq!(numbers("7, 14 và 18; đoạn 7, 0"), [7, 14, 18]);
+        assert!(numbers("chưa rõ").is_empty());
+        assert_eq!(listed(&[7, 14]), "7, 14");
     }
 
     #[test]

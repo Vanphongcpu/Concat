@@ -299,6 +299,8 @@ pub struct FootagePane {
     testing: Option<models::Testing>,
     /// The last that did not come to the end of its test, and why.
     untested: Option<String>,
+    /// The scenes of the user's own the models are tried with.
+    own: models::Own,
     /// The small pictures here, and those asked for. Behind a cell, since
     /// a picture is asked for by the row that shows it.
     pictures: RefCell<HashMap<String, slint::Image>>,
