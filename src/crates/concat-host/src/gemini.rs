@@ -6070,7 +6070,7 @@ mod tests {
                 headless: false,
                 spoilt: false,
                 aged: false,
-                belied: false,
+                middling: false,
             })
         };
         let right = vec![

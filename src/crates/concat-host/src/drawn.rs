@@ -2430,7 +2430,8 @@ mod tests {
                     let (dirs, folder) = (&dirs, &folder);
                     scope.spawn(move || {
                         let stop = AtomicBool::new(false);
-                        let film = film(dirs, card, photo, 5.0, 1080, &stop).expect("made");
+                        let held: Vec<PathBuf> = photo.iter().map(|at| at.to_path_buf()).collect();
+                        let film = film(dirs, card, &held, 5.0, 1080, &stop).expect("made");
                         let over = if photo.is_some() { "anh" } else { "khong" };
                         let done = std::process::Command::new("ffmpeg")
                             .args(["-v", "error", "-y"])
