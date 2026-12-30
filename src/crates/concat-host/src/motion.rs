@@ -7,6 +7,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex, PoisonError};
 
 use serde_json::{Value, json};
 
@@ -142,6 +143,17 @@ impl Moving {
         }
     }
 
+    /// What is said, and by whom, for when it cannot be made to move: what
+    /// somebody is and where it was said do not read as one line.
+    pub fn plain(&self) -> String {
+        match self {
+            Moving::Speaker { name, says, .. } | Moving::Quote { by: name, says, .. } => {
+                format!("{name}: {says}")
+            }
+            other => other.told(),
+        }
+    }
+
     /// What has to be read of it: the line that runs along the foot has not.
     pub fn read(&self) -> String {
         match self {
@@ -216,6 +228,31 @@ impl Moving {
     }
 }
 
+/// One of the browsers that may be open: each takes some three hundred
+/// megabytes, and six scenes are cut at a time.
+struct Turn;
+
+static OPEN: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+impl Turn {
+    /// Waits for one to be free.
+    fn taken() -> Turn {
+        let open = OPEN.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut open = (OPEN.1)
+            .wait_while(open, |open| *open >= HANDS)
+            .unwrap_or_else(PoisonError::into_inner);
+        *open += 1;
+        Turn
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *OPEN.0.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+        OPEN.1.notify_one();
+    }
+}
+
 /// Photographs every frame of it in `folder`. Gives what ffmpeg is to read,
 /// and the graph from that to `[out]`.
 pub fn film(
@@ -261,6 +298,7 @@ pub fn film(
     let one = |nth: usize| {
         let to = folder.join(format!("to{nth:03}.jpg"));
         let part = format!("#tu={}&so={EACH}&nhip={RATE}", nth as u32 * EACH);
+        let _turn = Turn::taken();
         crate::drawn::photographed_at(browser, &sheet, &part, (WIDE, HIGH * EACH), 1, &to, stop)
     };
     std::thread::scope(|scope| {
@@ -346,5 +384,30 @@ mod tests {
     #[test]
     fn the_page_has_one_place_for_what_is_told() {
         assert_eq!(PAGE.matches("__DU_LIEU__").count(), 1);
+    }
+
+    #[test]
+    fn what_will_not_move_is_said_by_whom_and_no_more() {
+        let speaker = Moving::Speaker {
+            name: "Lan".into(),
+            role: "Bộ trưởng".into(),
+            says: "sẽ xong trong năm nay".into(),
+            day: "23/12".into(),
+            news: vec!["tin khác".into()],
+        };
+        assert_eq!(speaker.plain(), "Lan: sẽ xong trong năm nay");
+        // However many are drawn at a time, no more browsers than so many.
+        let most = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..HANDS * 3 {
+                scope.spawn(|| {
+                    let _turn = Turn::taken();
+                    let open = *OPEN.0.lock().expect("not poisoned");
+                    most.fetch_max(open, Ordering::Relaxed);
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                });
+            }
+        });
+        assert!((1..=HANDS).contains(&most.load(Ordering::Relaxed)));
     }
 }

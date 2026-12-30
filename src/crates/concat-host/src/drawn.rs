@@ -684,7 +684,7 @@ pub fn film(
                 // The same words as they were drawn before, sooner than none.
                 Err(why) => {
                     log::warn!("footage: {card:?} does not move: {why}");
-                    let plain = Card::spoken(&moving.told()).ok_or(why)?;
+                    let plain = Card::spoken(&moving.plain()).ok_or(why)?;
                     carded(&mut film, &plain, photo, seconds, lines)?;
                 }
             }

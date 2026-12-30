@@ -160,6 +160,7 @@ trả lời; model có nhận ra hay không thì phải đo trên bài thật.
 | Cảnh đúng bị loại | Luật "thiếu chủ thể thì loại" áp cả khi AI chỉ không chắc | Không chắc thì hỏi model mạnh, không tự loại (`middling`) |
 | 13/13 tấm chữ không có ảnh (bản 32) | Ảnh bị app thêm viền đen lúc soi rồi bị loại vì viền đen; đoạn trên 7 giây luôn vẽ chữ không ảnh | Soi ảnh đúng khổ của nó (`look::as_it_is`); chữ luôn được đưa kèm ảnh |
 | Có 3 kiểu mà chỉ ra 1 (bản 32) | Tấm AI viết bị loại, lời đọc cắt vụn thay vào không có tiêu đề nên luôn rơi vào một kiểu | Hỏi lại AI kèm lý do; lời đọc cắt sẵn là cách cuối |
+| Chữ động rơi về kiểu đứng yên (thấy khi vẽ thử bản 35) | 6 cảnh cắt cùng lúc, mỗi tấm mở 4 trình duyệt: tới 24 cái, máy hết bộ nhớ, quá 45 giây thì bỏ | Cả app tối đa 4 trình duyệt một lúc (`motion::Turn`); việc nặng nào cũng phải có trần chung, không chỉ trần riêng từng việc |
 | Chữ đo ra quá nhỏ (lúc làm mẫu) | Đo bề rộng khi chữ đang phóng to | Tắt chuyển động rồi mới đo |
 
 Thêm nhiều luật chặt một lúc mà không đo riêng từng luật thì không biết luật nào làm hỏng. Đổi cách chọn hình thì đo trên bài thật trước khi thêm luật tiếp.

@@ -33,7 +33,7 @@ Bắt đầu từ mã bản 34 mới nhất (nhánh `claude/ban-21` của kho HB
 - [x] Đưa tên riêng trong kịch bản vào để nghe đúng, không viết cứng tên nào vào mã.
 - [x] Giờ từng từ: thử `words::settle` rồi đo, không bù hai lần.
 - [x] Mỗi ngày quét bản mới một lần, thử trên đoạn mẫu, **hỏi người dùng trước, không tự thay**; giữ bản cũ và nút quay về.
-- [x] Đo lại theo mục 7 của tệp đó, thử trên Windows (đường dẫn có dấu, máy không có AVX-512). Đo trên Linux: sai từ 6,0 % (đưa tên riêng: 4,7 %), 6/144 câu lệch quá 1 giây (5/144). **Chưa chạy bộ đo này trên Windows, chưa thử máy không có AVX-512.**
+- [x] Đo lại theo mục 7 của tệp đó, thử trên Windows (đường dẫn có dấu, máy không có AVX-512). Đo trên Linux: sai từ 6,0 % (đưa tên riêng: 4,7 %), 6/144 câu lệch quá 1 giây (5/144). Bài thử tự động nghe đoạn mẫu trong thư mục có dấu, cả khi giả làm máy không có AVX-512 (`hears` trong `thu_app.py`). **Bộ đo đủ 5 bài chưa chạy trên Windows.**
 
 **C. Xếp cảnh xuống dòng thời gian ngay khi chọn xong** (người dùng chốt 30/12/2026):
 
