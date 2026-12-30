@@ -636,18 +636,20 @@ fn own_name(name: &str) -> bool {
     own && !words.is_empty() && script::nations(name).is_empty()
 }
 
-/// How many minutes into it no other round is begun for a narration of
-/// [`SPAN`] seconds, no other lot of one, and nothing more is mended. The last
-/// two rounds of a real one took 21 of its 43 minutes and showed 9 passages of
-/// 22. A longer narration has more, and not by as much as it is longer.
-const ROUNDS: f64 = 17.0;
+/// How many minutes into it no other lot is begun for a narration of [`SPAN`]
+/// seconds, and nothing more is mended. The last two rounds of a real one took
+/// 21 of its 43 minutes and showed 9 passages of 22. A longer narration has
+/// more, and not by as much as it is longer.
 const LAST_LOT: f64 = 23.0;
 const MENDED: f64 = 26.0;
 const SPAN: f64 = 300.0;
-/// And for how many tokens: past the first no other round is begun, past the
-/// second nothing more is mended. A real one took 1.27 million.
-const ROUNDS_COST: f64 = 700_000.0;
-const MENDED_COST: f64 = 820_000.0;
+/// How many tokens all of it is to take, by the same measure: a real one took
+/// 1.27 million. What is left of them is parted among the passages that are
+/// still open, all over the narration; see [`share`].
+const TOKENS: f64 = 820_000.0;
+/// What a passage takes in a round, in tokens and in seconds, where none was
+/// measured yet.
+const A_PASSAGE: (f64, f64) = (14_000.0, 30.0);
 
 /// A passage still without a scene.
 #[derive(Clone)]
@@ -982,6 +984,7 @@ fn by_sight(
         placed: Mutex::default(),
         begun: Instant::now(),
         spent: gemini::spent(),
+        each: Mutex::new(A_PASSAGE),
         longer: (asker.told / SPAN).max(1.0).sqrt(),
         asked: Mutex::default(),
         redone: Mutex::default(),
@@ -1108,6 +1111,8 @@ fn by_sight(
     })?;
     done("the same story");
     let mut faces = false;
+    // Those there is nothing left for in a round.
+    let mut waiting: Vec<Open> = Vec::new();
     for near in [Near::Same, Near::Akin, Near::Kind] {
         if open.is_empty() {
             break;
@@ -1121,19 +1126,38 @@ fn by_sight(
             if open.is_empty() {
                 break;
             }
-            if sieve.late(ROUNDS) || sieve.dear(ROUNDS_COST) {
-                log::info!(
-                    "footage: no time or tokens for another round, {} passages do with what there is",
-                    open.len()
-                );
-                break;
-            }
+            // What is left goes to passages all over it: with one end for all
+            // of them whatever is told last had only words.
+            let lasts = lasting(&open);
+            let few = share(&lasts, sieve.affords());
+            log::info!(
+                "footage: another round for {} of {} passages, {:?}",
+                few.len(),
+                open.len(),
+                few
+            );
+            (open, waiting) = (open.into_iter()).partition(|one| few.contains(&one.task.id));
         }
         if near != Near::Same {
             sieve.doing(tf("footage.doAgain", &[&open.len()]));
             sieve.reword(asker, &mut open, near)?;
         }
-        open = sieve.all(asker, topics(std::mem::take(&mut open)))?;
+        if near != Near::Same {
+            // Should time run out it is not all of the end that goes without.
+            let order = share(&lasting(&open), open.len());
+            open.sort_by_key(|one| order.iter().position(|id| *id == one.task.id));
+        }
+        let (count, since, before) = (open.len(), Instant::now(), gemini::spent());
+        if count > 0 {
+            open = sieve.all(asker, topics(std::mem::take(&mut open)))?;
+        }
+        sieve.took(
+            count,
+            gemini::spent().saturating_sub(before),
+            since.elapsed(),
+        );
+        open.append(&mut waiting);
+        open.sort_by_key(|one| one.task.id);
         done(&format!("{near:?}, {} left", open.len()));
         // What nobody filmed, by a photograph that says the same.
         if near == Near::Same && !open.is_empty() {
@@ -1533,6 +1557,8 @@ struct Sieve<'a> {
     begun: Instant,
     /// What the questions took before it began.
     spent: u64,
+    /// What a passage took in the last round, in tokens and in seconds.
+    each: Mutex<(f64, f64)>,
     longer: f64,
     /// Each passage as it was once the whole was planned.
     asked: Mutex<HashMap<i32, Open>>,
@@ -1741,6 +1767,66 @@ fn overview(placed: &[(Task, Settled)]) -> Vec<gemini::Placed> {
             }
         })
         .collect()
+}
+
+/// Those of `open` by their numbers, and for how long each is told.
+fn lasting(open: &[Open]) -> Vec<(i32, f64)> {
+    let mut lasts: Vec<(i32, f64)> = (open.iter())
+        .map(|one| (one.task.id, one.task.sought.seconds))
+        .collect();
+    lasts.sort_by_key(|(id, _)| *id);
+    lasts
+}
+
+/// For how many passages so many `tokens` and `seconds` will do, `each` taking
+/// that much. A few have their turn though the tokens are gone, for no part of
+/// it to be words alone; none once there is no time.
+fn affordable(tokens: f64, seconds: f64, each: (f64, f64)) -> usize {
+    const AT_LEAST: usize = 4;
+    let of = |left: f64, one: f64| (left.max(0.0) / one.max(1.0)) as usize;
+    of(tokens, each.0).max(AT_LEAST).min(of(seconds, each.1))
+}
+
+/// `most` of the passages in `lasts`, by number and length in the order they
+/// are told, those first that part the longest row of them: what is left then
+/// is nowhere much on end, and the end of it has as much as the beginning.
+fn share(lasts: &[(i32, f64)], most: usize) -> Vec<i32> {
+    let mut rows: Vec<Vec<(i32, f64)>> = Vec::new();
+    for one in lasts {
+        match rows.last_mut() {
+            Some(row) if row.last().is_some_and(|last| last.0 + 1 == one.0) => row.push(*one),
+            _ => rows.push(vec![*one]),
+        }
+    }
+    let mut picked = Vec::new();
+    while picked.len() < most {
+        let long = |row: &[(i32, f64)]| row.iter().map(|(_, seconds)| seconds).sum::<f64>();
+        let Some(at) = (0..rows.len()).max_by(|one, other| {
+            // The sooner of two as long.
+            (long(&rows[*one]).total_cmp(&long(&rows[*other]))).then(other.cmp(one))
+        }) else {
+            break;
+        };
+        let row = rows.remove(at);
+        // The one that is told as half of it is over.
+        let half = long(&row) / 2.0;
+        let mut said = 0.0;
+        let middle = (row.iter())
+            .position(|(_, seconds)| {
+                said += seconds;
+                said >= half
+            })
+            .unwrap_or(0);
+        picked.push(row[middle].0);
+        let after = row[middle + 1..].to_vec();
+        let before = row[..middle].to_vec();
+        for part in [after, before] {
+            if !part.is_empty() {
+                rows.insert(at, part);
+            }
+        }
+    }
+    picked
 }
 
 /// `why` a scene was chosen, with it that it is of another day.
@@ -2016,10 +2102,31 @@ impl Sieve<'_> {
         self.begun.elapsed().as_secs_f64() > minutes * 60.0 * self.longer
     }
 
-    /// Whether the questions took more than so many tokens by now, by the same
-    /// measure.
-    fn dear(&self, tokens: f64) -> bool {
-        gemini::spent().saturating_sub(self.spent) as f64 > tokens * self.longer
+    /// Whether the questions took what they are to take in all.
+    fn dear(&self) -> bool {
+        gemini::spent().saturating_sub(self.spent) as f64 > TOKENS * self.longer
+    }
+
+    /// Keeps in mind what a round took for each of its `count` passages.
+    fn took(&self, count: usize, tokens: u64, time: std::time::Duration) {
+        // One or two say little of the others.
+        if count >= 3 {
+            let of = |whole: f64, least: f64| (whole / count as f64).max(least);
+            *self.each.lock().unwrap_or_else(PoisonError::into_inner) =
+                (of(tokens as f64, 4_000.0), of(time.as_secs_f64(), 5.0));
+        }
+    }
+
+    /// For how many passages there are tokens and time left, each taking what
+    /// one took in the last round.
+    fn affords(&self) -> usize {
+        let each = *self.each.lock().unwrap_or_else(PoisonError::into_inner);
+        let spent = gemini::spent().saturating_sub(self.spent) as f64;
+        affordable(
+            TOKENS * self.longer - spent,
+            LAST_LOT * 60.0 * self.longer - self.begun.elapsed().as_secs_f64(),
+            each,
+        )
     }
 
     /// Whether what looks alike may come again.
@@ -2242,7 +2349,13 @@ impl Sieve<'_> {
             let was = first.details.video.id.clone();
             (self.tell)(ScriptMsg::Reviewed(self.run, task.id, was, settled));
         }
-        doubted.truncate(CHANGED - changed);
+        // Not the first of them: those that are up longest, all over it.
+        let lasts: Vec<(i32, f64)> = (placed.iter())
+            .filter(|(task, _)| doubted.iter().any(|(id, ..)| *id == task.id))
+            .map(|(task, _)| (task.id, task.sought.seconds))
+            .collect();
+        let few = share(&lasts, self.affords().min(CHANGED - changed));
+        doubted.retain(|(id, ..)| few.contains(id));
         let more = !doubted.is_empty();
         self.sought_again(asker, doubted)?;
         if changed > 0 || more {
@@ -2300,7 +2413,7 @@ impl Sieve<'_> {
         asker: &mut Asker,
         doubted: Vec<(i32, String, String)>,
     ) -> Result<(), Failed> {
-        if doubted.is_empty() || self.late(LAST_LOT) || self.dear(MENDED_COST) {
+        if doubted.is_empty() || self.late(LAST_LOT) {
             return Ok(());
         }
         let mut open = Vec::new();
@@ -2365,7 +2478,7 @@ impl Sieve<'_> {
                     .flat_map(|(task, settled)| goes_on(task, settled, seconds))
                     .take(TRIED)
                 {
-                    if self.late(MENDED) || self.dear(MENDED_COST) {
+                    if self.late(MENDED) || self.dear() {
                         break;
                     }
                     shown = self.stands_up(asker, &one.task, &spare)?;
@@ -7521,6 +7634,40 @@ mod tests {
         open[1].come_back();
         assert_eq!(open[1].task.see, "các nhà quan sát tranh luận");
         assert!(open[1].task.who.is_empty() && !open[1].task.steered);
+    }
+
+    #[test]
+    fn what_is_left_is_parted_all_over_it() {
+        // Twenty in a row, and room for five: none of it is without.
+        let row: Vec<(i32, f64)> = (1..=20).map(|id| (id, 6.0)).collect();
+        let mut few = share(&row, 5);
+        few.sort_unstable();
+        assert_eq!(few.len(), 5);
+        assert!(few[0] <= 5 && few[4] >= 15, "{few:?}");
+        let mut ends = vec![0];
+        ends.extend(&few);
+        ends.push(21);
+        assert!(ends.windows(2).all(|two| two[1] - two[0] <= 6), "{few:?}");
+        // A row is parted before one that stands alone has its turn.
+        let some = [(1, 5.0), (7, 5.0), (8, 5.0), (9, 5.0), (12, 5.0)];
+        assert_eq!(share(&some, 1), [8]);
+        let mut all = share(&some, 99);
+        all.sort_unstable();
+        assert_eq!(all, [1, 7, 8, 9, 12], "each once");
+        assert!(share(&[], 3).is_empty() && share(&some, 0).is_empty());
+    }
+
+    #[test]
+    fn there_is_for_as_many_as_what_is_left_will_do() {
+        let each = (10_000.0, 30.0);
+        assert_eq!(affordable(100_000.0, 3_000.0, each), 10);
+        assert_eq!(affordable(100_000.0, 200.0, each), 6, "by the time");
+        assert_eq!(
+            affordable(-50_000.0, 3_000.0, each),
+            4,
+            "a few all the same"
+        );
+        assert_eq!(affordable(100_000.0, -1.0, each), 0);
     }
 
     #[test]

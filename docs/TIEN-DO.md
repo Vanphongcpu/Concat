@@ -52,8 +52,8 @@ Vì sao đổi: bài thật của bản 32 chỉ có 5 cặp câu tìm cho 35 đ
 - **Tư liệu đúng người** (`Verdict::archive`): sai dịp nhưng đúng người có tên thì được dùng khi không có gì hơn, ghi rõ là hình tư liệu và để dấu nên xem lại.
 - **Nối cảnh bên cạnh** (`beside`, `goes_on`) trước khi dùng chữ; vẫn cắt và chấm lại với lời của đoạn đó.
 - **Không cắt đi cắt lại một chỗ** (`was_double`); sau ba lần trùng thì nới ngưỡng giống nhau cho đoạn không đứng cạnh.
-- **Hạn thời gian** (`ROUNDS` 17, `LAST_LOT` 23, `MENDED` 26 phút cho bài 5 phút, bài dài thì thêm theo căn bậc hai): hết giờ thì sang bước dùng những gì đã có.
-- **Trần token** (`ROUNDS_COST` 700 nghìn, `MENDED_COST` 820 nghìn cho bài 5 phút): quá mức thì không mở vòng tìm mới, không tìm thêm lúc duyệt cuối.
+- **Hạn thời gian** (`LAST_LOT` 23, `MENDED` 26 phút cho bài 5 phút, bài dài thì thêm theo căn bậc hai): hết giờ thì sang bước dùng những gì đã có.
+- **Chia token và giờ theo đoạn còn lại** (`TOKENS` 820 nghìn, `affordable`, `share`): lấy phần còn lại chia cho mức một đoạn vừa tốn, ra được bao nhiêu đoạn thì chọn đoạn trải đều cả bài, chuỗi trống dài nhất được cắt trước; hết token vẫn còn 4 suất. Lượt tìm thêm lúc duyệt cuối cũng chọn như vậy, không lấy mấy đoạn đầu.
 - **Đầu, đuôi đen** (`black_ends`): cắt lại một lần lệch khỏi khúc đen rồi mới chấm. **Ảnh khác dịp** (`archived`): luôn ghi rõ là hình tư liệu.
 - **Duyệt cả bài** (`long_words`, `sought_again`): báo chuỗi chữ quá 7 giây; đoạn bị chê mà không có cảnh dự phòng được tìm thêm một lượt, tối đa 6 đoạn, không có gì hơn thì giữ cảnh cũ.
 
