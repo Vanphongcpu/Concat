@@ -10,6 +10,10 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 
 Chưa đủ các ô này thì chưa đẩy lên `main`.
 
+Bản 33 (30/12/2026): đủ các ô. Kiểm tra mã 341 + 84 + 378 đạt; bài thử thường đạt hết (77 mục); bài 80 đoạn với shop im, rớt dây và YouTube chặn đạt hết, 80/80 đoạn có cảnh, 29,2 phút
+(ra 69 % tấm chữ vì kho giả ít hình; tỷ lệ thật phải đo trên bài thật). Sau đó thêm một dòng chữ báo app đang chờ duyệt cả bài, chạy lại kiểm tra mã và bài thử thường.
+Bản thử sớm 32 đã đạt bài cài và chạy thử trên Windows. Chưa thử: AI thật và YouTube thật với cách chọn mới, năm chủ đề khác nhau, token tốn thêm vì model việc khó.
+
 Bản 31 (30/12/2026): đủ các ô. Kiểm tra mã 333 + 84 + 372 đạt; bài thử thường đạt hết; bài 80 đoạn với shop im 8 lần, rớt dây ở câu lập kế hoạch và YouTube chặn đạt hết,
 80/80 đoạn có cảnh, 29,1 phút (lần đầu quá 30 phút, tìm ra lỗi đếm giờ nghỉ của model, xem bên dưới). Bài 80 đoạn ra 81 % tấm chữ: kho giả chỉ có chừng 10 hình khác nhau, mỗi hình
 hiện nhiều nhất 3 lần; tỷ lệ thật phải đo trên bài thật. Chưa thử: AI thật với đề 37 câu, khóa chính hãng OpenAI và Claude.
@@ -126,6 +130,9 @@ trả lời; model có nhận ra hay không thì phải đo trên bài thật.
 - Chờ duyệt cả bài rồi mới đặt làm việc vẽ dồn hết về cuối: chọn xong ở phút 17,7 mà bài 80 đoạn vẫn quá 30 phút. Nay cảnh không có hình dự phòng (không thể bị đổi) được vẽ ngay
   trong lúc chọn. Dò chuyển cảnh cũng chỉ làm với cảnh động, mỗi tệp một lần. Dời một việc sang lúc khác thì phải xem trước đó nó chạy song song với gì.
 - Vẽ sẵn 59 tấm lại chặn bước duyệt cuối: một cảnh phải xếp hàng 4 phút sau những tấm chỉ để vẽ. Nay cảnh đang chờ để chọn được đi trước (`in_turn`).
+- Dòng thời gian trống tới cuối bài làm người dùng tưởng app quên xếp (bản 32): cảnh chờ duyệt cả bài mà không nói. Nay có dòng báo (`footage.autoWaits`). Đổi thứ tự làm việc thì phải nói trên màn hình.
+- Dán danh sách kênh cần tránh, mỗi dòng một kênh, bị gộp thành một kênh (ô một dòng đổi xuống dòng thành dấu cách). Nay `names_in` tách theo địa chỉ.
+- Khóa shop hết tiền giữa bài mà khóa miễn phí đang tắt thì bài dừng. Nay chọn "Tốt nhất" là khóa miễn phí tự đứng dự phòng (`Preferences::reserve`), không bao giờ tự bật khóa trả tiền.
 - Bài thử hỏi kho ảnh thật (Wikimedia, Openverse, NASA): họ từ chối sau vài lượt, nên cùng một mã lúc đạt lúc hỏng, ba lần liền ba kiểu hỏng khác nhau. Nay mọi kho đều hỏi máy chủ giả
   (`library` trong `stock.rs`). Bài thử lúc được lúc không thì tìm chỗ nó còn ra mạng thật trước.
 - Bài thử thường dài 44 giây, cả bài nằm trong 45 giây đầu cấm tấm chữ, nên lúc có tấm chữ số lúc không. Nay bài dài hơn, đoạn có con số bắt đầu sau giây 45.

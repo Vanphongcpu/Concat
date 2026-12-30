@@ -420,6 +420,7 @@
   "footage.autoPhoto": "A photograph by itself: there are words enough.",
   "footage.autoProgress": "Finding and choosing: {0} of {1} passages done",
   "footage.autoUnsure": "Not certain to be the right picture. Have a look at it.",
+  "footage.autoWaits": "They go onto the timeline together, once the whole film has been looked over",
   "footage.avoided": "Channels to avoid ({0})",
   "footage.avoidedHint": "No video of these channels is used, found by HBHStudio or by you. Several at once, with commas between.",
   "footage.busy": "{0} is turning searches away for now. Wait a few minutes and try again.",

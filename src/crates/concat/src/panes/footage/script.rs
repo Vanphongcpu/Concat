@@ -2021,6 +2021,10 @@ impl FootagePane {
             if !script.doing.is_empty() {
                 stages.push(script.doing.clone());
             }
+            // The timeline is empty all the while: it looks forgotten.
+            if !script.look_first && script.laying.is_none() {
+                stages.push(t("footage.autoWaits"));
+            }
         }
         if let Some(laying) = &script.laying {
             let done = laying.total - laying.left;

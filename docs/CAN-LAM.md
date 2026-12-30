@@ -210,6 +210,9 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
   - [x] (32) Nhật ký ghi token từng chặng. Nhớ video đã xem và dùng chung cảnh giữa các đoạn: đã có từ trước
   - [ ] Thử năm chủ đề (thời sự, lịch sử, kinh tế, khoa học, đời sống): phải chạy với AI và YouTube thật của người dùng
 - [x] (33) Tách kịch bản và ghi mỗi đoạn cần thấy gì bằng model việc khó (`read_in_parts`)
+- [x] (33) Dán cả danh sách kênh cần tránh, mỗi dòng một kênh
+- [x] (33) Màn hình nói rõ đủ cảnh và duyệt cả bài rồi mới xếp xuống dòng thời gian
+- [ ] (Đang hỏi) Xếp tạm từng cảnh ngay khi chọn xong, cuối bài mới đổi cảnh chưa ổn
 - [x] (33) Chọn "Tốt nhất" thì app tự tích khóa Gemini miễn phí làm dự phòng, khóa trả tiền dùng trước (`Preferences::reserve`); người dùng bỏ tích thì giữ nguyên
 - [ ] (Chưa làm) Khung cắt của VIDEO còn có thể mất đỉnh đầu; mở đầu bằng một ảnh tối đứng lâu; một chuyện hiện lại hai lần bằng hai video gần giống. Xem ở bài thật bản 32
 - [ ] (Đề xuất, chờ người dùng chốt) Cảnh model việc thường loại mà còn lưỡng lự thì cho model việc khó xem lại: `checked` nay chỉ xem lại cảnh được cho qua. Kết quả thi: kimi loại

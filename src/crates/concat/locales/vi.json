@@ -420,6 +420,7 @@
   "footage.autoPhoto": "Ảnh chụp thật, đứng một mình vì đã đủ chữ.",
   "footage.autoProgress": "Đang tìm và chọn: xong {0}/{1} đoạn",
   "footage.autoUnsure": "Cảnh này chưa chắc đúng, bạn nên xem lại.",
+  "footage.autoWaits": "Đủ cảnh và duyệt xong cả bài thì mới xếp xuống dòng thời gian một lượt",
   "footage.avoided": "Kênh cần tránh ({0})",
   "footage.avoidedHint": "App không lấy video của các kênh này, cả khi tự tìm lẫn khi bạn tìm. Ghi được nhiều kênh một lúc, cách nhau bằng dấu phẩy.",
   "footage.busy": "{0} đang tạm từ chối vì có quá nhiều yêu cầu. Đợi vài phút rồi thử lại.",
