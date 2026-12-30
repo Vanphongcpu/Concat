@@ -34,6 +34,11 @@ tokenizers = { version = "0.23", optional = true, default-features = false, feat
 # turns on: a 650 MB model is not for a phone.
 concat-infer = { workspace = true, optional = true }
 
+# TinyASR, kept in the repository as it was published (patches/README.md),
+# and what its files are unpacked with, already in the tree by concat-host.
+tinyasr = { path = "../../patches/tinyasr", optional = true }
+flate2 = { version = "1", optional = true }
+
 # What a run says about itself: which model loaded, how long a read took,
 # where a loop ran out. Through the facade, so the window's log file and a
 # terminal both get it; see concat-host's logs.rs.
@@ -72,6 +77,8 @@ ort = { workspace = true, optional = true, features = ["directml"] }
 kokoro = ["dep:concat-infer", "dep:concat-vision"]
 # Fast captions in English and 24 European languages; see parakeet.rs.
 parakeet = ["dep:concat-infer", "dep:concat-vision", "dep:realfft"]
+# Vietnamese, by TinyASR: no native library; see tinyasr.rs.
+tinyasr = ["dep:tinyasr", "dep:flate2"]
 chatterbox = ["dep:ort", "dep:tokenizers", "dep:concat-vision"]
 # Voice isolation: DeepFilterNet 3, carried in the app, run on ONNX Runtime's
 # CPU provider on every platform. See isolate.rs.

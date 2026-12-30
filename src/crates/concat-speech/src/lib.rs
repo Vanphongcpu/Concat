@@ -5,7 +5,7 @@
 //!
 //! - [`transcribe`] - turns a clip's audio into timed captions: the fast
 //!   model (`parakeet`, on ONNX Runtime) for English and 24 European
-//!   languages where it is installed, whisper.cpp in-process for the rest.
+//!   languages where it is installed, `tinyasr` for Vietnamese, whisper.cpp in-process for the rest.
 //!   [`words`] lays the words either hears into caption lines.
 //! - [`tts`] - Chatterbox on the desktop, and the phone's own voice on
 //!   Android, turn typed narration into a WAV in the project folder.
@@ -32,6 +32,8 @@ pub mod kokoro;
 pub mod parakeet;
 #[cfg(feature = "beats")]
 pub mod silence;
+#[cfg(feature = "tinyasr")]
+pub mod tinyasr;
 pub mod transcribe;
 pub mod tts;
 #[cfg(feature = "isolate")]

@@ -257,6 +257,27 @@ licence = "MIT"
 upstream = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.bin"
 
 # ── Fast captions ────────────────────────────────────────────────────────
+# src/crates/concat-speech/src/tinyasr.rs. TinyASR's Vietnamese weights and
+# the voice detector it goes by (both MIT), as Telegram publishes them.
+
+[[model]]
+id = "tinyasr-vi.tzf.gz"
+family = "tinyasr"
+file = "tinyasr-vi.tzf.gz"
+bytes = 36794068
+sha256 = "57435cb0ccc03aabd571b15fe550dcb5474f7abc75d4e7f541aaa7d5cf6d25fe"
+licence = "MIT"
+upstream = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/vi.tzf.gz"
+
+[[model]]
+id = "tinyasr-silero_vad.onnx.gz"
+family = "tinyasr"
+file = "tinyasr-silero_vad.onnx.gz"
+bytes = 1936861
+sha256 = "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"
+licence = "MIT"
+upstream = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz"
+
 # src/crates/concat-speech/src/parakeet.rs. NVIDIA's Parakeet TDT 0.6B v3
 # (CC-BY-4.0), the int8 ONNX export k2-fsa publishes: four files that make
 # one model, each a row since the mirror is flat.
