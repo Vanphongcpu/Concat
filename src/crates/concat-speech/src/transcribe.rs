@@ -998,17 +998,16 @@ impl Transcriber {
         let dir = models_dir(dirs)?;
         Ok(TranscriberStatus {
             models_dir: dir.to_string_lossy().into_owned(),
-            models: KNOWN_MODELS
-                .iter()
-                .map(|model| ModelStatus {
+            models: tiny_model_status(dirs)
+                .into_iter()
+                .chain(KNOWN_MODELS.iter().map(|model| ModelStatus {
                     id: model.id.to_owned(),
                     label: model.label.to_owned(),
                     blurb: model.blurb.to_owned(),
                     english_only: model.english_only,
                     size_bytes: model.approx_bytes,
                     downloaded: dir.join(format!("ggml-{}.bin", model.id)).is_file(),
-                })
-                .chain(tiny_model_status(dirs))
+                }))
                 .chain(fast_model_status(dirs))
                 .collect(),
         })
@@ -1032,8 +1031,8 @@ impl Transcriber {
             return crate::parakeet::download(dirs, job.cancel_flag(), &mut progress);
         }
         #[cfg(feature = "tinyasr")]
-        if id == crate::tinyasr::ID {
-            return crate::tinyasr::download(dirs, job.cancel_flag(), &mut progress);
+        if let Some(pack) = crate::tinyasr::pack(id) {
+            return crate::tinyasr::download(dirs, pack, job.cancel_flag(), &mut progress);
         }
         let destination = model_file(dirs, id)?;
         if destination.is_file() {
@@ -1074,8 +1073,8 @@ impl Transcriber {
             return Some(crate::parakeet::sources());
         }
         #[cfg(feature = "tinyasr")]
-        if id == crate::tinyasr::ID {
-            return Some(crate::tinyasr::sources());
+        if let Some(pack) = crate::tinyasr::pack(id) {
+            return Some(crate::tinyasr::sources(pack));
         }
         known(id)?;
         let file = model_archive(id);
@@ -1098,11 +1097,11 @@ impl Transcriber {
             return crate::parakeet::delete(dirs);
         }
         #[cfg(feature = "tinyasr")]
-        if id == crate::tinyasr::ID {
+        if let Some(pack) = crate::tinyasr::pack(id) {
             if self.gate.is_busy() {
                 return Err("a transcription is running - wait for it or cancel it first".into());
             }
-            return crate::tinyasr::delete(dirs);
+            return crate::tinyasr::delete(dirs, pack);
         }
         let file = model_file(dirs, id)?;
         let mut loaded = self.model.try_lock().map_err(|_| {
@@ -1155,9 +1154,9 @@ impl Transcriber {
         let parakeet_chosen = is_fast(&request.model_id);
         let fast_chosen = tiny_chosen || parakeet_chosen;
         if tiny_chosen {
-            if !tiny_installed(dirs) {
+            if !tiny_installed(dirs, &request.model_id) {
                 return Err(
-                    "the Vietnamese model is not downloaded - see Settings > Transcriber".into(),
+                    "this TinyASR model is not downloaded - see Settings > Transcriber".into(),
                 );
             }
         } else if parakeet_chosen {
@@ -1264,15 +1263,14 @@ impl Transcriber {
             }
         }
 
-        // Vietnamese: TinyASR's where it was chosen, or where the fast
-        // model was, which does not hear it. Whisper chosen is whisper's.
-        if tiny_chosen && language.is_none_or(|code| code == "vi")
-            || parakeet_chosen && language == Some("vi") && tiny_installed(dirs)
-        {
+        // TinyASR's where it was chosen and knows the language, or where
+        // the fast model was, which does not. Whisper chosen is whisper's.
+        if let Some(tiny) = tiny_hears(dirs, &request.model_id, parakeet_chosen, language) {
             drop(loaded);
             return run_tiny(
                 dirs,
                 request,
+                (&tiny, language),
                 &reel,
                 &speech,
                 threads,
@@ -1572,44 +1570,77 @@ fn is_tiny(id: &str) -> bool {
     }
 }
 
-/// Whether TinyASR's model is on disk.
-fn tiny_installed(dirs: &AppDirs) -> bool {
+/// Whether the TinyASR model `id` names is on disk.
+fn tiny_installed(dirs: &AppDirs, id: &str) -> bool {
     #[cfg(feature = "tinyasr")]
     {
-        crate::tinyasr::installed(dirs)
+        crate::tinyasr::asked(id).is_some_and(|(pack, _)| crate::tinyasr::installed(dirs, pack))
     }
     #[cfg(not(feature = "tinyasr"))]
     {
-        let _ = dirs;
+        let _ = (dirs, id);
         false
     }
 }
 
-/// TinyASR's row in Settings, where the build has it.
-fn tiny_model_status(dirs: &AppDirs) -> Option<ModelStatus> {
+/// Which of TinyASR's models hears this run, by its id, when `id` was
+/// chosen: that one, for a language it knows or one nobody can name; and
+/// for a language the fast model was chosen for and does not know, the one
+/// on disk that does.
+fn tiny_hears(
+    dirs: &AppDirs,
+    id: &str,
+    parakeet_chosen: bool,
+    language: Option<&str>,
+) -> Option<String> {
     #[cfg(feature = "tinyasr")]
     {
-        Some(ModelStatus {
-            id: crate::tinyasr::ID.to_owned(),
-            label: "Vietnamese".to_owned(),
-            blurb: "Small and quick, for Vietnamese, every word timed.".to_owned(),
-            english_only: false,
-            size_bytes: crate::tinyasr::BYTES,
-            downloaded: crate::tinyasr::installed(dirs),
-        })
+        if let Some((pack, _)) = crate::tinyasr::asked(id) {
+            return language
+                .is_none_or(|language| pack.covers(language))
+                .then(|| id.to_owned());
+        }
+        let language = language.filter(|language| {
+            parakeet_chosen && !fast_hears(dirs, parakeet_chosen, Some(language))
+        })?;
+        crate::tinyasr::pack_for(dirs, language).map(|pack| pack.id.to_owned())
+    }
+    #[cfg(not(feature = "tinyasr"))]
+    {
+        let _ = (dirs, id, parakeet_chosen, language);
+        None
+    }
+}
+
+/// TinyASR's rows in Settings, where the build has it.
+fn tiny_model_status(dirs: &AppDirs) -> Vec<ModelStatus> {
+    #[cfg(feature = "tinyasr")]
+    {
+        (crate::tinyasr::PACKS.iter())
+            .map(|pack| ModelStatus {
+                id: pack.id.to_owned(),
+                label: pack.label.to_owned(),
+                blurb: pack.blurb.to_owned(),
+                english_only: false,
+                size_bytes: pack.bytes(),
+                downloaded: crate::tinyasr::installed(dirs, pack),
+            })
+            .collect()
     }
     #[cfg(not(feature = "tinyasr"))]
     {
         let _ = dirs;
-        None
+        Vec::new()
     }
 }
 
 /// TinyASR over `reel`, as [`run_fast`] is the fast model.
 #[cfg(feature = "tinyasr")]
+#[allow(clippy::too_many_arguments)]
 fn run_tiny(
     dirs: &AppDirs,
     request: &TranscribeRequest,
+    (id, language): (&str, Option<&str>),
     reel: &SpeechReel<'_>,
     speech: &[(f64, f64)],
     threads: usize,
@@ -1619,8 +1650,8 @@ fn run_tiny(
     use crate::tinyasr::{TinyAsr, WINDOW, asked};
 
     progress(JobStage::Loading);
-    let mark = asked(&request.model_id).flatten();
-    let model = TinyAsr::open(dirs, mark, threads)?;
+    let (pack, mark) = asked(id).ok_or_else(|| format!("no model is called {id}"))?;
+    let model = TinyAsr::open(dirs, pack, mark, language, threads)?;
     let total = reel.seconds().max(1e-6);
     let share = |seconds: f64| (seconds / total).clamp(0.0, 1.0) as f32;
     progress(JobStage::Working {
@@ -1635,7 +1666,7 @@ fn run_tiny(
         })
     })?;
     log::info!(
-        "transcribe: TinyASR heard {} word(s) in {total:.1} s of speech in {:.1} s, {} name(s) given",
+        "transcribe: {id} heard {} word(s) in {total:.1} s of speech in {:.1} s, {} name(s) given",
         words.len(),
         started.elapsed().as_secs_f64(),
         request.hints.len()
@@ -1644,16 +1675,18 @@ fn run_tiny(
 }
 
 #[cfg(not(feature = "tinyasr"))]
+#[allow(clippy::too_many_arguments)]
 fn run_tiny(
     _dirs: &AppDirs,
     _request: &TranscribeRequest,
+    (_id, _language): (&str, Option<&str>),
     _reel: &SpeechReel<'_>,
     _speech: &[(f64, f64)],
     _threads: usize,
     _cancel: &AtomicBool,
     _progress: &mut dyn FnMut(JobStage),
 ) -> Result<Vec<Segment>, Halt> {
-    Err("this build has no Vietnamese model".into())
+    Err("this build has no TinyASR model".into())
 }
 
 /// Words heard in `reel` as captions: timed in the sound, each no sooner
@@ -2280,7 +2313,7 @@ mod tests {
             status.models.len(),
             KNOWN_MODELS.len()
                 + usize::from(cfg!(feature = "parakeet"))
-                + usize::from(cfg!(feature = "tinyasr"))
+                + tiny_model_status(&AppDirs::under(&scratch)).len()
         );
         assert!(status.models.iter().all(|model| !model.downloaded));
         let _ = std::fs::remove_dir_all(&scratch);

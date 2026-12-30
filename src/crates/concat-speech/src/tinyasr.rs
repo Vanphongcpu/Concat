@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah
 
-//! TinyASR's Vietnamese model: a 37 MB download that hears Vietnamese many
-//! times faster than whisper's small model, and with half its mistakes.
+//! TinyASR: small models, one a language or a few of them, that hear many
+//! times faster than whisper. [`PACKS`] is all this build offers - today
+//! Vietnamese, heard with half the mistakes of whisper's small model - and
+//! another language is another row there, with a minute of speech to try its
+//! newer versions on; nothing else here or around knows which there are.
 //!
 //! The library is Danila Karaush's (Apache-2.0), kept as it was published
 //! under `patches/tinyasr`; the weights are Telegram's (MIT), read by it and
@@ -31,58 +34,107 @@ use serde::{Deserialize, Serialize};
 use crate::DownloadProgress;
 use crate::words::Word;
 
-/// The model's id, as Settings and a request name it.
-pub const ID: &str = "tinyasr-vi";
-
 /// What a failure of the model itself, not of the sound, begins with.
-pub const FAILED: &str = "the Vietnamese model could not listen";
+pub const FAILED: &str = "the TinyASR model could not listen";
 
-/// Whether it hears `language`.
-pub fn covers(language: &str) -> bool {
-    language == "vi"
-}
-
-/// The version a request's `id` names: `Some(None)` is the one in use.
-pub(crate) fn asked(id: &str) -> Option<Option<&str>> {
-    let rest = id.strip_prefix(ID)?;
-    match rest.strip_prefix('@') {
-        Some(version) => Some(Some(version)),
-        None if rest.is_empty() => Some(None),
-        None => None,
-    }
-}
-
-/// One file of the model, as the mirror and the table name it.
+/// One file of a model, as the mirror and the table name it.
 struct KnownModel {
+    /// What it is called on the mirror.
     id: &'static str,
     upstream: &'static str,
     bytes: u64,
     sha256: &'static str,
 }
 
-/// The commit the pinned files are of.
-const COMMIT: &str = "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239";
+/// What one download hears, and all that is particular to it.
+pub struct Pack {
+    /// Its id, as Settings and a request name it.
+    pub id: &'static str,
+    /// The languages it hears, by the codes of
+    /// [`crate::transcribe::LANGUAGES`], which are the library's own.
+    pub languages: &'static [&'static str],
+    /// Its name and what it is good for, for whoever does not translate them.
+    pub label: &'static str,
+    /// See `label`.
+    pub blurb: &'static str,
+    /// The file upstream, by which a newer version of it is asked after.
+    file: &'static str,
+    /// The version downloaded first: the one that was measured.
+    model: KnownModel,
+    /// Speech in one of its languages - when each sentence begins and what
+    /// it says - that a newer version is tried on.
+    sample: &'static [u8],
+    said: &'static str,
+}
 
-/// What finds the voice, the same for every version.
+/// Every pack this build offers.
+pub const PACKS: &[Pack] = &[Pack {
+    id: "tinyasr-vi",
+    languages: &["vi"],
+    label: "Fast Vietnamese (TinyASR)",
+    blurb: "Small and quick, for Vietnamese, every word timed.",
+    file: "vi.tzf.gz",
+    model: KnownModel {
+        id: "tinyasr-vi.tzf.gz",
+        upstream: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/vi.tzf.gz",
+        bytes: 36_794_068,
+        sha256: "57435cb0ccc03aabd571b15fe550dcb5474f7abc75d4e7f541aaa7d5cf6d25fe",
+    },
+    // A minute and a quarter, seven sentences of FLEURS (Google, CC BY 4.0)
+    // one after another.
+    sample: include_bytes!("../assets/tinyasr/vi.mp3"),
+    said: include_str!("../assets/tinyasr/vi.json"),
+}];
+
+/// What finds the voice, the same for every pack.
 const VAD: KnownModel = KnownModel {
     id: "tinyasr-silero_vad.onnx.gz",
     upstream: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz",
-    bytes: VAD_BYTES,
+    bytes: 1_936_861,
     sha256: "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
 };
 
-/// The recogniser, the version that was measured.
-const VI: KnownModel = KnownModel {
-    id: "tinyasr-vi.tzf.gz",
-    upstream: "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/vi.tzf.gz",
-    bytes: 36_794_068,
-    sha256: "57435cb0ccc03aabd571b15fe550dcb5474f7abc75d4e7f541aaa7d5cf6d25fe",
-};
+impl Pack {
+    /// Whether it hears `language`.
+    pub fn covers(&self, language: &str) -> bool {
+        self.languages.contains(&language)
+    }
 
-const VAD_BYTES: u64 = 1_936_861;
+    /// The whole download's size, for the settings row.
+    pub fn bytes(&self) -> u64 {
+        self.model.bytes + VAD.bytes
+    }
 
-/// The whole download's size, for the settings row.
-pub const BYTES: u64 = 36_794_068 + VAD_BYTES;
+    /// The commit its first version is of, which its address names.
+    fn commit(&self) -> &'static str {
+        let after = self.model.upstream.split("/resolve/").nth(1);
+        after.and_then(|rest| rest.split('/').next()).unwrap_or("")
+    }
+
+    /// The version `version` of it, as a request names it.
+    pub fn id_of(&self, version: &Version) -> String {
+        format!("{}@{}", self.id, version.mark())
+    }
+}
+
+/// The pack of this very id.
+pub fn pack(id: &str) -> Option<&'static Pack> {
+    PACKS.iter().find(|pack| pack.id == id)
+}
+
+/// The pack on disk that hears `language`.
+pub fn pack_for(dirs: &AppDirs, language: &str) -> Option<&'static Pack> {
+    (PACKS.iter()).find(|pack| pack.covers(language) && installed(dirs, pack))
+}
+
+/// The pack a request's `id` names, and which version: none is the one in
+/// use.
+pub(crate) fn asked(id: &str) -> Option<(&'static Pack, Option<&str>)> {
+    match id.split_once('@') {
+        Some((id, version)) => Some((pack(id)?, Some(version))),
+        None => Some((pack(id)?, None)),
+    }
+}
 
 /// Where newer versions are asked after.
 pub const HOME: &str = "https://huggingface.co";
@@ -107,11 +159,6 @@ impl Version {
     /// Its folder's name, and how a request asks for it.
     fn mark(&self) -> &str {
         self.sha256.get(..16).unwrap_or(&self.sha256)
-    }
-
-    /// The id a request names this very version by.
-    pub fn id(&self) -> String {
-        format!("{ID}@{}", self.mark())
     }
 
     /// The commit, short enough to read.
@@ -160,23 +207,32 @@ pub struct State {
     pub went_back: bool,
 }
 
-/// Where it lives: beside the whisper models, in a folder of its own.
-pub fn folder(dirs: &AppDirs) -> PathBuf {
-    dirs.data.join("whisper-models").join(ID)
+/// Where they live: beside the whisper models, in a folder of their own.
+fn root(dirs: &AppDirs) -> PathBuf {
+    dirs.data.join("whisper-models").join("tinyasr")
+}
+
+/// Where `pack` lives.
+fn folder(dirs: &AppDirs, pack: &Pack) -> PathBuf {
+    root(dirs).join(pack.id)
+}
+
+fn vad(dirs: &AppDirs) -> PathBuf {
+    root(dirs).join("silero_vad.onnx")
 }
 
 impl State {
     /// What is known, nothing where the file is not there or is not one.
-    pub fn read(dirs: &AppDirs) -> State {
-        std::fs::read(folder(dirs).join("state.json"))
+    pub fn read(dirs: &AppDirs, pack: &Pack) -> State {
+        std::fs::read(folder(dirs, pack).join("state.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default()
     }
 
     /// Written whole or not at all.
-    fn keep(&self, dirs: &AppDirs) -> Result<(), String> {
-        let dir = folder(dirs);
+    fn keep(&self, dirs: &AppDirs, pack: &Pack) -> Result<(), String> {
+        let dir = folder(dirs, pack);
         let (part, whole) = (dir.join("state.json.part"), dir.join("state.json"));
         let told = |error: &dyn std::fmt::Display| format!("could not write {whole:?}: {error}");
         let bytes = serde_json::to_vec_pretty(self).map_err(|error| told(&error))?;
@@ -185,26 +241,27 @@ impl State {
     }
 }
 
-fn weights(dirs: &AppDirs, version: &Version) -> PathBuf {
-    folder(dirs).join(version.mark()).join("vi.tzf")
+fn weights(dirs: &AppDirs, pack: &Pack, version: &Version) -> PathBuf {
+    folder(dirs, pack).join(version.mark()).join("model.tzf")
 }
 
-fn is_whole(dirs: &AppDirs, version: &Version) -> bool {
-    std::fs::metadata(weights(dirs, version)).is_ok_and(|meta| meta.len() == version.length)
+fn is_whole(dirs: &AppDirs, pack: &Pack, version: &Version) -> bool {
+    std::fs::metadata(weights(dirs, pack, version)).is_ok_and(|meta| meta.len() == version.length)
 }
 
 /// Whether the version in use is on disk, whole.
-pub fn installed(dirs: &AppDirs) -> bool {
-    folder(dirs).join("silero_vad.onnx").is_file()
-        && (State::read(dirs).now).is_some_and(|now| is_whole(dirs, &now))
+pub fn installed(dirs: &AppDirs, pack: &Pack) -> bool {
+    vad(dirs).is_file()
+        && (State::read(dirs, pack).now).is_some_and(|now| is_whole(dirs, pack, &now))
 }
 
 /// The recogniser's file name and addresses, for a person who fetches it in
 /// their browser; see [`crate::Transcriber::model_sources`].
-pub fn sources() -> (String, Vec<String>) {
+pub fn sources(pack: &Pack) -> (String, Vec<String>) {
+    let file = &pack.model;
     (
-        VI.id.to_owned(),
-        concat_host::models::sources(VI.id, VI.upstream),
+        file.id.to_owned(),
+        concat_host::models::sources(file.id, file.upstream),
     )
 }
 
@@ -226,10 +283,11 @@ fn unpack(packed: &Path, target: &Path) -> Result<u64, String> {
 /// Blocks: run it on its own thread.
 pub fn download(
     dirs: &AppDirs,
+    pack: &Pack,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(DownloadProgress),
 ) -> Result<(), Halt> {
-    let dir = folder(dirs);
+    let dir = folder(dirs, pack);
     std::fs::create_dir_all(&dir)
         .map_err(|error| format!("could not create {}: {error}", dir.display()))?;
     let mut before = 0;
@@ -239,15 +297,15 @@ pub fn download(
             file.id,
             file.upstream,
             &partial,
-            ID,
+            pack.id,
             file.bytes,
             file.sha256,
             cancel,
             &mut |report: DownloadProgress| {
                 progress(DownloadProgress {
-                    id: ID.to_owned(),
+                    id: pack.id.to_owned(),
                     received: before + report.received.min(file.bytes),
-                    total: BYTES,
+                    total: pack.bytes(),
                     unpacking: false,
                     done: false,
                 });
@@ -256,20 +314,20 @@ pub fn download(
         before += file.bytes;
         Ok(partial)
     };
-    let vad = fetch(&VAD)?;
-    unpack(&vad, &dir.join("silero_vad.onnx"))?;
-    let packed = fetch(&VI)?;
-    let version = unpacked(dirs, &packed, COMMIT, VI.sha256)?;
-    for file in [vad, packed] {
+    let voice = fetch(&VAD)?;
+    unpack(&voice, &vad(dirs))?;
+    let packed = fetch(&pack.model)?;
+    let version = unpacked(dirs, pack, &packed, pack.commit(), pack.model.sha256)?;
+    for file in [voice, packed] {
         let _ = std::fs::remove_file(file);
     }
-    let mut state = State::read(dirs);
+    let mut state = State::read(dirs, pack);
     state.now = Some(version);
-    state.keep(dirs)?;
+    state.keep(dirs, pack)?;
     progress(DownloadProgress {
-        id: ID.to_owned(),
-        received: BYTES,
-        total: BYTES,
+        id: pack.id.to_owned(),
+        received: pack.bytes(),
+        total: pack.bytes(),
         unpacking: false,
         done: true,
     });
@@ -279,6 +337,7 @@ pub fn download(
 /// The weights at `packed` unpacked into the folder of their version.
 fn unpacked(
     dirs: &AppDirs,
+    pack: &Pack,
     packed: &Path,
     commit: &str,
     sha256: &str,
@@ -289,7 +348,7 @@ fn unpacked(
         length: 0,
         day: concat_host::shop::today(),
     };
-    let target = weights(dirs, &version);
+    let target = weights(dirs, pack, &version);
     if let Some(dir) = target.parent() {
         std::fs::create_dir_all(dir)
             .map_err(|error| format!("could not create {}: {error}", dir.display()))?;
@@ -298,11 +357,15 @@ fn unpacked(
     Ok(version)
 }
 
-/// Removes every version.
-pub fn delete(dirs: &AppDirs) -> Result<(), String> {
-    let dir = folder(dirs);
+/// Removes every version of `pack`, and what is shared with the last of them.
+pub fn delete(dirs: &AppDirs, pack: &Pack) -> Result<(), String> {
+    let dir = folder(dirs, pack);
     std::fs::remove_dir_all(&dir)
-        .map_err(|error| format!("could not remove {}: {error}", dir.display()))
+        .map_err(|error| format!("could not remove {}: {error}", dir.display()))?;
+    if !PACKS.iter().any(|pack| folder(dirs, pack).is_dir()) {
+        let _ = std::fs::remove_dir_all(root(dirs));
+    }
+    Ok(())
 }
 
 // ── Newer versions ───────────────────────────────────────────────────────
@@ -322,8 +385,8 @@ pub enum News {
 
 /// The newest file's commit, digest and size, by the headers of the way it
 /// is at: nothing is downloaded, and nothing is told of who asks.
-fn newest(home: &str) -> Result<(String, String, u64), String> {
-    let answer = concat_host::net::head(&format!("{home}/{PATH}/main/models/vi.tzf.gz"))?;
+fn newest(home: &str, pack: &Pack) -> Result<(String, String, u64), String> {
+    let answer = concat_host::net::head(&format!("{home}/{PATH}/main/models/{}", pack.file))?;
     let said = |name: &str| {
         (answer.header(name))
             .map(|value| value.trim_matches(['"', ' ']).to_ascii_lowercase())
@@ -347,20 +410,21 @@ const MOST_BYTES: u64 = 200_000_000;
 
 /// Asks `home` after a newer version; one there is, is fetched beside the
 /// one in use and tried on the sample, `hear` being how a version (by its
-/// [`Version::id`]) hears a file. Blocks.
+/// [`Pack::id_of`]) hears a file. Blocks.
 pub fn look(
     dirs: &AppDirs,
+    pack: &Pack,
     home: &str,
     hear: &mut dyn FnMut(&str, &Path) -> Result<Vec<Word>, Halt>,
     cancel: &AtomicBool,
 ) -> Result<News, Halt> {
-    let mut state = State::read(dirs);
+    let mut state = State::read(dirs, pack);
     let Some(now) = state.now.clone() else {
         return Ok(News::None);
     };
-    let (commit, sha256, size) = newest(home)?;
+    let (commit, sha256, size) = newest(home, pack)?;
     state.looked = Some(concat_host::shop::today());
-    state.keep(dirs)?;
+    state.keep(dirs, pack)?;
     let waiting = (state.offer.as_ref()).filter(|offer| offer.version.sha256 == sha256);
     if let Some(offer) = waiting {
         return Ok(News::Better(offer.clone()));
@@ -369,45 +433,48 @@ pub fn look(
         return Ok(News::None);
     }
     if size > MOST_BYTES {
-        return refused(dirs, state, sha256, News::Unreadable);
+        return refused(dirs, pack, state, sha256, News::Unreadable);
     }
-    log::info!("tinyasr: a newer version, {commit}, {size} bytes");
+    log::info!(
+        "tinyasr: a newer version of {}, {commit}, {size} bytes",
+        pack.id
+    );
 
-    let dir = folder(dirs);
+    let dir = folder(dirs, pack);
     let packed = dir.join("newer.tzf.gz.part");
     let _ = std::fs::remove_file(&packed);
-    let url = format!("{home}/{PATH}/{commit}/models/vi.tzf.gz");
+    let url = format!("{home}/{PATH}/{commit}/models/{}", pack.file);
     concat_host::models::download(&url, &packed, size, cancel, &mut |_, _| {})?;
     let checked = concat_host::models::verify(&packed, &sha256)
-        .and_then(|()| unpacked(dirs, &packed, &commit, &sha256));
+        .and_then(|()| unpacked(dirs, pack, &packed, &commit, &sha256));
     let _ = std::fs::remove_file(&packed);
     let version = checked?;
 
-    if same(&weights(dirs, &now), &weights(dirs, &version)) {
+    if same(&weights(dirs, pack, &now), &weights(dirs, pack, &version)) {
         // Packed anew, and the same inside.
-        drop_version(dirs, &version);
-        return refused(dirs, state, sha256, News::None);
+        drop_version(dirs, pack, &version);
+        return refused(dirs, pack, state, sha256, News::None);
     }
-    let sample = dir.join("mau.mp3");
-    std::fs::write(&sample, SAMPLE).map_err(|error| format!("could not write: {error}"))?;
+    let sample = dir.join("sample.mp3");
+    std::fs::write(&sample, pack.sample).map_err(|error| format!("could not write: {error}"))?;
     // The one in use failing here says nothing of the new one: another day.
-    let mark_now = marks(&hear(&now.id(), &sample)?);
-    let mark_new = match hear(&version.id(), &sample) {
-        Ok(words) => marks(&words),
+    let mark_now = marks(pack, &hear(&pack.id_of(&now), &sample)?);
+    let mark_new = match hear(&pack.id_of(&version), &sample) {
+        Ok(words) => marks(pack, &words),
         Err(Halt::Cancelled) => {
-            drop_version(dirs, &version);
+            drop_version(dirs, pack, &version);
             return Err(Halt::Cancelled);
         }
         Err(Halt::Failed(why)) => {
             log::warn!("tinyasr: version {commit} cannot be used: {why}");
-            drop_version(dirs, &version);
-            return refused(dirs, state, sha256, News::Unreadable);
+            drop_version(dirs, pack, &version);
+            return refused(dirs, pack, state, sha256, News::Unreadable);
         }
     };
     log::info!("tinyasr: in use {mark_now:?}, newer {mark_new:?}");
     if mark_new.wrong > mark_now.wrong || mark_new.out > mark_now.out + 0.02 {
-        drop_version(dirs, &version);
-        return refused(dirs, state, sha256, News::Worse);
+        drop_version(dirs, pack, &version);
+        return refused(dirs, pack, state, sha256, News::Worse);
     }
     let offer = Offer {
         version,
@@ -415,110 +482,109 @@ pub fn look(
         new: mark_new,
     };
     if let Some(old) = state.offer.replace(offer.clone()) {
-        drop_version(dirs, &old.version);
+        drop_version(dirs, pack, &old.version);
     }
-    state.keep(dirs)?;
+    state.keep(dirs, pack)?;
     Ok(News::Better(offer))
 }
 
 /// `state` with `sha256` not to be looked at again.
-fn refused(dirs: &AppDirs, mut state: State, sha256: String, news: News) -> Result<News, Halt> {
+fn refused(
+    dirs: &AppDirs,
+    pack: &Pack,
+    mut state: State,
+    sha256: String,
+    news: News,
+) -> Result<News, Halt> {
     state.refused.push(sha256);
-    state.keep(dirs)?;
+    state.keep(dirs, pack)?;
     Ok(news)
 }
 
-fn drop_version(dirs: &AppDirs, version: &Version) {
-    if let Some(dir) = weights(dirs, version).parent() {
+fn drop_version(dirs: &AppDirs, pack: &Pack, version: &Version) {
+    if let Some(dir) = weights(dirs, pack, version).parent() {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
 
 fn same(a: &Path, b: &Path) -> bool {
     let long = |path: &Path| std::fs::metadata(path).map(|meta| meta.len()).ok();
-    long(a) == long(b)
-        && matches!((std::fs::read(a), std::fs::read(b)), (Ok(a), Ok(b)) if a == b)
+    long(a) == long(b) && matches!((std::fs::read(a), std::fs::read(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 /// The version offered taken into use, the one before it kept.
-pub fn accept(dirs: &AppDirs) -> Result<(), String> {
-    let mut state = State::read(dirs);
+pub fn accept(dirs: &AppDirs, pack: &Pack) -> Result<(), String> {
+    let mut state = State::read(dirs, pack);
     let Some(offer) = state.offer.take() else {
         return Ok(());
     };
-    if !is_whole(dirs, &offer.version) {
-        state.keep(dirs)?;
+    if !is_whole(dirs, pack, &offer.version) {
+        state.keep(dirs, pack)?;
         return Err("the newer version is no longer on disk".into());
     }
     let oldest = state.before.take();
     state.before = state.now.replace(offer.version);
-    state.keep(dirs)?;
+    state.keep(dirs, pack)?;
     if let Some(oldest) = oldest {
-        drop_version(dirs, &oldest);
+        drop_version(dirs, pack, &oldest);
     }
     Ok(())
 }
 
 /// The version offered put off: it is not asked about again.
-pub fn put_off(dirs: &AppDirs) -> Result<(), String> {
-    let mut state = State::read(dirs);
+pub fn put_off(dirs: &AppDirs, pack: &Pack) -> Result<(), String> {
+    let mut state = State::read(dirs, pack);
     let Some(offer) = state.offer.take() else {
         return Ok(());
     };
     state.refused.push(offer.version.sha256.clone());
-    state.keep(dirs)?;
-    drop_version(dirs, &offer.version);
+    state.keep(dirs, pack)?;
+    drop_version(dirs, pack, &offer.version);
     Ok(())
 }
 
 /// The version before the one in use returned to, and the one left not
 /// offered again. False where there is none.
-pub fn back(dirs: &AppDirs) -> Result<bool, String> {
-    let mut state = State::read(dirs);
-    let Some(before) = (state.before.take()).filter(|before| is_whole(dirs, before)) else {
+pub fn back(dirs: &AppDirs, pack: &Pack) -> Result<bool, String> {
+    let mut state = State::read(dirs, pack);
+    let Some(before) = (state.before.take()).filter(|before| is_whole(dirs, pack, before)) else {
         return Ok(false);
     };
     if let Some(left) = state.now.replace(before) {
         state.refused.push(left.sha256.clone());
-        state.keep(dirs)?;
-        drop_version(dirs, &left);
+        state.keep(dirs, pack)?;
+        drop_version(dirs, pack, &left);
     }
     Ok(true)
 }
 
 /// The version in use failed at real work: the one before it is returned
 /// to, where there is one, and that is said at the next [`told_back`].
-pub(crate) fn failed(dirs: &AppDirs) -> bool {
-    let returned = back(dirs).unwrap_or(false);
+pub(crate) fn failed(dirs: &AppDirs, pack: &Pack) -> bool {
+    let returned = back(dirs, pack).unwrap_or(false);
     if returned {
-        let mut state = State::read(dirs);
+        let mut state = State::read(dirs, pack);
         state.went_back = true;
-        let _ = state.keep(dirs);
+        let _ = state.keep(dirs, pack);
     }
     returned
 }
 
 /// Whether a version was gone back from since this was last asked.
-pub fn told_back(dirs: &AppDirs) -> bool {
-    let mut state = State::read(dirs);
+pub fn told_back(dirs: &AppDirs, pack: &Pack) -> bool {
+    let mut state = State::read(dirs, pack);
     let told = std::mem::take(&mut state.went_back);
     if told {
-        let _ = state.keep(dirs);
+        let _ = state.keep(dirs, pack);
     }
     told
 }
 
 // ── The sample ───────────────────────────────────────────────────────────
 
-/// A minute and a quarter of read Vietnamese, seven sentences of FLEURS
-/// (Google, CC BY 4.0) one after another.
-const SAMPLE: &[u8] = include_bytes!("../assets/tinyasr/mau.mp3");
-/// Its sentences: when each begins, and what it says.
-const SAID: &str = include_str!("../assets/tinyasr/mau.json");
-
 /// How well the sample was heard.
-fn marks(words: &[Word]) -> Marks {
-    let said: Vec<(f64, String)> = serde_json::from_str(SAID).unwrap_or_default();
+fn marks(pack: &Pack, words: &[Word]) -> Marks {
+    let said: Vec<(f64, String)> = serde_json::from_str(pack.said).unwrap_or_default();
     let of = |text: &str| -> Vec<String> {
         text.to_lowercase()
             .split(|c: char| !c.is_alphanumeric())
@@ -558,17 +624,18 @@ fn marks(words: &[Word]) -> Marks {
 const MOST_NAMES: usize = 200;
 
 /// The names `text` holds: runs of words written with a capital that do not
-/// begin a sentence. One word alone is a name only when it is no syllable of
-/// Vietnamese - "Trump", not "Hội" - since a capital is also given in
-/// respect.
-pub fn names(text: &str) -> Vec<String> {
+/// begin a sentence. In Vietnamese one word alone is a name only when it is no
+/// syllable of the language - "Trump", not "Hội" - since a capital is also
+/// given in respect.
+pub fn names(text: &str, language: &str) -> Vec<String> {
+    let common = |word: &str| language == "vi" && is_syllable(word);
     let mut found: Vec<String> = Vec::new();
     let mut run: Vec<&str> = Vec::new();
     let mut close = |run: &mut Vec<&str>| {
         let name = run.join(" ");
         let is_one = match run.as_slice() {
             [] => false,
-            [one] => one.chars().count() > 1 && !is_syllable(one),
+            [one] => one.chars().count() > 1 && !common(one),
             _ => true,
         };
         if is_one && !found.contains(&name) && found.len() < MOST_NAMES {
@@ -585,13 +652,15 @@ pub fn names(text: &str) -> Vec<String> {
         }
         let big = word.starts_with(char::is_uppercase);
         // A word that begins a sentence has its capital from that.
-        if big && (!first || !is_syllable(word)) {
+        if big && (!first || language == "vi" && !common(word)) {
             run.push(word);
         } else {
             close(&mut run);
         }
         first = (word.is_empty() && first)
-            || written.trim_end_matches(['"', '”', ')', '’']).ends_with(['.', '!', '?', ':', '…']);
+            || written
+                .trim_end_matches(['"', '”', ')', '’'])
+                .ends_with(['.', '!', '?', ':', '…']);
         if written.ends_with(|c: char| !c.is_alphanumeric()) {
             close(&mut run);
         }
@@ -616,11 +685,15 @@ fn is_syllable(word: &str) -> bool {
         .map(|c| match c {
             'à' | 'á' | 'ả' | 'ã' | 'ạ' | 'ă' | 'ằ' | 'ắ' | 'ẳ' | 'ẵ' | 'ặ' | 'â' | 'ầ' | 'ấ'
             | 'ẩ' | 'ẫ' | 'ậ' => 'a',
-            'è' | 'é' | 'ẻ' | 'ẽ' | 'ẹ' | 'ê' | 'ề' | 'ế' | 'ể' | 'ễ' | 'ệ' => 'e',
+            'è' | 'é' | 'ẻ' | 'ẽ' | 'ẹ' | 'ê' | 'ề' | 'ế' | 'ể' | 'ễ' | 'ệ' => {
+                'e'
+            }
             'ì' | 'í' | 'ỉ' | 'ĩ' | 'ị' => 'i',
             'ò' | 'ó' | 'ỏ' | 'õ' | 'ọ' | 'ô' | 'ồ' | 'ố' | 'ổ' | 'ỗ' | 'ộ' | 'ơ' | 'ờ' | 'ớ'
             | 'ở' | 'ỡ' | 'ợ' => 'o',
-            'ù' | 'ú' | 'ủ' | 'ũ' | 'ụ' | 'ư' | 'ừ' | 'ứ' | 'ử' | 'ữ' | 'ự' => 'u',
+            'ù' | 'ú' | 'ủ' | 'ũ' | 'ụ' | 'ư' | 'ừ' | 'ứ' | 'ử' | 'ữ' | 'ự' => {
+                'u'
+            }
             'ỳ' | 'ý' | 'ỷ' | 'ỹ' | 'ỵ' => 'y',
             'đ' => 'd',
             other => other,
@@ -644,27 +717,37 @@ const RATE: usize = 16_000;
 /// The model, open.
 pub struct TinyAsr {
     models: tinyasr::Models,
+    language: String,
 }
 
 impl TinyAsr {
-    /// Opens the version `mark` names, or the one in use.
-    pub fn open(dirs: &AppDirs, mark: Option<&str>, threads: usize) -> Result<TinyAsr, String> {
-        let state = State::read(dirs);
+    /// Opens the version of `pack` that `mark` names, or the one in use, to
+    /// hear `language` - with none said, the first the pack hears.
+    pub fn open(
+        dirs: &AppDirs,
+        pack: &Pack,
+        mark: Option<&str>,
+        language: Option<&str>,
+        threads: usize,
+    ) -> Result<TinyAsr, String> {
+        let state = State::read(dirs, pack);
         let path = match mark {
             None => (state.now.as_ref())
-                .filter(|now| is_whole(dirs, now))
-                .map(|now| weights(dirs, now)),
+                .filter(|now| is_whole(dirs, pack, now))
+                .map(|now| weights(dirs, pack, now)),
             Some(mark) if mark.bytes().all(|byte| byte.is_ascii_hexdigit()) => {
-                Some(folder(dirs).join(mark).join("vi.tzf"))
+                Some(folder(dirs, pack).join(mark).join("model.tzf"))
             }
             Some(_) => None,
         }
         .ok_or_else(|| format!("{FAILED}: it is not on disk, whole"))?;
-        let mut models =
-            tinyasr::Models::load_file(path, folder(dirs).join("silero_vad.onnx"))
-                .map_err(|why| format!("{FAILED}: {why}"))?;
+        let mut models = tinyasr::Models::load_file(path, vad(dirs))
+            .map_err(|why| format!("{FAILED}: {why}"))?;
         models.set_threads(threads);
-        Ok(TinyAsr { models })
+        let language = (language.or(pack.languages.first().copied()))
+            .unwrap_or_default()
+            .to_owned();
+        Ok(TinyAsr { models, language })
     }
 
     /// The words in `pcm` (16 kHz mono), timed from its start, `hints` being
@@ -677,7 +760,7 @@ impl TinyAsr {
         progress: &mut dyn FnMut(f64),
     ) -> Result<Vec<Word>, Halt> {
         let mut run =
-            tinyasr::Transcription::new(&self.models, "vi", tinyasr::DEFAULT_BEAM)
+            tinyasr::Transcription::new(&self.models, &self.language, tinyasr::DEFAULT_BEAM)
                 .map_err(|why| format!("{FAILED}: {why}"))?;
         let hints: Vec<&str> = hints.iter().map(String::as_str).collect();
         run.set_context_phrases(&hints, 0.0);

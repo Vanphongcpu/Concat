@@ -464,6 +464,8 @@ export component App inherits Window {
     callback model-remove(id: string);
     callback model-open-link(id: string);
     callback model-choose-file(id: string);
+    callback ears-look(id: string);
+    callback ears-back(id: string);
 
     callback open-settings();
     callback export-clicked();
@@ -1055,6 +1057,8 @@ export component App inherits Window {
         model-remove(id) => { root.model-remove(id); }
         model-open-link(id) => { root.model-open-link(id); }
         model-choose-file(id) => { root.model-choose-file(id); }
+        ears-look(id) => { root.ears-look(id); }
+        ears-back(id) => { root.ears-back(id); }
     }
 
     in property <RelinkData> relink;

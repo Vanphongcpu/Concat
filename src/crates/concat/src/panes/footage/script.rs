@@ -1660,16 +1660,21 @@ impl FootagePane {
         }
         let vietnamese =
             (self.script.passages.iter()).any(|passage| script::vietnamese(&passage.text));
-        // The largest there is that knows the language: the fast one does
-        // not know Vietnamese.
+        // TinyASR's for the language, where there is one; else the largest
+        // there is that knows it: the fast one does not know Vietnamese.
+        let quick = (vietnamese)
+            .then(|| concat_speech::tinyasr::pack_for(&studio.host.dirs, "vi"))
+            .flatten();
         let model = (super::super::settings::installed(&studio.settings.transcribers).iter())
             .filter(|model| {
                 !vietnamese
                     || !(concat_speech::transcribe::english_only(&model.id)
                         || model.id == concat_speech::parakeet::ID)
             })
+            .filter(|model| concat_speech::tinyasr::pack(&model.id).is_none())
             .max_by(|a, b| a.megabytes.total_cmp(&b.megabytes))
             .map(|model| model.id.clone());
+        let model = quick.map(|pack| pack.id.to_owned()).or(model);
         let Some(model) = model else {
             // Said once for this narration, and by the guess then.
             self.script.voice = Some((signature, Vec::new()));
@@ -1688,9 +1693,31 @@ impl FootagePane {
         let language = vietnamese.then(|| "vi".to_owned());
         apart(
             move || {
-                let words = listen(&dirs, &clips, &model, language.as_deref(), &stop)?;
+                let hints = match (&language, quick) {
+                    (Some(language), Some(_)) => {
+                        concat_speech::tinyasr::names(&texts.join("\n"), language)
+                    }
+                    _ => Vec::new(),
+                };
                 let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
-                script::timed(&texts, &words).ok_or_else(|| Some(t("footage.voiceOther")))
+                let hear = |model: &str, hints: &[String]| {
+                    let words = listen(&dirs, &clips, model, language.as_deref(), hints, &stop)?;
+                    Ok::<_, Failed>(script::timed(&texts, &words))
+                };
+                if let Some(times) = hear(&model, &hints)? {
+                    return Ok(times);
+                }
+                // Heard, and not this script: whisper has its say first.
+                let other = (quick.zip(language.as_deref())).and_then(|(_, language)| {
+                    concat_speech::transcribe::best_whisper_for(&dirs, Some(language))
+                });
+                if let Some(whisper) = other {
+                    log::warn!("footage: {model} did not hear this script; {whisper} listens");
+                    if let Some(times) = hear(&whisper, &[])? {
+                        return Ok(times);
+                    }
+                }
+                Err(Some(t("footage.voiceOther")))
             },
             move |studio, heard| {
                 let msg = ScriptMsg::Timed(run, after, heard);
@@ -3562,6 +3589,7 @@ fn listen(
     recordings: &[Recording],
     model: &str,
     language: Option<&str>,
+    hints: &[String],
     stop: &AtomicBool,
 ) -> Result<Vec<(f64, String)>, Failed> {
     let mut words: Vec<(f64, String)> = Vec::new();
@@ -3578,6 +3606,7 @@ fn listen(
             window: to - from,
             model_id: model.to_owned(),
             language: language.map(str::to_owned),
+            hints: hints.to_vec(),
         };
         // In a process of its own where one starts, as captions are.
         let apart = (std::env::current_exe().ok())

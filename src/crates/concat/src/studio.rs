@@ -2880,6 +2880,9 @@ pub enum Confirm {
     StopServerJobs { jobs: usize },
     /// Every setting back to how Concat ships, and a restart.
     ResetSettings,
+    /// Taking a newer version of the TinyASR model `id` into use, which
+    /// got so many words of the sample wrong, the one in use so many.
+    NewerEars { id: String, now: usize, new: usize },
     /// The settings from before that put back, and a restart.
     ReturnSettings,
 }

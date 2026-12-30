@@ -959,7 +959,9 @@ impl CaptionsPane {
         // laptop's CPU, whatever its size on disk.
         let per_window = learned
             .per_unit
-            .unwrap_or(if model == concat_speech::parakeet::ID {
+            .unwrap_or(if model == concat_speech::parakeet::ID
+                || concat_speech::tinyasr::pack(&model).is_some()
+            {
                 FAST_WINDOW_SECONDS
             } else {
                 0.3 + megabytes * WINDOW_SECONDS_PER_MB

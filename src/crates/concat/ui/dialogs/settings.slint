@@ -64,7 +64,23 @@ export struct ShortcutData {
     custom: bool,
 }
 
+/// A TinyASR model on disk and its versions.
+export struct EarsData {
+    id: string,
+    name: string,
+    /// Which version is in use, and when a newer one was last asked after.
+    line: string,
+    /// What came of asking; empty for nothing.
+    news: string,
+    /// It is being asked after, or something is running that listens.
+    looking: bool,
+    busy: bool,
+    /// There is a version before this one to go back to.
+    back: bool,
+}
+
 export struct SettingsData {
+    ears: [EarsData],
     open: bool,
     /// 0 General, 1 Appearance, 2 Transcriber, 3 Speech, 4 Remote, 5 About,
     /// 6 Version, 7 Shortcuts
@@ -732,6 +748,8 @@ export component SettingsDialog inherits Sheet {
     callback model-remove(id: string);
     callback model-open-link(id: string);
     callback model-choose-file(id: string);
+    callback ears-look(id: string);
+    callback ears-back(id: string);
     /// The Shortcuts page: a row asked for the next keys it should be
     /// bound to, one row put back as it ships, and all of them put back.
     callback shortcut-capture(id: string);
@@ -1365,6 +1383,44 @@ export component SettingsDialog inherits Sheet {
                         remove => { root.model-remove(model.id); }
                         open-link => { root.model-open-link(model.id); }
                         choose-file => { root.model-choose-file(model.id); }
+                    }
+
+                    for ears in root.data.ears: VerticalLayout {
+                        padding-top: 4px;
+                        spacing: 6px;
+
+                        Text {
+                            text: ears.name + " · " + ears.line;
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-sm;
+                            wrap: word-wrap;
+                        }
+
+                        if ears.news != "": Text {
+                            text: ears.news;
+                            color: Theme.fg-muted;
+                            font-size: Theme.fs-sm;
+                            wrap: word-wrap;
+                        }
+
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 6px;
+
+                            Button {
+                                label: ears.looking ? I18n.t("settings.checkingForUpdates") : I18n.t("settings.checkForUpdates");
+                                enabled: !ears.busy && !ears.looking;
+                                ghost: true;
+                                clicked => { root.ears-look(ears.id); }
+                            }
+
+                            if ears.back: Button {
+                                label: I18n.t("settings.earsBack");
+                                enabled: !ears.busy && !ears.looking;
+                                ghost: true;
+                                clicked => { root.ears-back(ears.id); }
+                            }
+                        }
                     }
 
                     HorizontalLayout {

@@ -4,6 +4,10 @@
 
 use super::*;
 
+fn ears(msg: crate::panes::settings::EarsMsg) -> crate::panes::Msg {
+    crate::panes::Msg::Settings(crate::panes::settings::SettingsMsg::Ears(msg))
+}
+
 impl Studio {
     // ── reading the edit ──
 
@@ -128,6 +132,9 @@ impl Studio {
                 Ok(()) => self.restart_here(),
                 Err(why) => self.notify(&tf("settings.resetFailed", &[&why]), true),
             },
+            Some(Confirm::NewerEars { id, .. }) => {
+                self.handle(ears(crate::panes::settings::EarsMsg::Accept(id)));
+            }
             Some(Confirm::StopServerJobs { .. }) => {
                 self.handle(crate::panes::Msg::Settings(
                     crate::panes::settings::SettingsMsg::ServerApply { stop_jobs: true },
@@ -143,6 +150,14 @@ impl Studio {
                 slint::quit_event_loop().ok();
             }
             None => {}
+        }
+    }
+
+    /// The confirmation backed out of. Only a newer version put off has
+    /// more to it: it is not to be asked about again.
+    pub fn confirm_dismissed(&mut self) {
+        if let Some(Confirm::NewerEars { id, .. }) = self.confirm.take() {
+            self.handle(ears(crate::panes::settings::EarsMsg::Later(id)));
         }
     }
 
@@ -194,6 +209,15 @@ impl Studio {
                 message: t("close.lookingMessage").into(),
                 action: t("close.lookingLeave").into(),
                 ..Default::default()
+            },
+            Confirm::NewerEars { now, new, .. } => crate::ui::ConfirmData {
+                open: true,
+                title: t("settings.earsTitle").into(),
+                message: tf("settings.earsOffer", &[now, new]).into(),
+                action: t("settings.earsUpdate").into(),
+                cancel: t("settings.restartLater").into(),
+                calm: true,
+                glyph: crate::ui::Glyph::Reset,
             },
             Confirm::Restart => crate::ui::ConfirmData {
                 open: true,

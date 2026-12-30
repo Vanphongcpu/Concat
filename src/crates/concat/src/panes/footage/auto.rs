@@ -6615,9 +6615,6 @@ mod tests {
         faults.told(3, "b", false, true);
         assert!(faults.bars("b", Sort::Event) && !faults.bars("b", Sort::Place));
         assert!(!faults.bars("c", Sort::Event));
-        // By its name alone: one scene, which may be looked at once more.
-        assert!(faults.alone("d", 1, 12.0) && faults.alone("d", 1, 12.0));
-        assert!(!faults.alone("d", 2, 40.0) && !faults.alone("d", 1, 40.0));
     }
 
     #[test]

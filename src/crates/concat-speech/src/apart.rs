@@ -107,24 +107,25 @@ pub fn transcribe(
     CANCEL.store(false, Ordering::Relaxed);
     let heard = transcribe_once(program, dirs, request, &mut progress)?;
     #[cfg(feature = "tinyasr")]
-    if request.model_id == crate::tinyasr::ID
+    if let Some(pack) = crate::tinyasr::pack(&request.model_id)
         && let Err(Halt::Failed(why)) = &heard
         && (why.contains(crate::tinyasr::FAILED) || why.contains(STOPPED))
     {
         log::warn!("transcribe: {why}");
         // A version just taken into use goes back to the one before it.
-        if crate::tinyasr::failed(dirs) {
+        if crate::tinyasr::failed(dirs, pack) {
             log::warn!("transcribe: back to the version before");
             let again = transcribe_once(program, dirs, request, &mut progress);
             if let Some(Ok(_) | Err(Halt::Cancelled)) = &again {
                 return again;
             }
         }
-        if let Some(whisper) = crate::transcribe::best_whisper_for(dirs, Some("vi")) {
+        let language = (request.language.as_deref()).or(pack.languages.first().copied());
+        if let Some(whisper) = crate::transcribe::best_whisper_for(dirs, language) {
             log::warn!("transcribe: whisper's {whisper} listens instead");
             let request = TranscribeRequest {
                 model_id: whisper,
-                language: Some("vi".into()),
+                language: language.map(str::to_owned),
                 ..request.clone()
             };
             return transcribe_once(program, dirs, &request, &mut progress);

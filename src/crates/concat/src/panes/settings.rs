@@ -35,6 +35,9 @@ use crate::prefs;
 use crate::studio::Studio;
 use crate::ui::{ModelData, SettingsData, ShortcutData};
 
+mod ears;
+pub use ears::EarsMsg;
+
 /// Everything that can happen to the settings sheet.
 #[derive(Clone, Debug)]
 pub enum SettingsMsg {
@@ -99,6 +102,8 @@ pub enum SettingsMsg {
     ModelDownload(String),
     ModelCancel(String),
     ModelRemove(String),
+    /// Newer versions of a TinyASR model.
+    Ears(EarsMsg),
     /// A failed download's way round: open the model's first source in
     /// the browser, which the network may let through where it did not
     /// let Concat ...
@@ -310,6 +315,8 @@ pub struct SettingsPane {
     install: Option<(f32, f32)>,
     /// The running switch's stop flag.
     install_cancel: Arc<AtomicBool>,
+    /// The newer versions of TinyASR's models, as they are asked after.
+    ears: ears::Ears,
 }
 
 impl SettingsPane {
@@ -336,10 +343,13 @@ impl SettingsPane {
                 Self::apply_download_source(studio);
                 self.apply_server(studio);
                 self.refresh(studio);
+                self.look_for_ears(studio);
             }
+            SettingsMsg::Ears(msg) => self.update_ears(msg, studio),
             SettingsMsg::Open => {
                 self.drop_server_draft();
                 self.refresh(studio);
+                self.look_for_ears(studio);
                 self.open = true;
             }
             SettingsMsg::Close => {
@@ -1077,19 +1087,20 @@ impl SettingsPane {
                     // The fast model is named for what it does, in the
                     // reader's language; whisper's sizes by the engine's
                     // table.
-                    let fast = model.id == concat_speech::parakeet::ID;
+                    let ours = if model.id == concat_speech::parakeet::ID {
+                        Some((
+                            t("settings.fastCaptionsModel"),
+                            t("settings.fastCaptionsModelNote"),
+                        ))
+                    } else {
+                        ears::words(&model.id)
+                    };
+                    let (name, note) =
+                        ours.unwrap_or_else(|| (model.label.clone(), model.blurb.clone()));
                     ModelState {
                         id: model.id.clone(),
-                        name: if fast {
-                            t("settings.fastCaptionsModel")
-                        } else {
-                            model.label.clone()
-                        },
-                        note: if fast {
-                            t("settings.fastCaptionsModelNote")
-                        } else {
-                            model.blurb.clone()
-                        },
+                        name,
+                        note,
                         megabytes: model.size_bytes as f32 / 1_000_000.0,
                         accuracy: if model.id.starts_with("tiny") {
                             2
@@ -1290,6 +1301,7 @@ impl SettingsPane {
                 None => 0,
             },
             server_local: is_loopback(&server_host),
+            ears: ModelRc::from(Rc::new(VecModel::from(self.ear_rows(studio)))),
             disk: {
                 let on_disk: Vec<&ModelState> = installed(&self.transcribers)
                     .into_iter()

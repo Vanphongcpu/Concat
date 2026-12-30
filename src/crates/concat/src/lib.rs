@@ -97,7 +97,7 @@ use panes::media_bin::MediaMsg;
 use panes::monitor::MonitorMsg;
 use panes::project::ProjectMsg;
 use panes::relink::RelinkMsg;
-use panes::settings::SettingsMsg;
+use panes::settings::{EarsMsg, SettingsMsg};
 use panes::sounds::SoundsMsg;
 use panes::speech::SpeechMsg;
 use panes::start::StartMsg;
@@ -2807,7 +2807,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.confirm_accepted();
     }));
     app.on_confirm_dismissed(on_window!(|state| {
-        state.confirm = None;
+        state.confirm_dismissed();
     }));
 
     // ── the account ──
@@ -2846,6 +2846,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     // The theme is one bool on the Theme global, and every colour in the
     // tree is a binding away from it; it is also remembered.
+    app.on_ears_look(on_window!(|state, id: SharedString| {
+        state.handle(Msg::Settings(SettingsMsg::Ears(EarsMsg::Look(id.into()))));
+    }));
+    app.on_ears_back(on_window!(|state, id: SharedString| {
+        state.handle(Msg::Settings(SettingsMsg::Ears(EarsMsg::Back(id.into()))));
+    }));
     app.on_settings_theme_changed({
         move |dark| {
             log::info!("settings: Theme {}", if dark { "Dark" } else { "Light" });
