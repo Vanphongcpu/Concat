@@ -1237,10 +1237,34 @@ jobs:
     if: github.event_name != 'workflow_call'
     uses: ./.github/workflows/thu-app.yml
 
+  # Started by hand on a branch: the installer to try before all of the tries
+  # are over, marked as such. The Version page offers no pre-release.
+  early:
+    name: bản thử sớm
+    needs: app
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Pre-release (Windows)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name Concat-windows-x86_64 --dir stage
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' src/Cargo.toml | head -1)
+          tag="v${VERSION}-thu-${GITHUB_RUN_NUMBER}"
+          python3 scripts/ci/release-files.py stage "$VERSION" "$GITHUB_RUN_NUMBER" "$tag" "$GITHUB_REPOSITORY"
+          gh release create "$tag" stage/*-setup.exe stage/*.msi \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "HBHStudio ${VERSION} (bản thử ${GITHUB_RUN_NUMBER})" \
+            --notes "Bản thử sớm, chưa qua hết các bài kiểm tra. Bản chính thức sẽ có ở trang này sau."
+
   release:
     name: phát hành
     needs: [app, thu]
-    if: github.event_name != 'workflow_call'
+    if: github.event_name != 'workflow_call' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
