@@ -899,6 +899,10 @@ pub struct TranscribeRequest {
     /// English-only model hears English whatever this says.
     #[serde(default)]
     pub language: Option<String>,
+    /// Names that may be said, for a recogniser that takes them: written as
+    /// they should come out.
+    #[serde(default)]
+    pub hints: Vec<String>,
 }
 
 struct LoadedModel {
@@ -1004,6 +1008,7 @@ impl Transcriber {
                     size_bytes: model.approx_bytes,
                     downloaded: dir.join(format!("ggml-{}.bin", model.id)).is_file(),
                 })
+                .chain(tiny_model_status(dirs))
                 .chain(fast_model_status(dirs))
                 .collect(),
         })
@@ -1025,6 +1030,10 @@ impl Transcriber {
         #[cfg(feature = "parakeet")]
         if id == crate::parakeet::ID {
             return crate::parakeet::download(dirs, job.cancel_flag(), &mut progress);
+        }
+        #[cfg(feature = "tinyasr")]
+        if id == crate::tinyasr::ID {
+            return crate::tinyasr::download(dirs, job.cancel_flag(), &mut progress);
         }
         let destination = model_file(dirs, id)?;
         if destination.is_file() {
@@ -1064,6 +1073,10 @@ impl Transcriber {
         if id == crate::parakeet::ID {
             return Some(crate::parakeet::sources());
         }
+        #[cfg(feature = "tinyasr")]
+        if id == crate::tinyasr::ID {
+            return Some(crate::tinyasr::sources());
+        }
         known(id)?;
         let file = model_archive(id);
         let sources = concat_host::models::sources(&file, &model_upstream(id));
@@ -1083,6 +1096,13 @@ impl Transcriber {
                 return Err("a transcription is running - wait for it or cancel it first".into());
             }
             return crate::parakeet::delete(dirs);
+        }
+        #[cfg(feature = "tinyasr")]
+        if id == crate::tinyasr::ID {
+            if self.gate.is_busy() {
+                return Err("a transcription is running - wait for it or cancel it first".into());
+            }
+            return crate::tinyasr::delete(dirs);
         }
         let file = model_file(dirs, id)?;
         let mut loaded = self.model.try_lock().map_err(|_| {
@@ -1131,8 +1151,16 @@ impl Transcriber {
 
         // The fast model chosen hears its own languages and hands the rest
         // to whisper; see `fast_hears`.
-        let fast_chosen = is_fast(&request.model_id);
-        if fast_chosen {
+        let tiny_chosen = is_tiny(&request.model_id);
+        let parakeet_chosen = is_fast(&request.model_id);
+        let fast_chosen = tiny_chosen || parakeet_chosen;
+        if tiny_chosen {
+            if !tiny_installed(dirs) {
+                return Err(
+                    "the Vietnamese model is not downloaded - see Settings > Transcriber".into(),
+                );
+            }
+        } else if parakeet_chosen {
             if !fast_installed(dirs) {
                 return Err(
                     "the fast captions model is not downloaded - see Settings > Transcriber".into(),
@@ -1236,7 +1264,23 @@ impl Transcriber {
             }
         }
 
-        if fast_hears(dirs, fast_chosen, language) {
+        // Vietnamese: TinyASR's where it was chosen, or where the fast
+        // model was, which does not hear it. Whisper chosen is whisper's.
+        if tiny_chosen && language.is_none_or(|code| code == "vi")
+            || parakeet_chosen && language == Some("vi") && tiny_installed(dirs)
+        {
+            drop(loaded);
+            return run_tiny(
+                dirs,
+                request,
+                &reel,
+                &speech,
+                threads,
+                &cancel,
+                &mut progress,
+            );
+        }
+        if fast_hears(dirs, parakeet_chosen, language) {
             drop(loaded);
             return run_fast(dirs, &reel, &speech, language, &cancel, &mut progress);
         }
@@ -1500,7 +1544,7 @@ fn smallest_multilingual(dirs: &AppDirs) -> Option<String> {
 
 /// The best whisper model on disk for `language`: the largest that hears
 /// it, an English-only one only for English.
-fn best_whisper_for(dirs: &AppDirs, language: Option<&str>) -> Option<String> {
+pub fn best_whisper_for(dirs: &AppDirs, language: Option<&str>) -> Option<String> {
     KNOWN_MODELS
         .iter()
         .rev()
@@ -1513,6 +1557,118 @@ fn best_whisper_for(dirs: &AppDirs, language: Option<&str>) -> Option<String> {
 fn language_name(code: Option<&str>) -> &'static str {
     code.and_then(|code| LANGUAGES.iter().find(|(known, _)| *known == code))
         .map_or("this language", |(_, name)| name)
+}
+
+/// Whether model `id` is TinyASR's, in any of its versions.
+fn is_tiny(id: &str) -> bool {
+    #[cfg(feature = "tinyasr")]
+    {
+        crate::tinyasr::asked(id).is_some()
+    }
+    #[cfg(not(feature = "tinyasr"))]
+    {
+        let _ = id;
+        false
+    }
+}
+
+/// Whether TinyASR's model is on disk.
+fn tiny_installed(dirs: &AppDirs) -> bool {
+    #[cfg(feature = "tinyasr")]
+    {
+        crate::tinyasr::installed(dirs)
+    }
+    #[cfg(not(feature = "tinyasr"))]
+    {
+        let _ = dirs;
+        false
+    }
+}
+
+/// TinyASR's row in Settings, where the build has it.
+fn tiny_model_status(dirs: &AppDirs) -> Option<ModelStatus> {
+    #[cfg(feature = "tinyasr")]
+    {
+        Some(ModelStatus {
+            id: crate::tinyasr::ID.to_owned(),
+            label: "Vietnamese".to_owned(),
+            blurb: "Small and quick, for Vietnamese, every word timed.".to_owned(),
+            english_only: false,
+            size_bytes: crate::tinyasr::BYTES,
+            downloaded: crate::tinyasr::installed(dirs),
+        })
+    }
+    #[cfg(not(feature = "tinyasr"))]
+    {
+        let _ = dirs;
+        None
+    }
+}
+
+/// TinyASR over `reel`, as [`run_fast`] is the fast model.
+#[cfg(feature = "tinyasr")]
+fn run_tiny(
+    dirs: &AppDirs,
+    request: &TranscribeRequest,
+    reel: &SpeechReel<'_>,
+    speech: &[(f64, f64)],
+    threads: usize,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(JobStage),
+) -> Result<Vec<Segment>, Halt> {
+    use crate::tinyasr::{TinyAsr, WINDOW, asked};
+
+    progress(JobStage::Loading);
+    let mark = asked(&request.model_id).flatten();
+    let model = TinyAsr::open(dirs, mark, threads)?;
+    let total = reel.seconds().max(1e-6);
+    let share = |seconds: f64| (seconds / total).clamp(0.0, 1.0) as f32;
+    progress(JobStage::Working {
+        done: 0.0,
+        next: share(WINDOW),
+    });
+    let started = std::time::Instant::now();
+    let words = model.hear(&reel.samples, &request.hints, cancel, &mut |heard| {
+        progress(JobStage::Working {
+            done: share(heard),
+            next: share(heard + WINDOW),
+        })
+    })?;
+    log::info!(
+        "transcribe: TinyASR heard {} word(s) in {total:.1} s of speech in {:.1} s, {} name(s) given",
+        words.len(),
+        started.elapsed().as_secs_f64(),
+        request.hints.len()
+    );
+    Ok(laid(words, reel, speech))
+}
+
+#[cfg(not(feature = "tinyasr"))]
+fn run_tiny(
+    _dirs: &AppDirs,
+    _request: &TranscribeRequest,
+    _reel: &SpeechReel<'_>,
+    _speech: &[(f64, f64)],
+    _threads: usize,
+    _cancel: &AtomicBool,
+    _progress: &mut dyn FnMut(JobStage),
+) -> Result<Vec<Segment>, Halt> {
+    Err("this build has no Vietnamese model".into())
+}
+
+/// Words heard in `reel` as captions: timed in the sound, each no sooner
+/// than its stretch of `speech` begins ([`settle`](crate::words::settle)).
+fn laid(words: Vec<Word>, reel: &SpeechReel<'_>, speech: &[(f64, f64)]) -> Vec<Segment> {
+    let mut words: Vec<Word> = words
+        .into_iter()
+        .map(|word| {
+            let start = reel.to_source(word.start);
+            let end = reel.to_source(word.end).max(start);
+            Word { start, end, ..word }
+        })
+        .collect();
+    crate::words::settle(&mut words, speech);
+    captions(&words, Layout::default())
 }
 
 /// Whether model `id` is the fast model.
@@ -1611,16 +1767,7 @@ fn run_fast(
         words.len(),
         started.elapsed().as_secs_f64()
     );
-    let mut words: Vec<Word> = words
-        .into_iter()
-        .map(|word| {
-            let start = reel.to_source(word.start);
-            let end = reel.to_source(word.end).max(start);
-            Word { start, end, ..word }
-        })
-        .collect();
-    crate::words::settle(&mut words, speech);
-    Ok(captions(&words, Layout::default()))
+    Ok(laid(words, reel, speech))
 }
 
 #[cfg(not(feature = "parakeet"))]
@@ -2057,6 +2204,7 @@ mod tests {
                     window,
                     model_id,
                     language: std::env::var("CONCAT_CAPTION_LANGUAGE").ok(),
+                    hints: Vec::new(),
                 },
                 |_| {},
             )
@@ -2130,7 +2278,9 @@ mod tests {
         let status = Transcriber::status(&AppDirs::under(&scratch)).expect("status");
         assert_eq!(
             status.models.len(),
-            KNOWN_MODELS.len() + usize::from(cfg!(feature = "parakeet"))
+            KNOWN_MODELS.len()
+                + usize::from(cfg!(feature = "parakeet"))
+                + usize::from(cfg!(feature = "tinyasr"))
         );
         assert!(status.models.iter().all(|model| !model.downloaded));
         let _ = std::fs::remove_dir_all(&scratch);
@@ -2164,6 +2314,7 @@ mod tests {
             window: 1.0,
             model_id: model.to_owned(),
             language: None,
+            hints: Vec::new(),
         };
         (scratch, dirs, request)
     }
@@ -2622,6 +2773,7 @@ mod accuracy {
                         window: 3600.0,
                         model_id: model.to_owned(),
                         language,
+                        hints: Vec::new(),
                     };
                     // The model's load is timed apart from the work: it is
                     // paid once per session, not per run.
@@ -2721,6 +2873,7 @@ mod real_audio {
             model_id: std::env::var("CONCAT_TRANSCRIBE_MODEL")
                 .unwrap_or_else(|_| "tiny.en".to_owned()),
             language: None,
+            hints: Vec::new(),
         };
         let started = std::time::Instant::now();
         // CONCAT_TRANSCRIBE_CPU keeps whisper off the GPU, as it runs on

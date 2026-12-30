@@ -1222,6 +1222,7 @@ impl Api {
                     .then_some(language)
                     .flatten(),
                 model_id: model,
+                hints: Vec::new(),
             };
             (request, session.path().to_owned())
         };

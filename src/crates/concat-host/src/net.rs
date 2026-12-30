@@ -248,6 +248,13 @@ pub(crate) fn steady(url: &str, connect: Duration, wait: Duration) -> ureq::Agen
     builder.build()
 }
 
+/// What the server of `url` says of it without sending it, and without
+/// going where it points: a file kept elsewhere is described on the way.
+pub fn head(url: &str) -> Result<ureq::Response, String> {
+    let wait = Duration::from_secs(20);
+    (steady(url, wait, wait).head(url).call()).map_err(|error| error.to_string())
+}
+
 /// The class `error` falls in. `proxied` because a connection refused or a
 /// name not found is the proxy's when there is one: it is the only host
 /// the machine connects to.

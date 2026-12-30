@@ -105,6 +105,44 @@ pub fn transcribe(
     mut progress: impl FnMut(JobStage),
 ) -> Option<Result<Vec<Segment>, Halt>> {
     CANCEL.store(false, Ordering::Relaxed);
+    let heard = transcribe_once(program, dirs, request, &mut progress)?;
+    #[cfg(feature = "tinyasr")]
+    if request.model_id == crate::tinyasr::ID
+        && let Err(Halt::Failed(why)) = &heard
+        && (why.contains(crate::tinyasr::FAILED) || why.contains(STOPPED))
+    {
+        log::warn!("transcribe: {why}");
+        // A version just taken into use goes back to the one before it.
+        if crate::tinyasr::failed(dirs) {
+            log::warn!("transcribe: back to the version before");
+            let again = transcribe_once(program, dirs, request, &mut progress);
+            if let Some(Ok(_) | Err(Halt::Cancelled)) = &again {
+                return again;
+            }
+        }
+        if let Some(whisper) = crate::transcribe::best_whisper_for(dirs, Some("vi")) {
+            log::warn!("transcribe: whisper's {whisper} listens instead");
+            let request = TranscribeRequest {
+                model_id: whisper,
+                language: Some("vi".into()),
+                ..request.clone()
+            };
+            return transcribe_once(program, dirs, &request, &mut progress);
+        }
+    }
+    Some(heard)
+}
+
+/// What a job whose worker went down each time says.
+const STOPPED: &str = "stopped each time";
+
+/// [`transcribe`] by the model asked for and no other.
+fn transcribe_once(
+    program: &Path,
+    dirs: &AppDirs,
+    request: &TranscribeRequest,
+    progress: &mut impl FnMut(JobStage),
+) -> Option<Result<Vec<Segment>, Halt>> {
     let order = Order {
         config: dirs.config.clone(),
         data: dirs.data.clone(),
@@ -117,7 +155,7 @@ pub fn transcribe(
             }
         })?;
     Some(heard.map_err(|halt| match halt {
-        Halt::Failed(why) if why.contains("stopped each time") => Halt::Failed(format!(
+        Halt::Failed(why) if why.contains(STOPPED) => Halt::Failed(format!(
             "The transcription stopped unexpectedly. A smaller model may get through: {why}"
         )),
         other => other,
