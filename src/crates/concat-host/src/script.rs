@@ -625,6 +625,22 @@ fn joined(parts: Vec<Passage>) -> Passage {
     nevers.truncate(5);
     whole.never = nevers.join(", ");
     whole.nation = nations.join(", ");
+    // What each of them is looked for by first, and then the rest.
+    let mut ways: Vec<&str> = Vec::new();
+    let asks: Vec<&Passage> = (parts.iter().enumerate())
+        .filter(|(nth, part)| *nth == 0 || count(&part.text) >= SCENE.0)
+        .map(|(_, part)| part)
+        .collect();
+    for nth in 0..3 {
+        for part in &asks {
+            let way = part.vi.split(',').nth(nth).unwrap_or_default().trim();
+            if !way.is_empty() && !ways.contains(&way) {
+                ways.push(way);
+            }
+        }
+    }
+    ways.truncate(3);
+    whole.vi = ways.join(", ");
     whole.common = parts.iter().all(|part| part.common);
     if !whole.common && whole.sort == Sort::Thing {
         whole.sort = (parts.iter().map(|part| part.sort))
@@ -1734,6 +1750,11 @@ mod tests {
         assert_eq!(two("Lê Văn An", "Cảng Xanh"), 2);
         assert_eq!(two("Lê Văn An", ""), 1, "what goes on names nobody");
         assert_eq!(two("Lê Văn An", "Cảng Xanh, Lê Văn An"), 1);
+        // Told as one, both are looked for.
+        let mut own = piece(1, 16, "");
+        own.1.vi = "cách khác, tìm 1".into();
+        let whole = blocks(vec![piece(1, 16, "Lê Văn An"), own]);
+        assert_eq!(whole[0].vi, "tìm 1, cách khác");
         // Nor is a stub made of it.
         let short = blocks(vec![piece(1, 16, "Lê Văn An"), piece(1, 5, "Cảng Xanh")]);
         assert_eq!(short.len(), 1);

@@ -113,7 +113,7 @@ const FOR_PHOTOS: usize = 6;
 /// How long a lot looks for videos, in seconds, before what it has not come
 /// to waits until the others were through.
 const LATE: u64 = 90;
-const LOTS: usize = 3;
+const LOTS: usize = 2;
 /// A video as long as this at the most is watched whole; and how much of
 /// them, and how many, go in one question: so many seconds are so much of
 /// a minute's allowance.
@@ -641,8 +641,8 @@ fn own_name(name: &str) -> bool {
 /// two rounds of a real one took 21 of its 43 minutes and showed 9 passages of
 /// 22. A longer narration has more, and not by as much as it is longer.
 const ROUNDS: f64 = 17.0;
-const LAST_LOT: f64 = 21.0;
-const MENDED: f64 = 24.0;
+const LAST_LOT: f64 = 23.0;
+const MENDED: f64 = 26.0;
 const SPAN: f64 = 300.0;
 
 /// A passage still without a scene.
@@ -1153,6 +1153,8 @@ fn by_sight(
     // library's film of the thing. Each is to be right all the same.
     if !open.is_empty() {
         open = sieve.borrow(asker, open, FITS + 10)?;
+        // And what the last round came upon that was right but for one thing.
+        open = sieve.nearly(open);
     }
     if !open.is_empty() {
         open = sieve.symbols(asker, open, true)?;
@@ -1179,13 +1181,13 @@ fn by_sight(
     if !open.is_empty() {
         open = sieve.sooner_alike(asker, open)?;
     }
-    if !open.is_empty() {
-        open = sieve.carded(asker, open, Cards::Any)?;
-    }
     // What is beside them goes on, where it is right for them too: sooner than
-    // more words than there may be.
+    // words.
     if !open.is_empty() {
         open = sieve.beside(asker, open)?;
+    }
+    if !open.is_empty() {
+        open = sieve.carded(asker, open, Cards::Any)?;
     }
     if !open.is_empty() {
         open = sieve.carded(asker, open, Cards::Last)?;
@@ -2266,7 +2268,7 @@ impl Sieve<'_> {
         asker: &mut Asker,
         doubted: Vec<(i32, String, String)>,
     ) -> Result<(), Failed> {
-        if doubted.is_empty() || self.late(MENDED) {
+        if doubted.is_empty() || self.late(LAST_LOT) {
             return Ok(());
         }
         let mut open = Vec::new();
@@ -3190,7 +3192,7 @@ impl Sieve<'_> {
         let waiting = Mutex::new(waiting);
         let lacking = Mutex::new(Vec::new());
         let ends: Vec<(Result<(), Failed>, Vec<String>)> = std::thread::scope(|scope| {
-            let hands: Vec<_> = (0..LOTS)
+            let hands: Vec<_> = (0..lanes(asker))
                 .map(|_| {
                     let mut asker = asker.clone();
                     let (waiting, lacking) = (&waiting, &lacking);

@@ -5668,7 +5668,7 @@ mod tests {
     #[test]
     fn a_scene_is_looked_for_by_its_own_words_where_it_has_them() {
         let own = says(json!([
-            {"n": 1, "topic": 1, "see": "cảng Xanh", "who": "Cảng Xanh", "kind": "place", "land": "Nhật Bản",
+            {"n": 1, "topic": 1, "see": "cảng Xanh", "who": "Lê Văn An", "kind": "event", "land": "Nhật Bản",
                 "vi": "toàn cảnh cảng Xanh, từ trên cao", "en": "green harbour aerial"},
             {"n": 2, "topic": 2, "see": "tàu chở dầu", "who": "", "vi": "", "en": ""},
             {"n": 3, "topic": 2, "see": "tàu chở dầu", "who": ""},

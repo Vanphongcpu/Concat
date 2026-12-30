@@ -1133,7 +1133,7 @@ fn struck(film: &mut Film, photo: &Path, seconds: f64, lines: u32) -> Result<(),
 /// behind the words, with broad bands across it. Plain from one side to the
 /// other it looked like something that had not loaded.
 fn dusk(file: &Path, (wide, high): (u32, u32)) -> Result<(), String> {
-    const LIT: [f64; 3] = [44.0, 78.0, 124.0];
+    const LIT: [f64; 3] = [32.0, 55.0, 86.0];
     const EDGE: [f64; 3] = [8.0, 14.0, 26.0];
     let (across, down) = (f64::from(wide.max(2)), f64::from(high.max(2)));
     let mut pixels = Vec::with_capacity((wide * high * 4) as usize);
