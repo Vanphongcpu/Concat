@@ -894,6 +894,9 @@ fn screens(card: &Card) -> Vec<Screen<'_>> {
     }
 }
 
+/// What points at the word before it, and stays with that.
+const POINTS: [&str; 5] = ["này", "kia", "ấy", "đó", "nay"];
+
 /// The ways `text` is broken into `count` lines as even as can be, a number
 /// kept with what it counts.
 fn broken(text: &str, count: usize) -> Option<Vec<String>> {
@@ -909,8 +912,7 @@ fn broken(text: &str, count: usize) -> Option<Vec<String>> {
         }) && scale.contains(&word.to_lowercase().as_str());
         match parts.last_mut() {
             // "This" and "that" stay with what they point at.
-            Some(last) if held || after || ["này", "kia", "ấy", "đó", "nay"].contains(&word) =>
-            {
+            Some(last) if held || after || POINTS.contains(&word) => {
                 last.push(' ');
                 last.push_str(word);
             }
@@ -935,7 +937,16 @@ fn broken(text: &str, count: usize) -> Option<Vec<String>> {
         for to in &ends[..ends.len() - 1] {
             let before = parts[to - 1].split(' ').next_back().unwrap_or_default();
             let after = parts[*to].split(' ').next().unwrap_or_default();
-            worst += (apart(before, after) / 5.0) as usize;
+            // After "this" and "that" a part is over, and where another begins
+            // it is a good place, whatever is before it.
+            let cost = if POINTS.contains(&before) {
+                0.0
+            } else if apart("", after) == 0.0 {
+                apart(before, after).min(5.0)
+            } else {
+                apart(before, after)
+            };
+            worst += (cost / 5.0) as usize;
         }
         if best.as_ref().is_none_or(|(held, _)| worst < *held) {
             best = Some((worst, ends));
