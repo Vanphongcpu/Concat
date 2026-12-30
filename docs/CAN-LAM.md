@@ -95,7 +95,7 @@ Từ hai bản nhận xét của người dùng, đã đối chiếu với nhậ
 - [x] (Bản 31, chờ đo thật) Bước vẽ cuối bỏ qua trần: bản 30 vượt 42 giây, tấm chữ dài 13 đến 15,6 giây. Tấm chữ không quá 7 giây
 - [x] (Bản 31, chờ đo thật) Nơi quay "không rõ" và hình không có thứ lời nhắc mà vẫn được 75 đến 85 điểm (đoạn 14, 23, 24); video đã loại 65 điểm lại được nhận 80 điểm 23 giây sau (đoạn 17)
 - [ ] (Bản 31, chưa làm) Ghép hai ảnh cạnh nhau trong một khung. Bản 31 mới có ảnh một tấm, có hoặc không gạch chéo
-- [ ] (Chờ người dùng) Đo bản 31 đúng bài cũ, thả giọng đọc vào trước khi bấm. Mục tiêu: hơn 61 % dùng được ngay, dưới 809 nghìn token, 29 phút
+- [x] (Đã đo 30/12, chưa đạt, xem `TIEN-DO.md`) Đo bản 31 đúng bài cũ, thả giọng đọc vào trước khi bấm. Mục tiêu: hơn 61 % dùng được ngay, dưới 809 nghìn token, 29 phút
 - [x] (Bản 31, chờ người dùng bấm) Đề 37 câu, lỗi hay mắc của từng con, mục "Thi bằng cảnh của dự án này" cho vòng 2. Cách bấm, chia đợt và ước tính token: `THI-AI.md`
 - [ ] (Chờ kết quả thi) Lập bảng, chọn con thắng. Lời dặn gốc: Chấm lại AI. Sửa luật trước, rồi thêm vào đề 30 câu (`exam.rs`) các bẫy giống lỗi thật ở bản 30: hình không có thứ lời nhắc (14, 23, 24), đúng người sai dịp (7, 18, 29), cảnh quảng cáo lẫn vào (17), dính chữ; hỏi một hình hai lần xem điểm có nhảy không (đoạn 17: 65 rồi 80). Chỉ dùng ảnh được phép để trong kho công khai. Người dùng muốn thi nhiều con hơn. Vòng 1, cả nhóm làm đề (hệ số ở shop ngày 30/12, đọc lại trước khi thi): `kimi-k3.2-flash` 0,15 (mốc), `gpt-6-sol` 1,5 (đang dùng), `gpt-6-luna` 0,3, `gpt-6.1-terra` 0,75, `gpt-6.2-sol` 1,5, `gemini-3.8-flash` 2, `grok-4.7` 2, `claude-haiku-5-5` 1,3, `claude-sonnet-5-6` 2, `deepseek-v4.1-flash-1214` 0,15, `glm-5.3-flash` 0,2, `minimax-m3.1-flash` 0,14, `mimo-v2.6-pro` 0,2, `step-5` 0,6, `hy4.1-flash` 0,001. Vòng 2, ba con khá nhất chấm lại đúng các cảnh sai và một số cảnh đúng của bản 30 ngay trên máy người dùng, hình không đưa vào kho công khai. Người dùng tự bấm và tự đổi model. Hướng nên xét nếu con đắt chấm tốt hơn: con rẻ lọc trước, con tốt chỉ duyệt lần cuối những cảnh sắp được dùng
 - [x] (Bản 30) Biểu tượng HBH trong app, file cài và lối tắt. Tên app: xem dòng dưới
@@ -201,7 +201,14 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
 - [ ] (Lỗi của bản 31, thấy khi thi thật) "Thi bằng cảnh của dự án này" hỏi khác lúc dựng: `own_scenes` lấy `see` ban đầu của đoạn, còn lúc dựng `task.see` đã đổi theo ý khác
       (`take_idea`, `reword`, `symbols`) mà không ghi lại vào đoạn; `steered`, `stands`, `early` cũng thiếu. Cảnh chọn theo ý sau bị chấm theo ý đầu nên dễ bị loại oan.
       Phải lưu ý đã dùng để chọn cảnh cùng với đoạn, và ghi lý do loại (`Verdict.seen`) vào nhật ký thi
-- [ ] (Phải đo ở bài thật đầu tiên của bản 31) Luật `lacks` / `nothing in it that tells of it` có loại oan nhiều không: đếm lý do trong các dòng `will not do` trước khi chỉnh
+- [x] (Đã đo) Luật `nothing in it that tells of it`: 4 lần trong cả bài, không phải nguyên nhân chính. 3 lần có vẻ oan: cảnh yên ả của đúng thành phố (đọc được "Malecón" trong hình) và cảnh thiết bị bay
+- [ ] (Đề xuất, từ bài thật bản 31, chờ người dùng chốt) Xếp theo mức lợi:
+      1. Câu gọi bằng chức danh ("người đứng đầu nhà nước") thì tra ra tên người từ cả bài, ghi vào `who`; hình là người khác thì loại (đoạn 26)
+      2. Hình ngược ý câu thì loại: câu nói "chưa từng là mối đe dọa" mà hình là người tập bắn súng (đoạn 25). Vật cùng tên chung mà khác công dụng cũng loại (đoạn 13, 14)
+      3. Tấm chữ sai nghĩa: đoạn 2 ghép sai chủ ngữ. Phải soát lại chữ với lời đọc trước khi vẽ, sai thì dùng nguyên văn lời đọc
+      4. Tấm chữ 16,8 % và ảnh 15,4 %: tìm ảnh báo báo bận 7 lần. Hỏi lại các đoạn hụt ảnh lúc cuối bài, trước khi dùng tấm chữ
+      5. Dính logo hay hiệu ứng chuyển cảnh ở đầu, cuối cảnh (đoạn 10, 20): soi khung đầu và khung cuối, cắt bớt
+      6. Khung cắt mất đỉnh đầu (đoạn 17); mở đầu là một ảnh tối đứng 16 giây (đoạn 1); một cảnh dùng hai lần (đoạn 10 và 20)
 - [ ] (Đề xuất) Nhật ký thi ghi rõ sai câu nào, nay chỉ có số câu sai theo loại; con không xem được ảnh thì ghi "không thi", đừng hiện 0/37
 
 ## Lỗi chưa sửa xong

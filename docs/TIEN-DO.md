@@ -26,7 +26,7 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 28 | Danh sách model của shop chia mục, tự đọc mỗi ngày, tích chọn con nào đem thi; đề 30 câu; tự thi model mới trong mức trần; gợi ý rồi mới đổi, có nút quay về; model bị gỡ thì sang con đã đạt đề (xem dưới) | 36 đoạn, 32,1 phút, 809 nghìn token: 22 đoạn dùng được ngay, 10 nên sửa, 4 nên thay; YouTube chặn 0 lần |
 | 29 | Giữ cảnh đã đạt, bỏ cả video hỏng, tìm YouTube song song có trần 12 lệnh, mở đầu ưu tiên hình động, trang báo sạch, mọi lượt một hàng (xem dưới) | 35 đoạn, 24,2 phút, 951 nghìn token: 20 đoạn dùng được ngay, 11 nên sửa, 4 nên thay (1 đoạn trống 14,9 giây), không có trang báo nào vì một câu hỏi rớt mạng; YouTube chặn 0 lần |
 | 30 | Mục API hai ô, tự nhận khóa Gemini, OpenAI, Claude; nhiều shop; mở đầu luôn tìm báo, báo trở lại trước video; hình giống nhau chỉ dùng một (so bằng hình); không để đoạn trống; rớt mạng giữa chừng thì hỏi model kế tiếp; biểu tượng HBH | 36 đoạn, 28,7 phút, 1,024 triệu token, chạy không có giọng đọc: 20 đoạn dùng được ngay (56 %), 12 nên sửa, 4 nên thay. Không hơn bản 28. Được: hết đoạn trống, video và ảnh trùng còn 6 cảnh (bản 28: 18). Hỏng: 9 trang báo và 5 tấm chữ chiếm 43 % bài |
-| 31 | Đổi tên thành HBHStudio. Chọn hình theo gốc bản 28: trang báo chỉ 1 đến 3 tờ ở đoạn đầu và luôn lại gần câu bôi vàng; sau đó video, ảnh, ảnh nói cùng ý (gạch chéo khi điều trong ảnh đã chấm dứt), hết cách mới tới tấm chữ, mỗi tấm tối đa 7 giây; chấm hình chặt hơn khi không rõ nơi quay; nhật ký ghi tỷ lệ từng loại hình. Đề thi AI 37 câu theo lỗi thật của bản 30, cho AI thi bằng cảnh của dự án đang mở | Chờ đo trên bài thật |
+| 31 | Đổi tên thành HBHStudio. Chọn hình theo gốc bản 28: trang báo chỉ 1 đến 3 tờ ở đoạn đầu và luôn lại gần câu bôi vàng; sau đó video, ảnh, ảnh nói cùng ý (gạch chéo khi điều trong ảnh đã chấm dứt), hết cách mới tới tấm chữ, mỗi tấm tối đa 7 giây; chấm hình chặt hơn khi không rõ nơi quay; nhật ký ghi tỷ lệ từng loại hình. Đề thi AI 37 câu theo lỗi thật của bản 30, cho AI thi bằng cảnh của dự án đang mở | 35 đoạn, có giọng đọc, khoảng 28 phút, 995 nghìn token: 21 đoạn dùng được ngay (60 %), 10 nên sửa, 4 nên thay. **Chưa đạt** mốc 61 %, token và tỷ lệ tấm chữ; số cảnh sai chưa giảm (xem dưới) |
 
 ## Dựng file cài nhanh hơn (dùng từ bản 27)
 
@@ -36,6 +36,23 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 - Lượt đầu tiên trên `main` chưa có gì lưu sẵn nên vẫn chừng 31 phút. Đổi `src/patches` hay `Cargo.lock` cũng vậy.
 
 Việc chưa làm của mọi bản: xem `CAN-LAM.md`.
+
+## Kết quả bản 31 trên máy thật (30/12/2026)
+
+Chấm bằng mắt trên ba khung hình mỗi cảnh, một người chấm một lần. Bản 30 chạy không có giọng đọc nên so chỉ gần đúng.
+
+| Bản | Dùng được | Nên sửa | Nên thay | Phút | Token chưa nhân hệ số |
+|---|---|---|---|---|---|
+| 28 | 22/36 (61 %) | 10 | 4 | 32,1 | 809 nghìn |
+| 29 | 20/35 (57 %) | 11 | 4 | 24,2 | 951 nghìn |
+| 30 | 20/36 (56 %) | 12 | 4 | 28,7 | 1.024 nghìn |
+| 31 | 21/35 (60 %) | 10 | 4 | khoảng 28 | 995 nghìn |
+
+- Tỷ lệ hình: video 64,8 % (mốc 55–65, đạt), ảnh 15,4 % (mốc 25–35, thiếu), trang báo 3,1 % (1 tờ, đạt), tấm chữ 16,8 % (trần 10, vượt 20 giây), trống 0.
+- Cảnh cắt ra 133, bị loại 98 (74 %, bằng bản 30). Hay gặp nhất: ghép nhiều cảnh 19, sai vật 15, sai việc 13, sai ý 11. Luật mới "nothing in it that tells of it" chỉ dùng 4 lần, 3 lần có vẻ loại oan.
+- Bốn đoạn phải thay: 13 (máy bay điện mặt trời thay cho thiết bị tấn công), 14 (khách thăm bảo tàng thay cho kho vũ khí), 25 (người tập bắn súng, ngược ý câu), 26 (ngoại trưởng thay cho người đứng đầu nhà nước).
+  Dấu nên xem lại bắt được 3 trong 4, sót đoạn 13.
+- Gạch chéo đỏ dùng một lần, đúng.
 
 ## Kết quả bản 27 trên máy thật (29/12/2026)
 
