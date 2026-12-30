@@ -543,7 +543,7 @@ impl FootagePane {
             move || {
                 let scenes: Vec<gemini::Own> = (scenes.into_iter())
                     .filter_map(|(passage, needed, path)| {
-                        let sheet = concat_host::look::strip(&super::auto::frames(&path))?;
+                        let sheet = concat_host::look::strip(&super::auto::frames(&path, true))?;
                         Some(gemini::Own {
                             passage,
                             needed,

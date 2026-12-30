@@ -2407,8 +2407,28 @@ fn fetch_args(stream: &Stream, (from, until): (f64, f64), to: &Path) -> Vec<std:
 const CHANGES: Duration = Duration::from_secs(60);
 
 /// When the picture of a scene that is here changes from one shot to another.
+/// It is asked for the same one more than once: the file as it is now is gone
+/// through one time.
 pub fn shots_in(scene: &Path, cancel: &AtomicBool) -> Vec<f64> {
-    cutter().map_or_else(Vec::new, |cutter| changes(&cutter, scene, cancel))
+    use std::collections::HashMap;
+    use std::sync::{Mutex, PoisonError};
+    type Known = HashMap<(PathBuf, u64, Option<std::time::SystemTime>), Vec<f64>>;
+    static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+    let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    let told = std::fs::metadata(scene).ok();
+    let key = told.map(|told| (scene.to_owned(), told.len(), told.modified().ok()));
+    if let Some(key) = &key
+        && let Some(held) = known().as_ref().and_then(|held| held.get(key))
+    {
+        return held.clone();
+    }
+    let found = cutter().map_or_else(Vec::new, |cutter| changes(&cutter, scene, cancel));
+    if let Some(key) = key
+        && !cancel.load(Ordering::Relaxed)
+    {
+        known().get_or_insert_default().insert(key, found.clone());
+    }
+    found
 }
 
 /// When the picture of `piece` changes from one shot to another; empty

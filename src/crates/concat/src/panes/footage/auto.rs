@@ -2054,7 +2054,7 @@ impl Sieve<'_> {
             Err(None) => return Err(None),
             Err(Some(_)) => return Ok(None),
         };
-        let shown = frames(&path);
+        let shown = frames(&path, !spare.still());
         let right = match look::strip(&shown) {
             Some(sheet) => {
                 let scene = gemini::Needed {
@@ -3198,7 +3198,7 @@ impl Sieve<'_> {
             let look = (path.as_ref().and_then(Option::as_ref))
                 .zip(eye::open(self.reader.dirs))
                 .map(|(path, eye)| {
-                    let pictures = frames(path);
+                    let pictures = frames(path, true);
                     eye.look(&pictures.iter().map(|(_, frame)| frame).collect::<Vec<_>>())
                 });
             let new = chosen.as_ref().zip(look).is_none_or(|(chosen, look)| {
@@ -4345,7 +4345,7 @@ impl Sieve<'_> {
                                 chosen.at = span.0;
                             }
                             let task = &few[*nth].open.task;
-                            let pictures = frames(&path);
+                            let pictures = frames(&path, !few[*nth].offered[*at].still());
                             let all: Vec<_> = pictures.iter().map(|(_, frame)| frame).collect();
                             if !few[*nth].offered[*at].still() && look::narrow(&all) {
                                 log::info!(
@@ -5554,13 +5554,18 @@ fn cleanest(length: f64, cuts: &[f64]) -> (f64, f64) {
 }
 
 /// Some pictures of a scene that is here, one each few seconds.
-pub(super) fn frames(path: &Path) -> Vec<(f64, concat_core::Frame)> {
+/// One that does not move has no other shot to look for.
+pub(super) fn frames(path: &Path, moves: bool) -> Vec<(f64, concat_core::Frame)> {
     let path = path.to_string_lossy();
     let Some(length) = (concat_host::media::probe(&path).ok()).and_then(|told| told.duration)
     else {
         return Vec::new();
     };
-    let cuts = footage::shots_in(Path::new(path.as_ref()), &AtomicBool::new(false));
+    let cuts = if moves {
+        footage::shots_in(Path::new(path.as_ref()), &AtomicBool::new(false))
+    } else {
+        Vec::new()
+    };
     looked_at(length, &cuts)
         .into_iter()
         .filter_map(|at| {

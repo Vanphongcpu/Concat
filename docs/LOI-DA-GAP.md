@@ -123,6 +123,8 @@ trả lời; model có nhận ra hay không thì phải đo trên bài thật.
 - Bài thử báo đạt khi 81 % là tấm chữ: hàm đo chỉ xem số trang báo và độ dài từng tấm. Điều không đo được phải ghi là không đo, đừng để lẫn vào chữ "đạt".
 - Khóa "người bắt buộc" lúc đầu khóa cả chữ thường ("chấm dứt", "kim ngạch"). Chỉ tên riêng mới khóa (`own_name`). Bài thử giả cũng phải theo luật mới: ảnh mẫu gạch chéo là lãnh đạo
   Việt Nam nên bị app bỏ đúng luật, bài thử báo hỏng.
+- Chờ duyệt cả bài rồi mới đặt làm việc vẽ dồn hết về cuối: chọn xong ở phút 17,7 mà bài 80 đoạn vẫn quá 30 phút. Nay cảnh không có hình dự phòng (không thể bị đổi) được vẽ ngay
+  trong lúc chọn. Dò chuyển cảnh cũng chỉ làm với cảnh động, mỗi tệp một lần. Dời một việc sang lúc khác thì phải xem trước đó nó chạy song song với gì.
 - `rustfmt lib.rs` định dạng luôn mọi tệp con: xem `git status` ngay sau khi chạy, trả lại tệp không sửa.
 
 ## Chờ và chọn model

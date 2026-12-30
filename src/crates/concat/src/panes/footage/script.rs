@@ -836,7 +836,19 @@ impl FootagePane {
                     }
                     Settled::Nothing => passage.note = t("footage.autoNone"),
                 }
-                // Laid once the whole was looked over; it is cut already.
+                // Laid once the whole was looked over. What there is no other
+                // for stays whatever is said then, so it is drawn meanwhile: all
+                // that is drawn in a row at the end took five minutes.
+                let ahead = if passage.spares.is_empty() {
+                    passage.cards()
+                } else {
+                    Vec::new()
+                };
+                if !self.script.look_first && studio.session.is_some() {
+                    for card in ahead.iter().filter(|card| card.starts_with("cut-")) {
+                        self.want(card, Then::Keep, studio);
+                    }
+                }
                 self.save_script();
             }
             // Coming home was done before this was read.
