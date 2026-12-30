@@ -2174,7 +2174,7 @@ mod tests {
             "locale": "vi", "geminiKey": "f1", "geminiMore": ["f2"], "geminiPaidKey": "p1",
             "geminiRelayKey": "s1", "geminiRelayMore": ["s2"],
             "geminiRelayBase": "https://a.example/v1/", "geminiRelayModels": "quick",
-            "geminiRelayHard": "deep", "geminiRelaySpare": "spare", "geminiOff": [true, true, false],
+            "geminiRelayHard": "deep", "geminiRelaySpare": "spare", "geminiReserved": true, "geminiOff": [true, true, false],
             "geminiOrder": 2
         });
         std::fs::write(dirs.config.join(FILE), before.to_string()).expect("written");

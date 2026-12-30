@@ -360,7 +360,6 @@ fn stills_of(studio: &Studio) -> usize {
         .unwrap_or(STILLS_AT_FIRST)
 }
 
-/// `channel` onto a list the settings hold, once.
 /// The channels in `text`, a mark between two. A field of one line has a list
 /// that was copied with spaces for its lines: addresses are told apart by them,
 /// and a name may have some in it.
@@ -378,6 +377,7 @@ fn names_in(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// `channel` onto a list the settings hold, once.
 fn add_channel(
     channel: String,
     most: usize,
