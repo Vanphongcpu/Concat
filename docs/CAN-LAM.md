@@ -202,6 +202,12 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
       (`take_idea`, `reword`, `symbols`) mà không ghi lại vào đoạn; `steered`, `stands`, `early` cũng thiếu. Cảnh chọn theo ý sau bị chấm theo ý đầu nên dễ bị loại oan.
       Phải lưu ý đã dùng để chọn cảnh cùng với đoạn, và ghi lý do loại (`Verdict.seen`) vào nhật ký thi
 - [x] (Đã đo) Luật `nothing in it that tells of it`: 4 lần trong cả bài, không phải nguyên nhân chính. 3 lần có vẻ oan: cảnh yên ả của đúng thành phố (đọc được "Malecón" trong hình) và cảnh thiết bị bay
+- [ ] (Người dùng dặn sau khi xem bài thật bản 31) Câu có tên người mà không có video đúng dịp thì lấy ẢNH người đó, không viết chữ. Nhật ký đoạn 16 (Rubio ở Mar-a-Lago): đã tìm ra ảnh Trump
+      ôm Rubio, chấm 65, loại vì "wrong time"; một video Rubio ở bục chấm 80, loại vì "mixed"; rồi thành 3 tấm chữ liền 17,4 giây. `of_the_whole` chỉ cứu câu về nhân vật
+      chính, câu có tên người khác bị bỏ qua. Hướng sửa: thêm bước ảnh chân dung theo `who` trước tấm chữ, không xét đúng dịp, vẫn phải đúng người
+- [ ] (Người dùng dặn) Không có tấm chữ ở đoạn đầu (45 giây đầu, `front`): phải là video, trang báo hay ảnh. Bản 31: đoạn 1 (16,1 giây) và 2 (12,4 giây) bị bỏ tìm báo vì dài hơn 12 giây
+      (`PAGES`), có một tờ là thôi tìm. Hướng sửa: câu dài thì chia, trang báo một phần, hình một phần; đoạn 5 (cơ sở hải quân bị phá) tìm báo và ảnh báo
+- [ ] (Người dùng dặn) Bỏ kiểu chữ đen bôi vàng trên nền trắng (`PAPER` trong `drawn.rs`), quá xấu. Nó hiện ra mỗi khi không có ảnh nền: cả 5 đoạn chữ của bản 31 đều vậy. Ba kiểu mẫu đã gửi, chờ chọn
 - [ ] (Đề xuất, từ bài thật bản 31, chờ người dùng chốt) Xếp theo mức lợi:
       1. Câu gọi bằng chức danh ("người đứng đầu nhà nước") thì tra ra tên người từ cả bài, ghi vào `who`; hình là người khác thì loại (đoạn 26)
       2. Hình ngược ý câu thì loại: câu nói "chưa từng là mối đe dọa" mà hình là người tập bắn súng (đoạn 25). Vật cùng tên chung mà khác công dụng cũng loại (đoạn 13, 14)
