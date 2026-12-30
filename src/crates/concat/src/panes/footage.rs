@@ -489,8 +489,11 @@ impl FootagePane {
                 self.try_library(service, source, studio.prefs.keys(of));
             }
             FootageMsg::KeysOrder(order) => {
-                studio.prefs.gemini_order = order.clamp(0, 2) as u8;
-                studio.prefs.save(&studio.host.dirs);
+                let dirs = studio.host.dirs.clone();
+                studio.prefs.change_ai(&dirs, |held| {
+                    held.gemini_order = order.clamp(0, 2) as u8;
+                    held.reserve();
+                });
             }
             FootageMsg::KeysAnswered(service, said) => {
                 self.trying = false;

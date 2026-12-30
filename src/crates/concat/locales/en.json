@@ -594,7 +594,7 @@
   "footage.orderAuto": "Automatic",
   "footage.orderAutoHint": "Easy work goes to the free keys. Hard work goes to the strong models: the free allowance first, then Google's paid keys, then resellers', then OpenAI and Claude.",
   "footage.orderBest": "Best",
-  "footage.orderBestHint": "Paid keys and strong models for everything, the free ones when those run out. The most accurate and the most expensive.",
+  "footage.orderBestHint": "Keys you pay for go first; when they run out it goes on with the free Gemini keys, which this turns on. The most accurate, and it costs the most.",
   "footage.orderThrift": "Save",
   "footage.orderThriftHint": "The free keys do all they can. Paid ones are used only for what is hard, or when the free allowance runs out.",
   "footage.own": "Test on scenes of this project",

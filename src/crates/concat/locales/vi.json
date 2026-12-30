@@ -594,7 +594,7 @@
   "footage.orderAuto": "Tự động",
   "footage.orderAutoHint": "Việc dễ dùng khóa miễn phí. Việc khó dùng AI mạnh: hết lượt miễn phí mới tới khóa Google trả tiền, rồi khóa trung gian, sau cùng là OpenAI, Claude.",
   "footage.orderBest": "Tốt nhất",
-  "footage.orderBestHint": "Mọi việc đều dùng khóa trả tiền và AI mạnh, hết tiền mới về khóa miễn phí. Đúng nhất và tốn nhất.",
+  "footage.orderBestHint": "Dùng khóa trả tiền trước, hết tiền thì tự sang khóa Gemini miễn phí để làm tiếp. Chọn nút này là app tự tích sẵn khóa miễn phí. Đúng nhất và tốn nhất.",
   "footage.orderThrift": "Tiết kiệm",
   "footage.orderThriftHint": "Khóa miễn phí làm hết những gì làm được. Chỉ tốn tiền cho việc khó, hoặc khi hết lượt miễn phí.",
   "footage.own": "Thi bằng cảnh của dự án này",

@@ -551,6 +551,9 @@ pub struct Preferences {
     /// `Order::ALL`.
     pub gemini_off: [bool; 3],
     pub gemini_order: u8,
+    /// The free keys were put in reserve for when what is paid for runs out:
+    /// once, and whoever takes them out again has them out.
+    pub gemini_reserved: bool,
     /// What a script's pictures are looked for in on YouTube: `vi`, `en`
     /// or `both`. `None` is Vietnamese.
     pub footage_tongue: Option<String>,
@@ -963,7 +966,11 @@ impl Preferences {
             log::info!("settings: the saved settings read on try {tries}");
         }
         if let Ok(preferences) = serde_json::from_slice::<Self>(&bytes) {
-            return preferences.seen_as(false).with_old_keys();
+            let mut preferences = preferences.seen_as(false).with_old_keys();
+            if !preferences.gemini_reserved && preferences.pays_first() {
+                preferences.reserve();
+            }
+            return preferences;
         }
         // One value of the wrong shape - a field an older or newer build
         // wrote differently, a hand edit - failed the whole file, and every
@@ -1088,6 +1095,7 @@ impl Preferences {
             // What may be paid for is not changed behind anyone's back.
             gemini_off: self.gemini_off,
             gemini_order: self.gemini_order,
+            gemini_reserved: self.gemini_reserved,
             share_tags: self.share_tags.clone(),
             share_folder: self.share_folder.clone(),
             footage_channels: self.footage_channels.clone(),
@@ -1179,6 +1187,23 @@ impl Preferences {
             (Key::relay(secret, &held.base)?.named(&with_spare(models))).hard(&hard)
         };
         Some(key.ordered(order))
+    }
+
+    /// Whether what is paid for is used up before what is free.
+    fn pays_first(&self) -> bool {
+        use concat_host::gemini::Order;
+        Order::ALL.get(usize::from(self.gemini_order)) == Some(&Order::Best)
+    }
+
+    /// Puts the free keys in use where those paid for go first: the balance
+    /// ran out in the midst of a narration, and there was nobody to go on.
+    pub fn reserve(&mut self) {
+        self.gemini_reserved = true;
+        if self.pays_first() {
+            for key in &mut self.ai_keys {
+                key.off &= !key.base.is_empty() || key.paid;
+            }
+        }
     }
 
     /// Every key to an AI that is to be used. A shop's go before those of
@@ -2202,6 +2227,34 @@ mod tests {
             Some(concat_host::gemini::OPENAI),
             "after the shop's"
         );
+        let _ = std::fs::remove_dir_all(dirs.config.parent().expect("a root"));
+    }
+
+    #[test]
+    fn free_keys_stand_by_where_what_is_paid_for_goes_first() {
+        let dirs = scratch("settings-reserve");
+        let keys = |order: u8| {
+            serde_json::json!({"geminiOrder": order, "aiKeys": [
+                {"secret": "f", "off": true},
+                {"secret": "p", "paid": true, "off": true},
+                {"secret": "s", "base": "https://shop.test", "off": true},
+            ]})
+        };
+        let off = |prefs: &Preferences| -> Vec<bool> {
+            prefs.ai_keys.iter().map(|key| key.off).collect()
+        };
+        let write = |held: &Value| {
+            std::fs::write(dirs.config.join(FILE), held.to_string()).expect("written");
+        };
+        write(&keys(0));
+        assert_eq!(off(&Preferences::load(&dirs)), [true, true, true]);
+        write(&keys(2));
+        // What may be paid for is as the user left it.
+        let mut prefs = Preferences::load(&dirs);
+        assert_eq!(off(&prefs), [false, true, true]);
+        // Taken out by hand it stays out.
+        prefs.change_ai(&dirs, |held| held.ai_keys[0].off = true);
+        assert_eq!(off(&Preferences::load(&dirs)), [true, true, true]);
         let _ = std::fs::remove_dir_all(dirs.config.parent().expect("a root"));
     }
 
