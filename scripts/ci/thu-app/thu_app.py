@@ -43,14 +43,14 @@ TABLE = (
     "Bộ trưởng Quốc phòng Nhật Bản thăm Việt Nam | Japan defense minister visit Vietnam | SỰ KIỆN\n"
     "Đoàn cũng ghé cảng Cát Lái, nơi hàng hóa Nhật Bản vào Việt Nam mỗi ngày, trước khi trở lại trung tâm thành phố. | "
     "cảng Cát Lái | Cat Lai port Vietnam | NƠI\n"
+    "Trong khi đó, bản thỏa thuận cũ giữa hai bên từ thập niên trước thì nay đã chính thức chấm dứt hẳn. | "
+    "chấm dứt thỏa thuận cũ | old agreement ended | SỰ KIỆN\n"
     "Những tờ tiền yên Nhật ấy rồi sẽ thành cầu, thành đường, thành những nhà máy sáng đèn ở cả hai đất nước. | "
     "tiền yên Nhật | Japanese yen banknotes | VẬT\n"
     "Kim ngạch thương mại giữa hai nước năm nay đã vượt bốn mươi sáu tỷ đô la Mỹ, cao nhất từ trước tới nay, theo ngành hải quan. | "
     "kim ngạch Việt Nam Nhật Bản | Vietnam Japan trade | SỰ KIỆN\n"
     "Cả hai bên đều muốn đưa con số ấy lên sáu mươi tỷ đô la trong vài năm tới. | "
-    "thương mại Việt Nam Nhật Bản | Vietnam Japan trade | SỰ KIỆN\n"
-    "Trong khi đó, bản thỏa thuận cũ giữa hai bên từ thập niên trước thì nay đã chính thức chấm dứt hẳn. | "
-    "chấm dứt thỏa thuận cũ | old agreement ended | SỰ KIỆN"
+    "thương mại Việt Nam Nhật Bản | Vietnam Japan trade | SỰ KIỆN"
 )
 # The pictures the app tries models with, which anybody may use.
 EXAM = pathlib.Path(__file__).resolve().parents[3] / "src/crates/concat-host/assets/exam"
