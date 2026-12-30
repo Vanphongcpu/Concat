@@ -1461,15 +1461,22 @@ fn written(
             let stack = stacked(film, &layers, seconds);
             // A little quieter than it was taken; behind a number only just
             // there.
+            // Seen to once, on the photograph the camera goes over, which is
+            // three times as large: on every frame of it that took a fifth of
+            // the time it takes to draw one of these.
             let quiet = if number {
-                let far = f64::from(high) * 0.014;
+                let far = f64::from(high) * 0.014 * 3.0;
                 format!(
                     "gblur=sigma={far:.1},hue=s=0.7,format=gbrp,colorchannelmixer=rr=0.3:gg=0.32:bb=0.36"
                 )
             } else {
                 "hue=s=0.85,format=gbrp,colorchannelmixer=rr=0.92:gg=0.92:bb=0.92".to_owned()
             };
-            film.filter = format!("[0]{moving},{quiet},format=yuv444p[b0]{stack}");
+            let (still, camera) =
+                (moving.rsplit_once("format=yuv444p,zoompan")).ok_or("the camera does not move")?;
+            film.filter = format!(
+                "[0]{still}{quiet},format=yuv444p,zoompan{camera},format=yuv444p[b0]{stack}"
+            );
         }
         None => {
             let ground = film.folder.join("ground.png");

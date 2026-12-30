@@ -1951,7 +1951,14 @@ fn cut_here(
         end,
         peak: 0,
     };
-    in_turn(stop, true, || get_scene(dirs, details, &scene, lines, stop, "")).map(|path| (path, fresh))
+    let get = || get_scene(dirs, details, &scene, lines, stop, "");
+    // What is there already waits behind nothing that is being drawn.
+    let path = if fresh {
+        in_turn(stop, true, get)?
+    } else {
+        get()?
+    };
+    Ok((path, fresh))
 }
 
 /// One of those that turned out not to be what it was taken for.
