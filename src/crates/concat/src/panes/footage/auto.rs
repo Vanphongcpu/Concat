@@ -35,11 +35,11 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use concat_host::drawn::Card;
-use concat_host::motion::Moving;
 use concat_host::eye::{self, Eye, Look};
 use concat_host::footage::{self, Crop, Details, Edge, Tongue, Transcript, Trouble, Video};
 use concat_host::gemini::{self, Near};
 use concat_host::look::{self, Sheet};
+use concat_host::motion::Moving;
 use concat_host::press;
 use concat_host::script::{self, Level, Sort};
 use concat_host::stock::Item;
@@ -532,6 +532,32 @@ pub(super) fn run(
         reframe: asker.reframe,
         held: Mutex::default(),
         bell: Condvar::new(),
+    };
+    std::thread::scope(|scope| {
+        /// The hands put down however this is left.
+        struct Over<'a, 'b>(&'a Reader<'b>);
+        impl Drop for Over<'_, '_> {
+            fn drop(&mut self) {
+                self.0.held().over = true;
+                self.0.bell.notify_all();
+            }
+        }
+        let _over = Over(&reader);
+        for _ in 0..hands() {
+            scope.spawn(|| reader.work());
+        }
+        let used = Mutex::new(used);
+        if !asker.gemini.is_empty() {
+            return by_sight(asker, &reader, about, tasks, &used, run, tell);
+        }
+        let used = used.into_inner().unwrap_or_else(PoisonError::into_inner);
+        by_words(asker, &reader, tasks, used, run, tell)
+    })
+}
+
+/// A passage still without a scene.
+#[derive(Clone)]
+struct Open {
     task: Task,
     /// How far it may be from the very thing, by this time.
     near: Near,
@@ -855,6 +881,7 @@ fn by_sight(
         shown: Mutex::default(),
         doubles: Mutex::default(),
         again: AtomicBool::new(false),
+        known: Mutex::default(),
         kinds: Mutex::default(),
         placed: Mutex::default(),
     };
@@ -1335,6 +1362,9 @@ struct Sieve<'a> {
     /// Whether what looks alike may come again, far from the first: there is
     /// no more room for words.
     again: AtomicBool,
+    /// What every scene that was cut looks like, by its video and where in it:
+    /// it need not be fetched again to be known for what is up already.
+    known: Mutex<HashMap<String, Vec<(f64, Look)>>>,
     /// Which ways words moved, and in which passages.
     kinds: Mutex<Vec<(i32, &'static str)>>,
     /// What each passage came to, for the whole to be looked over.
@@ -2415,7 +2445,11 @@ impl Sieve<'_> {
     /// A photograph for the part of a long passage that its page is not up
     /// for: of what it tells, or else of what the whole is of.
     fn beside_a_page(&self, asker: &mut Asker, one: &Open) -> Result<Option<Video>, Failed> {
-        let own = self.under(asker, &[one], &[1])?.into_iter().flatten().next();
+        let own = self
+            .under(asker, &[one], &[1])?
+            .into_iter()
+            .flatten()
+            .next();
         if own.is_some() {
             return Ok(own);
         }
@@ -2423,7 +2457,11 @@ impl Sieve<'_> {
         if !self.as_the_whole(&mut whole) {
             return Ok(None);
         }
-        Ok(self.under(asker, &[&whole], &[1])?.into_iter().flatten().next())
+        Ok(self
+            .under(asker, &[&whole], &[1])?
+            .into_iter()
+            .flatten()
+            .next())
     }
 
     /// Takes the words from those of `open` that say something else than what
@@ -2431,10 +2469,13 @@ impl Sieve<'_> {
     /// itself is written only after that.
     fn trued(&self, asker: &mut Asker, open: &mut [Open]) -> Result<(), Failed> {
         let mut few: Vec<&mut Open> = (open.iter_mut())
-            .filter(|one| !std::mem::replace(&mut one.trued, true))
+            .filter(|one| !one.trued)
             .collect();
         if few.is_empty() {
             return Ok(());
+        }
+        for one in &mut few {
+            one.trued = true;
         }
         let mut why = self.held_true(asker, &mut few)?;
         few.retain(|one| one.plan.card.is_none());
@@ -2490,9 +2531,7 @@ impl Sieve<'_> {
         if cards.is_empty() {
             return Ok(wrong);
         }
-        let ask = |asker: &Asker| {
-            gemini::true_to(&asker.gemini, self.brief(), &cards, &asker.stop)
-        };
+        let ask = |asker: &Asker| gemini::true_to(&asker.gemini, self.brief(), &cards, &asker.stop);
         // Once more where nobody was reached: all of them were lost to that.
         let said = ask(asker).or_else(|_| ask(asker));
         halted(asker)?;
@@ -2509,7 +2548,10 @@ impl Sieve<'_> {
             if moves {
                 one.plan.moving = None;
             } else {
-                wrong.insert(one.task.id, format!("{card:?} nói khác lời đọc hay cụt nghĩa"));
+                wrong.insert(
+                    one.task.id,
+                    format!("{card:?} nói khác lời đọc hay cụt nghĩa"),
+                );
                 one.plan.card = None;
             }
         }
@@ -2756,7 +2798,7 @@ impl Sieve<'_> {
                 // As it is: with black put around it, it was turned down for
                 // being narrow.
                 if let Ok(frame) = concat_host::stock::picture(self.reader.dirs, &url, 960)
-                    && let Some(sheet) = look::still(&frame)
+                    && let Some(sheet) = look::as_it_is(&frame)
                 {
                     let scene = gemini::Needed {
                         from: video.title.clone(),
@@ -3210,6 +3252,7 @@ impl Sieve<'_> {
                 let was = faults.bars(id, one.task.sort)
                     || !still && is_wrong(&wrong, one.task.id, (id, at))
                     || spent.contains(&(id.to_owned(), still))
+                    || self.known_double(one, (id, at)).is_some()
                     || (refused.iter()).any(|(task, of, from)| {
                         *task == one.task.id && of == id && (*from == at || *from == WHOLE)
                     });
@@ -4442,6 +4485,11 @@ impl Sieve<'_> {
                                 let one = &few[*nth];
                                 let look = eye.look(&all);
                                 let place = one.offered[*at].place();
+                                (self.known.lock())
+                                    .unwrap_or_else(PoisonError::into_inner)
+                                    .entry(place.0.to_owned())
+                                    .or_default()
+                                    .push((place.1, look.clone()));
                                 let least = one_scene((&task.who, &task.who), one.open.near);
                                 let beside = (looks.iter())
                                     .any(|((of, _), held)| of == nth && look.alike(held) >= least);
@@ -4739,6 +4787,10 @@ impl Sieve<'_> {
                         let mut used = lock(self.used);
                         let next = (0..one.offered.len())
                             .filter(|at| !one.tried.contains(at))
+                            .filter(|at| {
+                                let place = one.offered[*at].place();
+                                self.known_double(&one.open, place).is_none()
+                            })
                             .filter(|at| {
                                 let film = matches!(one.offered[*at].shot, Shot::Film(..));
                                 one.taken.is_empty() || !film
@@ -6416,21 +6468,6 @@ mod tests {
         portray(&mut one);
         assert!(one.task.any_day && one.task.sought.vi == "Marco Rubio");
         assert_eq!(one.task.who, "Marco Rubio");
-    }
-
-    #[test]
-    fn a_name_of_its_own_is_told_from_a_kind_of_thing() {
-        // What is said is no name, nor is a country: other words may do.
-        for (name, own) in [
-            ("chấm dứt", false),
-            ("Việt Nam Nhật Bản", false),
-            ("Tàu ngầm", false),
-            ("Kursk", true),
-            ("tàu Kursk", true),
-            ("Marco Rubio", true),
-        ] {
-            assert_eq!(own_name(name), own, "{name}");
-        }
     }
 
     #[test]

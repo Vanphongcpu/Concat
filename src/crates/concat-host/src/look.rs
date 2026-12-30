@@ -128,7 +128,7 @@ pub fn strip(pictures: &[(f64, Frame)]) -> Option<Sheet> {
 
 /// One photograph as it is, its own shape kept and nothing put around it: with
 /// black on either side it was taken for a narrow picture, and turned down.
-pub fn still(picture: &Frame) -> Option<Sheet> {
+pub fn as_it_is(picture: &Frame) -> Option<Sheet> {
     const LONG: f64 = 640.0;
     let (wide, high) = (f64::from(picture.width()), f64::from(picture.height()));
     let scale = LONG / wide.max(high);

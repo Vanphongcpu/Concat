@@ -14,7 +14,7 @@ use std::sync::{OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use concat_doc::Tick;
-use concat_doc::model::{ItemId, LaneId, Media, Model};
+use concat_doc::model::{Item as Clip, ItemId, LaneId, Media, Model};
 use concat_host::footage::Tongue;
 use concat_host::gemini;
 use concat_host::script::{self, Passage as Written};
@@ -185,6 +185,15 @@ struct Passage {
     /// of them would not come.
     coming: usize,
     short: bool,
+    /// Laid before the whole was looked over: it may still be another, as long
+    /// as nobody touched it.
+    early: bool,
+    /// What it is on the timeline as, and as it was laid; and that of a scene
+    /// that another is to be in the place of.
+    items: Vec<(ItemId, Clip)>,
+    old: Vec<(ItemId, Clip)>,
+    /// Another was chosen for it while the first was on its way.
+    anew: bool,
     /// What may stand in for a scene that will not be cut.
     spares: Vec<Shot>,
     /// What its scene was chosen by, where the app chose it.
@@ -295,6 +304,7 @@ impl Passage {
 
     /// Nothing picked, as at first.
     fn unpick(&mut self) {
+        self.settled();
         self.picked = None;
         self.details = None;
         self.unsure = false;
@@ -314,6 +324,14 @@ impl Passage {
             Some(Find::Stock(item)) => vec![format!("item-{}", item.id)],
             _ => Vec::new(),
         }
+    }
+
+    /// The user's own from now on: whatever is thought of the whole, it stays.
+    fn settled(&mut self) {
+        self.early = false;
+        self.anew = false;
+        self.items.clear();
+        self.old.clear();
     }
 
     /// Picked, and neither on the timeline nor on its way there.
@@ -445,6 +463,9 @@ pub struct Script {
     lays: u64,
     /// Scenes on their way to the timeline.
     laying: Option<Laying>,
+    /// The user took back what was laid while the rest was being chosen: no
+    /// more goes there before the end.
+    later: bool,
     /// The project all this is of.
     home: Option<String>,
 }
@@ -640,7 +661,6 @@ impl FootagePane {
                             signs: passage.signs.clone(),
                             never: passage.never.clone(),
                             level: passage.level,
-                            own: false,
                             seconds: passage.seconds,
                         },
                         scenes: (first.into_iter())
@@ -718,6 +738,10 @@ impl FootagePane {
                 laid: false,
                 coming: 0,
                 short: false,
+                early: false,
+                items: Vec::new(),
+                old: Vec::new(),
+                anew: false,
                 spares: Vec::new(),
                 asked: None,
                 more: Vec::new(),
@@ -789,18 +813,30 @@ impl FootagePane {
                     at: one.at,
                     sure: one.sure,
                 };
-                // One the user changed meanwhile stays.
+                // One the user changed meanwhile stays, on the shelf or on the
+                // timeline.
                 if let Some(passage) = self.passage(id)
-                    && !passage.laid
+                    && (!passage.laid || passage.early)
                     && (passage.details.as_ref()).is_some_and(|held| held.video.id == was)
+                    && studio.lies_as_laid(&passage.items)
                 {
+                    let same = chosen.details.video.id == was
+                        && (chosen.at - passage.at).abs() < 0.05
+                        && more.len() == passage.more.len();
                     passage.note = chosen.why;
-                    passage.picked = Some(Find::Tube(chosen.details.video.clone()));
-                    passage.at = chosen.at;
                     passage.unsure = !chosen.sure;
-                    passage.details = Some(chosen.details);
-                    passage.more = more.into_iter().map(shot).collect();
                     passage.spares = spares.into_iter().map(shot).collect();
+                    if !same {
+                        passage.picked = Some(Find::Tube(chosen.details.video.clone()));
+                        passage.at = chosen.at;
+                        passage.details = Some(chosen.details);
+                        passage.more = more.into_iter().map(shot).collect();
+                        passage.laid = false;
+                        passage.anew = passage.coming > 0;
+                        if !passage.anew {
+                            passage.old = std::mem::take(&mut passage.items);
+                        }
+                    }
                 }
                 self.save_script();
             }
@@ -855,7 +891,15 @@ impl FootagePane {
                     }
                     Settled::Nothing => passage.note = t("footage.autoNone"),
                 }
-                // Laid once the whole was looked over. What there is no other
+                // What is surely right is on the timeline at once, to be looked
+                // at; the review of the whole may still put another there.
+                let drawn = |shot: &Arc<Details>| {
+                    (shot.video.still.as_ref()).is_some_and(|still| still.card.is_some())
+                };
+                let words = passage.details.iter().any(drawn)
+                    || passage.more.iter().any(|shot| drawn(&shot.details));
+                let sure = passage.picked.is_some() && !passage.unsure && !words;
+                // The rest once the whole was looked over. What there is no other
                 // for stays whatever is said then, so it is drawn meanwhile: all
                 // that is drawn in a row at the end took five minutes.
                 let ahead = if passage.spares.is_empty() {
@@ -864,6 +908,9 @@ impl FootagePane {
                     Vec::new()
                 };
                 if !self.script.look_first && studio.session.is_some() {
+                    if sure && !self.script.later {
+                        self.lay_these(Some(id), studio);
+                    }
                     for card in ahead.iter().filter(|card| card.starts_with("cut-")) {
                         self.want(card, Then::Keep, studio);
                     }
@@ -1081,6 +1128,7 @@ impl FootagePane {
                     passage.at = (at * 10.0).round() / 10.0;
                     passage.unsure = false;
                     passage.laid = false;
+                    passage.settled();
                 }
                 self.save_script();
             }
@@ -1170,6 +1218,7 @@ impl FootagePane {
         }
         self.pace(studio);
         self.script.open = 0;
+        self.script.later = false;
         if !self.script.look_first {
             self.lay_waiting(studio);
         }
@@ -1312,6 +1361,8 @@ impl FootagePane {
             if passage.picked.is_none() {
                 passage.busy = false;
             }
+            // It was looked over, or will not be: what is laid stays.
+            passage.early = false;
         }
         if let Some(why) = why {
             self.script.note.clone_from(&why);
@@ -1480,6 +1531,7 @@ impl FootagePane {
         held.unsure = !next.sure;
         held.details = Some(next.details);
         held.laid = false;
+        held.settled();
         held.note = t("footage.swapped");
         self.save_script();
     }
@@ -1498,22 +1550,59 @@ impl FootagePane {
         };
         laying.left = laying.left.saturating_sub(1);
         let came = scene.is_some();
+        let choosing = self.script.auto.is_some();
         if let Some(scene) = scene {
-            let name = format!("{LASTING}footage-{run}");
-            if !studio.lay_scene(&name, (&mut laying.lane, &mut laying.laid), scene) {
-                // Undone while they were coming: no more are wanted.
-                self.stop_looking();
-                self.stop_laying();
-                return;
+            let at = (self.script.passages.iter()).position(|held| held.id == passage);
+            let old = at.map(|at| std::mem::take(&mut self.script.passages[at].old));
+            let old = old.unwrap_or_default();
+            // Moved, cut or taken away by the user meanwhile: theirs stays.
+            let theirs = !studio.lies_as_laid(&old);
+            if theirs {
+                if let Some(at) = at {
+                    let held = &mut self.script.passages[at];
+                    (held.coming, held.short, held.laid) = (0, false, true);
+                    held.settled();
+                }
+            } else {
+                let before = laying.laid.len();
+                let old: Vec<ItemId> = old.into_iter().map(|(id, _)| id).collect();
+                let name = format!("{LASTING}footage-{run}");
+                let on = (&mut laying.lane, &mut laying.laid);
+                if !studio.lay_scene(&name, on, old, scene) {
+                    // Undone while they were coming. Those still to be chosen
+                    // are chosen all the same, and laid at the end.
+                    if choosing {
+                        self.script.later = true;
+                    } else {
+                        self.stop_looking();
+                    }
+                    self.stop_laying();
+                    return;
+                }
+                self.script.laid_on = laying.lane;
+                let new = studio.as_laid(&laying.laid[before..]);
+                if let Some(at) = at {
+                    self.script.passages[at].items.extend(new);
+                }
             }
-            self.script.laid_on = laying.lane;
         } else {
             laying.missed += 1;
         }
+        let mut again = false;
         if let Some(held) = self.passage(passage) {
             held.coming = held.coming.saturating_sub(1);
             held.short |= !came;
-            held.laid = held.coming == 0 && !held.short;
+            if held.coming == 0 {
+                held.laid = !held.short && !held.anew;
+                // Chosen anew while it was on its way.
+                if std::mem::take(&mut held.anew) {
+                    held.old = std::mem::take(&mut held.items);
+                    again = !choosing;
+                }
+            }
+        }
+        if again {
+            self.lay_these(Some(passage), studio);
         }
         self.save_script();
         self.laying_over(studio);
@@ -1543,6 +1632,9 @@ impl FootagePane {
         self.script.lays += 1;
         for passage in &mut self.script.passages {
             passage.coming = 0;
+            if std::mem::take(&mut passage.anew) {
+                passage.old = std::mem::take(&mut passage.items);
+            }
         }
     }
 
@@ -1959,6 +2051,11 @@ impl FootagePane {
     /// Everything picked and not laid yet, fetched and laid where its
     /// passage is said, each as it comes.
     fn lay_waiting(&mut self, studio: &mut Studio) {
+        self.lay_these(None, studio);
+    }
+
+    /// The same, of all of them or of passage `only`.
+    fn lay_these(&mut self, only: Option<i32>, studio: &mut Studio) {
         if studio.session.is_none() {
             return;
         }
@@ -1968,12 +2065,15 @@ impl FootagePane {
             .unwrap_or_else(|| f64::from(studio.playhead.max(0.0)));
         self.script.laid_from = Some(start);
         let mut at = start;
+        let early = self.script.auto.is_some();
         let mut wanted = Vec::new();
         for passage in &mut self.script.passages {
             let (cards, each) = (passage.cards(), passage.each());
             // Said too fast to be seen: the one before it stays up.
-            if passage.waits() && !cards.is_empty() && each >= 0.2 {
+            let asked = only.is_none_or(|only| only == passage.id);
+            if asked && passage.waits() && !cards.is_empty() && each >= 0.2 {
                 (passage.coming, passage.short) = (cards.len(), false);
+                passage.early = only.is_some() && early;
                 for (nth, card) in cards.into_iter().enumerate() {
                     wanted.push((passage.id, card, at + each * nth as f64, each));
                 }
@@ -2154,7 +2254,11 @@ impl FootagePane {
                     seconds: passage.seconds as f32,
                     busy: passage.busy,
                     found: (passage.finds.as_ref()).map_or(-1, |finds| finds.len() as i32),
-                    note: passage.note.as_str().into(),
+                    note: if passage.early {
+                        tf("footage.early", &[&passage.note]).into()
+                    } else {
+                        passage.note.as_str().into()
+                    },
                     picked: passage.picked.is_some(),
                     unsure: passage.unsure,
                     more: passage.more.len() as i32,
@@ -3215,15 +3319,38 @@ impl Studio {
         tf("footage.oneLaneDone", &[&moved.len()])
     }
 
+    /// What `items` are on the timeline as.
+    fn as_laid(&self, items: &[ItemId]) -> Vec<(ItemId, Clip)> {
+        let Some(session) = self.session.as_ref() else {
+            return Vec::new();
+        };
+        let document = session.document();
+        (items.iter())
+            .filter_map(|id| Some((*id, doc_view::item(&document, *id)?.clone())))
+            .collect()
+    }
+
+    /// Whether `items` are all there and as they were laid: nobody moved them,
+    /// cut them or changed anything of them.
+    fn lies_as_laid(&self, items: &[(ItemId, Clip)]) -> bool {
+        let Some(session) = self.session.as_ref() else {
+            return items.is_empty();
+        };
+        let document = session.document();
+        (items.iter()).all(|(id, was)| doc_view::item(&document, *id) == Some(was))
+    }
+
     /// All that `step` has laid is one step to undo, each added to those
     /// before it, unless something else was edited meanwhile; what comes
     /// after that is a step more. It goes on the lane those of another time
     /// are on, where there is one: a narration done in two goes is one row.
-    /// False when the user undid it: nothing of what was laid is there.
+    /// False when the user undid it: nothing of what was laid is there. Those
+    /// of `old` go in the same step: it is in their place.
     fn lay_scene(
         &mut self,
         step: &str,
         (on, all): (&mut Option<LaneId>, &mut Vec<ItemId>),
+        old: Vec<ItemId>,
         scene: Laid,
     ) -> bool {
         use concat_doc::commands;
@@ -3261,6 +3388,13 @@ impl Studio {
                 None
             }
         };
+        if !old.is_empty() {
+            let gone = Command::RemoveClips {
+                items: old,
+                ripple: false,
+            };
+            make(&mut document, gone);
+        }
         let strips = self.strips(&document);
         if on.is_none() {
             *on = own_lane(&strips);

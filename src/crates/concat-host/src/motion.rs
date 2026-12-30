@@ -15,7 +15,9 @@ use serde_json::{Value, json};
 const RATE: u32 = 30;
 const EACH: u32 = 8;
 const HANDS: usize = 4;
+/// How large each frame is.
 pub const WIDE: u32 = 1920;
+/// The same, from top to bottom.
 pub const HIGH: u32 = 1080;
 
 const PAGE: &str = include_str!("motion/tam-chu.html");
@@ -41,30 +43,47 @@ const FONTS: [(&str, &[u8]); 3] = [
 pub enum Moving {
     /// 5: a photograph seen through the name of a place.
     Place {
+        /// What it is called.
         word: String,
+        /// What is there.
         under: String,
+        /// The part of that which stands out.
         mark: String,
     },
     /// 6: somebody, who they are, and what they said, as on television.
     Speaker {
+        /// Who.
         name: String,
+        /// What they are.
         role: String,
+        /// What they say.
         says: String,
+        /// When, before the news at the foot.
         day: String,
+        /// What runs along the foot; none for no foot.
         news: Vec<String>,
     },
     /// 7: two against each other: a name and what it holds, twice.
     Sides {
+        /// One of them, and what it holds.
         left: (String, String),
+        /// The other.
         right: (String, String),
     },
     /// 9: a few things, one blow after another: what leads to it, and itself.
-    Beats { beats: Vec<(String, String)> },
+    Beats {
+        /// What leads to each, and itself.
+        beats: Vec<(String, String)>,
+    },
     /// 11: words really said, lit as they are read.
     Quote {
+        /// What they say.
         says: String,
+        /// The part of that which stands out.
         mark: String,
+        /// Who said it.
         by: String,
+        /// Where, and when.
         source: String,
     },
 }
