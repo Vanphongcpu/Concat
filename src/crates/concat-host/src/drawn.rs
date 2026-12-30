@@ -843,6 +843,16 @@ const NUMBER: Look = Look {
     colors: ["#dbe3ee", ACCENT, ACCENT],
     middle: true,
 };
+/// Words with no photograph under them: large and in the middle, for there
+/// is nothing else to look at.
+const ALONE: Look = Look {
+    lead: 0.07,
+    main: [0.17, 0.138, 0.11],
+    tail: 0.07,
+    side: 0.1,
+    colors: ["#dbe3ee", "#ffffff", ACCENT],
+    middle: true,
+};
 const ACCENT: &str = "#ffc93c";
 /// The bar between a photograph and a list, and what the list stands on.
 const BAR: &str = "#e5383b";
@@ -1119,18 +1129,25 @@ fn struck(film: &mut Film, photo: &Path, seconds: f64, lines: u32) -> Result<(),
     Ok(())
 }
 
-/// What words stand on where there is no photograph: dark, and a little
-/// lighter at the top.
+/// What words stand on where there is no photograph at all: dark, lit from
+/// behind the words, with broad bands across it. Plain from one side to the
+/// other it looked like something that had not loaded.
 fn dusk(file: &Path, (wide, high): (u32, u32)) -> Result<(), String> {
-    const TOP: [f64; 3] = [30.0, 47.0, 74.0];
-    const FOOT: [f64; 3] = [10.0, 16.0, 27.0];
+    const LIT: [f64; 3] = [44.0, 78.0, 124.0];
+    const EDGE: [f64; 3] = [8.0, 14.0, 26.0];
+    let (across, down) = (f64::from(wide.max(2)), f64::from(high.max(2)));
     let mut pixels = Vec::with_capacity((wide * high * 4) as usize);
     for y in 0..high {
-        let down = f64::from(y) / f64::from(high.max(2) - 1);
-        let mix = |nth: usize| (TOP[nth] + (FOOT[nth] - TOP[nth]) * down).round() as u8;
-        let one = [mix(0), mix(1), mix(2), 255];
-        for _ in 0..wide {
-            pixels.extend_from_slice(&one);
+        for x in 0..wide {
+            let (x, y) = (f64::from(x), f64::from(y));
+            let far = ((x / across - 0.5) / 0.62).hypot((y / down - 0.46) / 0.72);
+            let light = (1.0 - far).clamp(0.0, 1.0).powf(1.3);
+            let band = ((x + y * 0.6) / (down * 0.42)).rem_euclid(1.0);
+            let light = light * if band < 0.5 { 1.0 } else { 0.86 };
+            for (edge, lit) in EDGE.iter().zip(LIT) {
+                pixels.push((edge + (lit - edge) * light).round() as u8);
+            }
+            pixels.push(255);
         }
     }
     kept(file, &pixels, (wide, high))
@@ -1310,7 +1327,11 @@ fn written(
     let (high, wide) = (lines / 2 * 2, lines * 16 / 9 / 2 * 2);
     let fonts = Fonts::bundled();
     let number = shape == Shape::Number;
-    let look = if number { &NUMBER } else { &OVER };
+    let look = match (number, photo) {
+        (true, _) => &NUMBER,
+        (false, Some(_)) => &OVER,
+        (false, None) => &ALONE,
+    };
     let part = |of: f64| (of * f64::from(high)).round() as i32;
     let side = part(look.side);
     let room = wide as i32 - side * 2;
@@ -1402,7 +1423,13 @@ fn written(
         let mut y = bar;
         let mut first = Canvas::new((wide, (block + part(0.05)) as u32));
         if bar > 0 {
-            first.fill((side, 0), (part(0.14), part(0.013)), rgba(ACCENT));
+            let long = part(0.14);
+            let at = if look.middle {
+                (wide as i32 - long) / 2
+            } else {
+                side
+            };
+            first.fill((at, 0), (long, part(0.013)), rgba(ACCENT));
         }
         let mut large = Canvas::new(first.size);
         if let Some(above) = &above {

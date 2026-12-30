@@ -780,7 +780,7 @@ impl FootagePane {
                 if run != self.script.run {
                     return;
                 }
-                let Settled::Found(chosen, _, spares) = settled else {
+                let Settled::Found(chosen, more, spares) = settled else {
                     return;
                 };
                 let shot = |one: auto::Chosen| Shot {
@@ -798,6 +798,7 @@ impl FootagePane {
                     passage.at = chosen.at;
                     passage.unsure = !chosen.sure;
                     passage.details = Some(chosen.details);
+                    passage.more = more.into_iter().map(shot).collect();
                     passage.spares = spares.into_iter().map(shot).collect();
                 }
                 self.save_script();

@@ -487,7 +487,12 @@ pub(crate) fn blocks(mut passages: Vec<(usize, Passage)>) -> Vec<Passage> {
     };
     for one in passages {
         match groups.last_mut() {
-            Some(group) if group[0].0 == one.0 => group.push(one),
+            Some(group)
+                if group[0].0 == one.0
+                    && !(group.last()).is_some_and(|last| apart(&last.1, &one.1)) =>
+            {
+                group.push(one);
+            }
             _ => groups.push(vec![one]),
         }
     }
@@ -544,6 +549,24 @@ pub(crate) fn blocks(mut passages: Vec<(usize, Passage)>) -> Vec<Passage> {
     blocks
 }
 
+/// Whether two passages of one topic are each of somebody or somewhere else:
+/// who speaks, and then the town he speaks of. Told as one, no picture had both
+/// in it, and every one that was right for a half was turned down.
+fn apart(one: &Passage, other: &Passage) -> bool {
+    let differ = |one: &str, other: &str| {
+        let names = |text: &str| -> Vec<String> {
+            (text.split(','))
+                .map(|name| name.trim().to_lowercase())
+                .filter(|name| !name.is_empty())
+                .collect()
+        };
+        let (one, other) = (names(one), names(other));
+        !one.is_empty() && !other.is_empty() && !one.iter().any(|name| other.contains(name))
+    };
+    let enough = count(&one.text) >= SCENE.0 && count(&other.text) >= SCENE.0;
+    enough && (differ(&one.who, &other.who) || differ(&one.nation, &other.nation))
+}
+
 /// One passage of several of the same thing.
 fn joined(parts: Vec<Passage>) -> Passage {
     let mut whole = parts[0].clone();
@@ -577,7 +600,8 @@ fn joined(parts: Vec<Passage>) -> Passage {
     }
     sees.truncate(3);
     names.truncate(4);
-    whole.see = sees.join("; ");
+    // One of them is enough: it is one picture.
+    whole.see = sees.join("; hoặc ");
     whole.who = names.join(", ");
     whole.signs = signs.join(", ");
     whole.level = parts
@@ -1701,6 +1725,18 @@ mod tests {
             long.iter().all(|words| (20..=54).contains(words)),
             "{long:?}"
         );
+    }
+
+    #[test]
+    fn who_speaks_and_the_place_spoken_of_are_two_pictures() {
+        let two =
+            |one: &str, other: &str| blocks(vec![piece(1, 16, one), piece(1, 16, other)]).len();
+        assert_eq!(two("Lê Văn An", "Cảng Xanh"), 2);
+        assert_eq!(two("Lê Văn An", ""), 1, "what goes on names nobody");
+        assert_eq!(two("Lê Văn An", "Cảng Xanh, Lê Văn An"), 1);
+        // Nor is a stub made of it.
+        let short = blocks(vec![piece(1, 16, "Lê Văn An"), piece(1, 5, "Cảng Xanh")]);
+        assert_eq!(short.len(), 1);
     }
 
     #[test]
