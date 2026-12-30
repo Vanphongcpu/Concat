@@ -14,6 +14,10 @@ Kho GPT riêng tư, vẫn giữ nguyên quy tắc: không ghi khóa, tên máy, 
 
 Chưa đủ các ô này thì chưa đẩy lên `main`.
 
+Bản 35 (30/12/2026): kiểm tra mã 386 + 84 + 344 + 119 (nghe giọng) đạt; bài thử thường đạt hết (85 mục, có nghe TinyASR trong thư mục có dấu, cả khi giả làm máy không có AVX-512);
+bài 80 đoạn với shop im, rớt dây và YouTube chặn đạt hết, 80/80 đoạn có cảnh, 28,4 phút (76 % tấm chữ vì kho giả ít hình). 13 bài kiểm của các phần bản 34 đã bỏ thì bỏ hoặc thay theo.
+Chưa đẩy lên `main`. **Chưa thử**: AI và YouTube thật; hoàn tác, dừng giữa chừng, tắt mở lại và sửa tay trong lúc cảnh đang tự xếp; bản TinyASR mới tải từ kho thật (mới thử với kho giả).
+
 Bản 33 (30/12/2026): đủ các ô. Kiểm tra mã 341 + 84 + 378 đạt; bài thử thường đạt hết (77 mục); bài 80 đoạn với shop im, rớt dây và YouTube chặn đạt hết, 80/80 đoạn có cảnh, 29,2 phút
 (ra 69 % tấm chữ vì kho giả ít hình; tỷ lệ thật phải đo trên bài thật). Sau đó thêm một dòng chữ báo app đang chờ duyệt cả bài, chạy lại kiểm tra mã và bài thử thường.
 Bản thử sớm 32 đã đạt bài cài và chạy thử trên Windows. Chưa thử: AI thật và YouTube thật với cách chọn mới, năm chủ đề khác nhau, token tốn thêm vì model việc khó.

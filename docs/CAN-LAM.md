@@ -40,7 +40,7 @@ Bắt đầu từ mã bản 34 mới nhất (nhánh `claude/ban-21` của kho HB
 - [x] Cảnh AI chấm chắc chắn đúng thì xếp ngay, đánh dấu "tạm". Cảnh còn nghi ngờ và tấm chữ để cuối bài mới xếp.
 - [x] Duyệt cả bài xong thì đổi cảnh cần đổi rồi bỏ dấu "tạm". Không khóa cảnh sớm làm mất bước duyệt cuối. Hiện `Reviewed` bỏ qua cảnh đã đặt (`laid`): phải sửa chỗ này.
 - [x] Cảnh người dùng đã sửa, dời hay xóa thì không đụng.
-- [x] Thử: đổi cảnh tạm, hoàn tác, dừng giữa chừng, tắt app rồi mở lại, máy yếu vừa tìm vừa xem thử.
+- [ ] Thử (chưa làm, chỉ mới xem lại mã): đổi cảnh tạm, hoàn tác, dừng giữa chừng, tắt app rồi mở lại, máy yếu vừa tìm vừa xem thử.
 
 **D. Thêm ngày 30/12/2026:**
 

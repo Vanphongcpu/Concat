@@ -596,6 +596,18 @@ def main():
                     subprocess.run([cutter, "-y", "-loglevel", "error", "-ss", str(at), "-i", made, "-frames:v", "1", out / f"5-{kind}.png"], check=False)
             journal(text)
 
+        say("bài thứ tư: có tấm chữ động, nhìn ảnh qua tên một nơi")
+        moves = work / "bai-bon"
+        project(moves)
+        if run(screen, exe, moves, out, logs, said.minutes, "-bai-bon", TABLE.replace("\nCả hai bên", "\nỞ Đà Nẵng, cả hai bên"), "PLAN"):
+            text = read(newest(logs))
+            check(re.search(r"passage \d+: drawn here, Moving\(Place", text), "chọn tấm chữ động")
+            check(re.search(r"s of Moving\(Place", text) and "does not move" not in text, "tấm chữ động vẽ được, không rơi về kiểu đứng yên")
+            made = next((moves / "footage").glob("Tấm chữ*.mp4"), None)
+            if check(made, "có tệp cảnh chữ động"):
+                subprocess.run([cutter, "-y", "-loglevel", "error", "-ss", "3", "-i", made, "-frames:v", "1", out / "5-chu-dong.png"], check=False)
+            journal(text)
+
         shop_days(screen, exe, work / "bai-ba", out, logs, config)
     finally:
         for log in glob.glob(str(logs / "*.log")):

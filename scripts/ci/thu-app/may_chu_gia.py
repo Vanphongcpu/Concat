@@ -201,7 +201,9 @@ def gemini(port, log):
                 stand = {"see": "lãnh đạo hai nước bắt tay", "vi": "Nhật Bản Hoa Kỳ bắt tay", "en": "Japan United States handshake", "who": "", "nation": "", "cross": True}
                 plans.append({"n": int(n), "paper": "kim ngạch Việt Nam Nhật Bản" if paper else "", "want": "46 tỷ USD", "first": paper,
                               "card": "said" if number else "none", "lead": "Cả hai bên đều muốn đưa thương mại lên", "main": "60 tỷ đô la", "tail": "trong vài năm tới",
-                              "lines": [], "dates": [], "strong": number, **({"stand": stand} if over else {})})
+                              "lines": [], "dates": [], "strong": number, **({"stand": stand} if over else {}),
+                              **({"motion": {"kind": "place", "word": "Đà Nẵng", "main": "đều muốn đưa con số ấy lên trong vài năm tới", "mark": "trong vài năm tới"}}
+                                 if number and "Đà Nẵng" in said else {})})
             return "PLAN", plans
         if "Tấm ảnh này màu gì" in question:
             return "COLOUR", [{"colour": "red" if sheets else "none"}]
