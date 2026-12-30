@@ -2406,6 +2406,11 @@ fn fetch_args(stream: &Stream, (from, until): (f64, f64), to: &Path) -> Vec<std:
 /// The longest that is looked for where one shot goes over into the next.
 const CHANGES: Duration = Duration::from_secs(60);
 
+/// When the picture of a scene that is here changes from one shot to another.
+pub fn shots_in(scene: &Path, cancel: &AtomicBool) -> Vec<f64> {
+    cutter().map_or_else(Vec::new, |cutter| changes(&cutter, scene, cancel))
+}
+
 /// When the picture of `piece` changes from one shot to another; empty
 /// where that cannot be told.
 fn changes(cutter: &Path, piece: &Path, cancel: &AtomicBool) -> Vec<f64> {

@@ -117,6 +117,10 @@ trả lời; model có nhận ra hay không thì phải đo trên bài thật.
 - Tích một model là nhóm tự đóng: đưa vào trang một danh sách mới thì giao diện dựng lại từ đầu và quên trạng thái. Danh sách đang mở thì chỉ đổi dòng (`changed_in`).
 - Nút X tắt luôn app khi đang mở dự án. Lưu hỏng thì phải còn đường thoát: vẫn hỏi "Thoát mà không lưu".
 - "Thi bằng cảnh của dự án" hỏi bằng ý ban đầu chứ không phải ý đã dùng để chọn cảnh, nên loại oan. Nay lưu ý đó cùng đoạn (`AskedBy`).
+- Càng tìm không ra càng cho chọn sai: vòng ba bảo AI "không cần đúng người, đúng sự kiện nữa", rồi ghi đè `who`, nên bước soát chấm theo yêu cầu đã nới. Điều bắt buộc phải lưu
+  riêng và trả lại sau mỗi lần đổi từ (`Must::hold`).
+- AI thường sai mà tự tin thì không ai xem lại: chỉ cảnh "còn ngờ" mới tới model việc khó. Nay cảnh có tên người, nơi đều được soát lại.
+- Bài thử báo đạt khi 81 % là tấm chữ: hàm đo chỉ xem số trang báo và độ dài từng tấm. Điều không đo được phải ghi là không đo, đừng để lẫn vào chữ "đạt".
 - `rustfmt lib.rs` định dạng luôn mọi tệp con: xem `git status` ngay sau khi chạy, trả lại tệp không sửa.
 
 ## Chờ và chọn model

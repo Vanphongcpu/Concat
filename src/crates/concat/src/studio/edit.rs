@@ -108,11 +108,14 @@ impl Studio {
                 ));
             }
             Some(Confirm::LeaveLooking) => {
-                self.handle(crate::panes::Msg::Footage(
-                    crate::panes::footage::FootageMsg::Script(
-                        crate::panes::footage::ScriptMsg::Stop,
-                    ),
-                ));
+                // Once for the choosing, and once for what is laid of it.
+                for _ in 0..2 {
+                    self.handle(crate::panes::Msg::Footage(
+                        crate::panes::footage::FootageMsg::Script(
+                            crate::panes::footage::ScriptMsg::Stop,
+                        ),
+                    ));
+                }
                 // Nothing is looked for any more: it is not asked about again.
                 self.leave_project();
             }

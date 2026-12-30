@@ -200,6 +200,15 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
 - [x] (32) Nút X: đang mở dự án thì lưu rồi về trang chủ, ở trang chủ mới tắt app; đang tìm cảnh thì hỏi trước. Alt+F4 và thanh tác vụ như cũ
 - [x] (32) Không gạch chéo đỏ lên hình có lãnh đạo hay cờ Việt Nam
 - [x] (32) Thi bằng cảnh của dự án: hỏi đúng ý đã dùng để chọn cảnh, nhật ký ghi AI thấy gì; con không xem được ảnh ghi "Không thi"
+- Sáu ý từ bài phân tích của ChatGPT, người dùng dặn gộp hết vào bản 32, không bỏ ý nào:
+  - [x] (32) 1. Khóa điều bắt buộc của từng đoạn (`Must`): đạo diễn AI soát người, nước rồi giữ nguyên qua mọi vòng; vòng sau chỉ đổi cách tìm. Câu không nêu tên ai mới được minh họa
+  - [x] (32) 2. Thiếu chủ thể bắt buộc thì loại, dù chấm 95 điểm; còn ngờ mà không ai soát lại thì để dành, chỉ dùng khi hết cách
+  - [x] (32) 3. Model việc khó soát điều bắt buộc của cả bài, soát lại mọi cảnh có tên người, nơi mà model thường đã cho qua (tối đa 45), và duyệt cả bài
+  - [x] (32) 4. Cảnh đã cắt được dò điểm chuyển cảnh trên máy: dời tới khúc liền mạch dài nhất, và mỗi cú máy đều có khung cho AI xem
+  - [x] (32) 5. Chọn xong hết mới đặt; trước đó duyệt cả bài một lượt, đổi tối đa 6 cảnh sang hình dự phòng, hình đổi vào cũng phải qua soát
+  - [x] (32) 6. Bài thử chặn tấm chữ quá 10 %; bài kho giả ghi rõ KHÔNG ĐO. App ghi `bao-cao-chon-canh.txt` cạnh dự án: từng đoạn dùng hình gì, vì sao, đoạn nào nên xem lại
+  - [x] (32) Nhật ký ghi token từng chặng. Nhớ video đã xem và dùng chung cảnh giữa các đoạn: đã có từ trước
+  - [ ] Thử năm chủ đề (thời sự, lịch sử, kinh tế, khoa học, đời sống): phải chạy với AI và YouTube thật của người dùng
 - [ ] (Chưa làm) Khung cắt của VIDEO còn có thể mất đỉnh đầu; mở đầu bằng một ảnh tối đứng lâu; một chuyện hiện lại hai lần bằng hai video gần giống. Xem ở bài thật bản 32
 - [ ] (Đề xuất, chờ người dùng chốt) Cảnh model việc thường loại mà còn lưỡng lự thì cho model việc khó xem lại: `checked` nay chỉ xem lại cảnh được cho qua. Kết quả thi: kimi loại
       nhầm 5 trong 10 cảnh đúng, gpt-6-sol 2. Đo trên bài thật trước, vì tốn thêm token

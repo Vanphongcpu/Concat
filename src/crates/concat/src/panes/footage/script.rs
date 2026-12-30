@@ -81,6 +81,9 @@ pub enum ScriptMsg {
     Doing(u64, String),
     /// What was chosen for a passage, and the run it is of.
     Settled(u64, i32, Settled),
+    /// What a passage is to be shown by once the whole was looked over, in the
+    /// place of the video that is named.
+    Reviewed(u64, i32, String, Settled),
     /// What the scene that comes next for a passage was chosen by.
     AskedBy(u64, i32, auto::AskedBy),
     /// The run is over; with why, where it could not go on.
@@ -756,6 +759,32 @@ impl FootagePane {
                     self.script.doing = what;
                 }
             }
+            ScriptMsg::Reviewed(run, id, was, settled) => {
+                if run != self.script.run {
+                    return;
+                }
+                let Settled::Found(chosen, _, spares) = settled else {
+                    return;
+                };
+                let shot = |one: auto::Chosen| Shot {
+                    details: one.details,
+                    at: one.at,
+                    sure: one.sure,
+                };
+                // One the user changed meanwhile stays.
+                if let Some(passage) = self.passage(id)
+                    && !passage.laid
+                    && (passage.details.as_ref()).is_some_and(|held| held.video.id == was)
+                {
+                    passage.note = chosen.why;
+                    passage.picked = Some(Find::Tube(chosen.details.video.clone()));
+                    passage.at = chosen.at;
+                    passage.unsure = !chosen.sure;
+                    passage.details = Some(chosen.details);
+                    passage.spares = spares.into_iter().map(shot).collect();
+                }
+                self.save_script();
+            }
             ScriptMsg::AskedBy(run, id, by) => {
                 if run == self.script.run
                     && let Some(passage) = self.passage(id)
@@ -807,11 +836,8 @@ impl FootagePane {
                     }
                     Settled::Nothing => passage.note = t("footage.autoNone"),
                 }
+                // Laid once the whole was looked over; it is cut already.
                 self.save_script();
-                // Cut while the next is chosen for.
-                if !self.script.look_first {
-                    self.lay_waiting(studio);
-                }
             }
             // Coming home was done before this was read.
             ScriptMsg::Home => {}
@@ -957,8 +983,15 @@ impl FootagePane {
                 self.look(wanted, studio);
             }
             ScriptMsg::Stop => {
+                // While scenes are chosen this ends the choosing, and what was
+                // chosen is laid; once more, and that ends as well.
+                let chosen = self.script.auto.is_some() && !self.script.look_first;
                 self.stop_looking();
                 self.stop_laying();
+                if chosen {
+                    self.write_report();
+                    self.lay_waiting(studio);
+                }
             }
             ScriptMsg::Looked(run, id, result) => {
                 if run != self.script.run {
@@ -1255,6 +1288,11 @@ impl FootagePane {
         }
         if let Some(why) = why {
             self.script.note.clone_from(&why);
+            // What was chosen until then is there to work with.
+            if !self.script.look_first {
+                self.lay_waiting(studio);
+            }
+            self.write_report();
             self.laying_over(studio);
             studio.notify(&why, true);
             return;
@@ -1284,10 +1322,53 @@ impl FootagePane {
             self.script.note.push(' ');
             self.script.note.push_str(&t("footage.verify"));
         }
+        self.write_report();
         if !self.script.look_first {
             self.lay_waiting(studio);
         }
         self.laying_over(studio);
+    }
+
+    /// Writes beside the project what each passage is shown by, why, and which
+    /// are to be looked at: what is wrong is found by that and not by watching
+    /// all of it.
+    fn write_report(&self) {
+        let Some(home) = &self.script.home else {
+            return;
+        };
+        let mut had = Had::default();
+        let mut told = 0.0;
+        let mut rows = String::new();
+        for (nth, passage) in self.script.passages.iter().enumerate() {
+            told += passage.seconds;
+            passage.count(&mut had);
+            let title = match &passage.picked {
+                Some(Find::Tube(video)) => video.title.clone(),
+                Some(Find::Stock(item)) => item.title.clone(),
+                None => "-".to_owned(),
+            };
+            let state = match (&passage.picked, passage.unsure) {
+                (None, _) => t("footage.reportNone"),
+                (_, true) => t("footage.reportLook"),
+                (_, false) => t("footage.reportGood"),
+            };
+            rows.push_str(&format!(
+                "{}. [{state}] {}\r\n   {title}\r\n   {}\r\n\r\n",
+                nth + 1,
+                passage.text,
+                passage.note
+            ));
+        }
+        let part = |seconds: f64| (seconds / f64::max(told, 1.0) * 100.0).round();
+        let head = tf(
+            "footage.reportHead",
+            &[&part(had.moving), &had.pages, &part(had.words)],
+        );
+        let path = PathBuf::from(home).join("bao-cao-chon-canh.txt");
+        let text = format!("\u{feff}{head}\r\n{}\r\n\r\n{rows}", self.script.note);
+        if let Err(error) = std::fs::write(&path, text) {
+            log::warn!("footage: the report was not written: {error}");
+        }
     }
 
     /// A scene that would not come: another video's in its place, where one

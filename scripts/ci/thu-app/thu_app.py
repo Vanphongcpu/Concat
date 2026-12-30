@@ -670,7 +670,7 @@ def shop_days(screen, exe, where, out, logs, config):
     journal(read(newest(logs)))
 
 
-def shares(text, most):
+def shares(text, most, photographed=True):
     """How much is shown by what, as the app counts it; no words for long, and
     pages of papers few."""
     told = re.findall(r"shown by video ([\d.]+) %, photographs ([\d.]+) %, (\d+) pages ([\d.]+) %, words ([\d.]+) %, nothing ([\d.]+) %", text)
@@ -681,6 +681,14 @@ def shares(text, most):
     check(int(pages) <= most, f"{pages} trang báo, tối đa {most}")
     long = [float(one) for one in re.findall(r"drawn here, ([\d.]+) s of (?:Said|Figure|Lines|Dates)", text)]
     check(all(one <= 7.3 for one in long), f"tấm chữ không quá 7 giây: {sorted(long)[-3:]}")
+    if photographed:
+        # A tenth, or one card where the whole is so short that one is more.
+        whole = re.findall(r"is left, of (\d+) s told", text)
+        most_words = max(10.0, 7.3 / max(float(whole[-1]), 1) * 100 if whole else 0)
+        check(float(words) <= most_words + 0.1, f"tấm chữ {words} %, tối đa {most_words:.1f} %")
+    else:
+        say(f"    KHÔNG ĐO tỷ lệ tấm chữ ({words} %): kho giả của bài này chỉ có chừng 10 hình")
+    check("the whole looked over by" in text, "đã duyệt lại cả bài trước khi đặt")
     return float(video), float(photos), float(words)
 
 
@@ -720,7 +728,7 @@ def bad_day(screen, exe, work, out, logs, config, minutes):
     check(re.search(r"gave nothing in (?:4[6-9]|[5-9]\d) s, Heavy: Offline", text), "bài thử có đúng kiểu rớt dây giữa chừng ở câu lập kế hoạch")
     check("nothing is to be drawn" not in text, "rớt dây thì hỏi model sau, kế hoạch trang báo và thẻ chữ không mất")
     check(re.search(r"passage \d+: a paper, ", text), "bài dài vẫn có trang báo")
-    shares(text, 3)
+    shares(text, 3, photographed=False)
     check("nothing will do" not in text, "không đoạn nào bị bỏ trống")
     check(placed >= count * 0.8, f"{placed}/{count} đoạn có cảnh, không dừng giữa chừng")
     for line in re.findall(r"^.*(?:gave nothing in|planned by|come first by|scenes at once were|shown by|words:).*$", text, re.M)[:40]:
