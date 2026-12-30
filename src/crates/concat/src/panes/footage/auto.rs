@@ -1746,8 +1746,10 @@ fn overview(placed: &[(Task, Settled)]) -> Vec<gemini::Placed> {
 /// `why` a scene was chosen, with it that it is of another day.
 fn archived(why: &str) -> String {
     let archive = t("footage.fitArchive");
-    if why.is_empty() || why.contains(&archive) {
+    if why.is_empty() {
         archive
+    } else if why.contains(&archive) {
+        why.to_owned()
     } else {
         format!("{why} · {archive}")
     }
