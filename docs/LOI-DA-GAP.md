@@ -84,6 +84,19 @@ trả lời; model có nhận ra hay không thì phải đo trên bài thật.
 - Đem luật mới soi ngược lên các cảnh bản trước đã nhận và đã loại, trong nhật ký thật: phải cứu được cảnh nào, và có gạt nhầm cảnh tốt nào không.
   Ở bản 29, ba luật nghe hợp lý đã phải sửa hoặc bỏ sau khi soi như vậy (xem "Đã xét, không làm" ở `CAN-LAM.md`).
 
+### Thấy ở bản 30 trên bài thật (đã sửa ở bản 31, chưa đo lại)
+
+- 9 trang báo và 5 tấm chữ chiếm 43 % bài: chỉ có một trần chung 30 % cho cả hai, lại thêm hai vòng tìm báo ở giữa bài. Nay trang báo có trần riêng đếm bằng tờ
+  (`pages_for`), chỉ ở đoạn đầu; tấm chữ trần 10 %. Hai loại hình khác nhau thì đừng cho chung một trần.
+- Trang báo bôi vàng mà máy quay gần như đứng yên: cột chữ rộng, hay có thứ rộng nằm trên dưới câu, thì mức lại gần tính ra 1. Nay bó cột chữ lại (`COLUMN`), thử khung hẹp
+  dần quanh câu, không tới 1,4 lần thì bỏ trang (`closer`). Bước hỏi "có hiện được không" và bước vẽ dùng chung một hàm, để không hứa rồi vẽ ra khác. Đo trên 6 trang
+  báo thật: khoảng 1,9 lần (bài `real_pages_are_gone_near_to`, cần mạng nên phải gọi riêng).
+- Tấm chữ 13 đến 15,6 giây ở bước cuối: bước đó không chia đoạn dài. Nay mọi tấm đi qua `laid_out`, chia theo 7 giây.
+- Hình không rõ nơi, thiếu thứ được nhắc mà vẫn 75 đến 85 điểm: câu soát không có mục nào hỏi "thiếu gì". Nay có `lacks`.
+- Video bị loại ở 65 điểm, 23 giây sau lại nhận chỗ khác của chính nó. Nay chỗ sai kéo theo 10 giây quanh nó, hai lần sai thì bỏ cả video cho đoạn đó.
+- AI trả lời "không có" vào ô hình thay thế: app coi chữ "không có" là một hình cần tìm. Ô tùy chọn nào AI điền cũng phải lọc các câu trả lời kiểu này.
+- Tệp môi trường đặt biến một chữ (`S`) đè lên biến của lệnh đang chạy, bài thử tìm nhầm thư mục. Đặt tên biến dài và riêng.
+
 ## Chờ và chọn model
 
 - Một câu Flash quá 80 giây là app bỏ Flash 10 phút, dồn hết việc thường sang model chậm và đắt hơn, 31 phút mới xong 22 đoạn (bản 24).

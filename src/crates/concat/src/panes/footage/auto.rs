@@ -68,14 +68,23 @@ const PAPERED: usize = 9;
 /// a few words are.
 const PAGES: (f64, f64) = (5.0, 12.0);
 const CARDS: f64 = 7.0;
-/// How much of a narration pages and words may show together, and what they
-/// may of a short one. Without it they were 57 % of a real one.
-const WORDS: f64 = 0.3;
-const WORDS_LEAST: f64 = 20.0;
-/// How many of the passages go to the papers before a video was looked for,
-/// one in so many: a paper is what the news is believed by. The rest of what
-/// one bears out comes after those who tell the same story.
-const PAPERS_FIRST: usize = 5;
+/// How much of a narration words may show, and what they may of a short one:
+/// they come where all else was looked for in vain.
+const WORDS: f64 = 0.1;
+const WORDS_LEAST: f64 = CARDS;
+/// A page of a paper for so many seconds of a narration, and the most there
+/// are: what the news is believed by as it opens, and nothing after that.
+const PAGE_FOR: f64 = 90.0;
+const PAGES_MOST: usize = 3;
+/// How much of a narration moves before photographs come first, and what a
+/// video is worth less from there on.
+const MOVING: f64 = 0.65;
+const MOVED: i32 = 18;
+/// How near to a moment that shows the wrong thing another of the same video
+/// shows it as well, in seconds, and how often one is wrong for a passage
+/// before all of it is.
+const BESIDE: f64 = 10.0;
+const WRONG: usize = 2;
 /// How often the same piece of a paper is shown.
 const PIECE: usize = 2;
 /// How much of a narration's opening goes with what is told of the whole.
@@ -97,7 +106,7 @@ const PICTURED: usize = 8;
 const SCENES: usize = 14;
 const SHEETS: usize = 14;
 /// How many of them are left to photographs where there are that many videos.
-const FOR_PHOTOS: usize = 4;
+const FOR_PHOTOS: usize = 6;
 /// How long a lot looks for videos, in seconds, before what it has not come
 /// to waits until the others were through.
 const LATE: u64 = 90;
@@ -173,6 +182,7 @@ const LIKE: usize = 2;
 const WITNESSES: usize = 2;
 
 /// A passage to choose for.
+#[derive(Clone)]
 pub(super) struct Task {
     pub id: i32,
     pub text: String,
@@ -194,8 +204,14 @@ pub(super) struct Task {
     pub early: bool,
     /// Whether it is said within the first seconds.
     pub opens: bool,
+    /// Whether it is said while the news is told, where a paper may bear it
+    /// out.
+    pub front: bool,
     /// What it shows was settled for the whole, and is not in its words.
     pub steered: bool,
+    /// It has no picture of its own, and is shown by what says the same: with
+    /// `true` struck through.
+    pub stands: Option<bool>,
     /// How many scenes it is to be shown in.
     pub shots: usize,
     pub sought: Sought,
@@ -703,23 +719,6 @@ fn marked(paged: &mut Vec<(String, String)>, link: &str, quote: &str) -> bool {
     new
 }
 
-/// `most` of `all` at the most, the first two and then some from all along
-/// them, and the others.
-fn spread<T>(all: Vec<T>, most: usize) -> (Vec<T>, Vec<T>) {
-    if all.len() <= most {
-        return (all, Vec::new());
-    }
-    let begin = most.min(2);
-    let (left, places) = (all.len() - begin, most - begin);
-    let chosen: HashSet<usize> = (0..begin)
-        .chain((0..places).map(|nth| begin + (nth * 2 + 1) * left / (places * 2)))
-        .collect();
-    let (now, later): (Vec<_>, Vec<_>) =
-        (all.into_iter().enumerate()).partition(|(nth, _)| chosen.contains(nth));
-    let plain = |some: Vec<(usize, T)>| some.into_iter().map(|(_, one)| one).collect();
-    (plain(now), plain(later))
-}
-
 /// Has those of `tasks` that nobody said a picture for told what they are to
 /// show: they were cut while Gemini did not answer. What the user wrote
 /// beside them stands.
@@ -820,7 +819,11 @@ fn by_sight(
         tell,
         stills: Mutex::new(asker.stills * whole),
         films: Mutex::new(SIGNS * whole),
-        words: Mutex::new((WORDS * asker.told).max(WORDS_LEAST) - asker.worded.1),
+        words: Mutex::new((WORDS * asker.told).max(WORDS_LEAST) - asker.had.words),
+        pages: Mutex::new(pages_for(asker.told).saturating_sub(asker.had.pages)),
+        moving: Mutex::new(MOVING * asker.told - asker.had.moving),
+        came: Mutex::default(),
+        main: OnceLock::new(),
         // A shop passes on no films: nobody to watch any is known from the
         // first, and not after four questions.
         blind: AtomicBool::new(asker.gemini.iter().all(gemini::Key::is_relayed)),
@@ -828,14 +831,14 @@ fn by_sight(
         turned: AtomicUsize::new(0),
         busy: AtomicUsize::new(0),
         laid: Mutex::default(),
-        drawn: Mutex::new(asker.worded.0.clone()),
+        drawn: Mutex::new(asker.had.drawn.clone()),
         photos: Mutex::default(),
         written: Mutex::default(),
         spare: Mutex::default(),
         most: AtomicUsize::new(OFTEN),
-        count: tasks.len(),
         paged: Mutex::default(),
         refused: Mutex::default(),
+        wrong: Mutex::default(),
         faults: Mutex::default(),
         nearly: Nearly::default(),
         shown: Mutex::default(),
@@ -871,8 +874,9 @@ fn by_sight(
     // A thing is in the libraries under its own name. What happened is shown
     // by those who were there: videos of the very event first, all of them
     // looked through. A place that has a name is in photographs of it.
-    // What is best told by a paper, or by a number as large as the screen,
-    // is told so before anything like it is found.
+    // A paper bears out the news as it opens, and that is all there is of
+    // papers: after that what moves is first, then photographs, then what
+    // says the same, and words where all of that was looked for in vain.
     //
     // Who tells the same story is looked for meanwhile, and what has no name
     // of its own while the events are chosen for: neither waits for the other.
@@ -896,9 +900,8 @@ fn by_sight(
         let first = (|| {
             sieve.planned(asker, &mut open)?;
             done("planned");
-            let open = sieve.papered(asker, std::mem::take(&mut open), true)?;
-            let open = sieve.carded(asker, open, Cards::Strong)?;
-            done("the papers and words that come first");
+            let open = sieve.papered(asker, std::mem::take(&mut open))?;
+            done("the papers it opens with");
             Ok(open)
         })();
         let (events, things): (Vec<Open>, Vec<Open>) = match first {
@@ -937,10 +940,6 @@ fn by_sight(
         Ok(open)
     })?;
     done("the same story");
-    // A paper before anybody searches: what happened is believed by it as well
-    // as figures are. Put off for what happened, it left a narration without
-    // any, and one room of the press shown seven times instead.
-    open = sieve.papered(asker, open, false)?;
     for near in [Near::Same, Near::Akin, Near::Kind] {
         if open.is_empty() {
             break;
@@ -961,13 +960,10 @@ fn by_sight(
         }
         open = sieve.all(asker, topics(std::mem::take(&mut open)))?;
         done(&format!("{near:?}, {} left", open.len()));
-        // What no video showed, or only the picture that is up already, by a
-        // paper after all, though nobody thought of one for it.
+        // What nobody filmed, by a photograph that says the same.
         if near == Near::Same && !open.is_empty() {
-            for one in open.iter_mut().filter(|one| !one.task.common) {
-                paper_by_words(one);
-            }
-            open = sieve.papered(asker, open, false)?;
+            open = sieve.stood(asker, open)?;
+            done(&format!("what says the same, {} left", open.len()));
         }
         // Of all that was good and not needed, what says the same. Not before
         // it was looked for anew: two in three of these were wrong.
@@ -983,6 +979,10 @@ fn by_sight(
     if !open.is_empty() {
         open = sieve.symbols(asker, open, true)?;
     }
+    // What the whole is of, sooner than words.
+    if !open.is_empty() {
+        open = sieve.of_the_whole(asker, open)?;
+    }
     if !open.is_empty() {
         open = sieve.sooner_alike(asker, open)?;
     }
@@ -994,9 +994,10 @@ fn by_sight(
     }
     let left = *sieve.words.lock().unwrap_or_else(PoisonError::into_inner);
     log::info!(
-        "footage: pages and words: {left:.0} s of what they may have is left, of {:.0} s told",
+        "footage: words: {left:.0} s of what they may have is left, of {:.0} s told",
         asker.told
     );
+    log::info!("footage: shown by {}", sieve.came().told());
     log::info!(
         "footage: YouTube was searched {} times, and channels of it {} times",
         asker.asked[0].load(Ordering::Relaxed),
@@ -1005,7 +1006,7 @@ fn by_sight(
     halted(asker)?;
     for one in open {
         log::info!("footage: passage {}: nothing will do", one.task.id);
-        sieve.settle(one.task.id, Settled::Nothing);
+        sieve.settle(&one.task, Settled::Nothing);
     }
     Ok(())
 }
@@ -1157,7 +1158,7 @@ fn steer(open: &mut [Open], directed: gemini::Directed) {
         task.nation = steer.nation;
         take_idea(task, first);
         one.ideas = ideas;
-        if !steer.paper.is_empty() {
+        if !steer.paper.is_empty() && one.task.front {
             one.plan.paper = steer.paper;
             one.plan.want = format!("{} là gì: {}", directed.name, directed.looks);
             one.plan.first = true;
@@ -1243,8 +1244,16 @@ struct Sieve<'a> {
     stills: Mutex<f64>,
     /// And of the libraries' films.
     films: Mutex<f64>,
-    /// And of pages of papers and words drawn here, both together.
+    /// And of words drawn here.
     words: Mutex<f64>,
+    /// How many pages of papers there may be yet.
+    pages: Mutex<usize>,
+    /// How many seconds more are to move before photographs come first.
+    moving: Mutex<f64>,
+    /// What was shown by what, in this run.
+    came: Mutex<Came>,
+    /// What the whole is of: its names, and how it looks.
+    main: OnceLock<(Vec<String>, String)>,
     /// Gemini watches no more videos today: pictures of them will do.
     blind: AtomicBool,
     /// How many searches in a row found nobody at YouTube, in this run.
@@ -1265,12 +1274,12 @@ struct Sieve<'a> {
     spare: Mutex<Vec<Spare>>,
     /// How many scenes one video may give by now.
     most: AtomicUsize,
-    /// How many passages there are to choose for.
-    count: usize,
     /// The pieces of papers shown, and the words marked in them.
     paged: Mutex<Vec<(String, String)>>,
     /// The cuts turned down: for which passage, of which video and where.
     refused: Mutex<Vec<(i32, String, f64)>>,
+    /// Those of them that showed the wrong thing.
+    wrong: Mutex<Vec<(i32, String, f64)>>,
     /// What was found wrong with the whole of a video, and by which passages.
     faults: Mutex<Faults>,
     /// The best of those that were the very thing but for the words over
@@ -1293,6 +1302,134 @@ struct Shown {
     place: (String, f64),
     who: String,
     look: Look,
+}
+
+/// How many seconds are shown by what.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Came {
+    moving: f64,
+    photos: f64,
+    pages: f64,
+    /// How many of those there are.
+    papers: usize,
+    words: f64,
+    nothing: f64,
+}
+
+impl Came {
+    fn add(&mut self, seconds: f64, settled: &Settled) {
+        let (first, more) = match settled {
+            Settled::Found(first, more, _) => (first, more),
+            Settled::Free(..) => {
+                self.moving += seconds;
+                return;
+            }
+            Settled::Nothing => {
+                self.nothing += seconds;
+                return;
+            }
+        };
+        let each = seconds / (1 + more.len()) as f64;
+        for one in std::iter::once(first).chain(more) {
+            match one.details.video.still.as_ref().map(|still| &still.card) {
+                None => self.moving += each,
+                Some(Some(Card::Page { .. })) => {
+                    self.pages += each;
+                    self.papers += 1;
+                }
+                Some(Some(card)) if card.is_words() => self.words += each,
+                Some(_) => self.photos += each,
+            }
+        }
+    }
+
+    /// The same for who reads the log.
+    fn told(&self) -> String {
+        let all = self.moving + self.photos + self.pages + self.words + self.nothing;
+        let part = |of: f64| 100.0 * of / all.max(0.1);
+        format!(
+            "video {:.1} %, photographs {:.1} %, {} pages {:.1} %, words {:.1} %, nothing {:.1} %",
+            part(self.moving),
+            part(self.photos),
+            self.papers,
+            part(self.pages),
+            part(self.words),
+            part(self.nothing)
+        )
+    }
+}
+
+/// How many pages of papers a narration of `told` seconds may have.
+fn pages_for(told: f64) -> usize {
+    ((told / PAGE_FOR).ceil() as usize).clamp(1, PAGES_MOST)
+}
+
+/// In how many parts a passage of so many seconds is told by words, none of
+/// them up for longer than a few words are.
+fn parts(seconds: f64) -> usize {
+    ((seconds / CARDS - 0.01).ceil() as usize).max(1)
+}
+
+/// How many seconds of it are words where a photograph is one of the parts.
+fn of_words(seconds: f64) -> f64 {
+    let parts = parts(seconds);
+    seconds * (parts - 1).max(1) as f64 / parts as f64
+}
+
+/// What a passage is told by, in parts: its `card` first, a photograph next
+/// where there is one, and what is said over the others, as it is said. With
+/// one part they are one.
+fn laid_out(card: Card, said: Option<Card>, photo: Option<&Video>, seconds: f64) -> Vec<Details> {
+    let count = parts(seconds);
+    if count == 1 {
+        return vec![carded(card, photo)];
+    }
+    let mut words = said.unwrap_or_else(|| card.clone()).split(count);
+    let own = !matches!(card, Card::Lines { .. });
+    if own && let Some(card) = card.fitted(seconds / count as f64) {
+        words[0] = card;
+    }
+    let mut parts: Vec<Details> = words.into_iter().map(|card| carded(card, None)).collect();
+    if let Some(photo) = photo {
+        let photo = Details::kept(photo.clone());
+        if parts.len() > 1 {
+            parts[1] = photo;
+        } else {
+            parts.push(photo);
+        }
+    }
+    parts
+}
+
+/// The same photograph struck through.
+fn struck(chosen: &mut Chosen) {
+    let video = &mut Arc::make_mut(&mut chosen.details).video;
+    let Some(still) = &mut video.still else {
+        return;
+    };
+    still.card = Some(Card::Struck {});
+    let mark = concat_host::media::fnv1a(format!("{} struck", video.id).as_bytes());
+    video.id = format!("b{:010x}", mark & 0xff_ffff_ffff);
+}
+
+/// Has a passage show what stands for it.
+fn stand_in(one: &mut Open) {
+    let Some(stand) = one.plan.stand.clone() else {
+        return;
+    };
+    let task = &mut one.task;
+    take_idea(task, stand.idea);
+    task.who = stand.who;
+    task.nation = stand.nation;
+    if stand.struck {
+        task.never.clear();
+    }
+    task.sort = Sort::Place;
+    task.common = false;
+    task.steered = false;
+    task.signs.clear();
+    task.stands = Some(stand.struck);
+    one.near = Near::Same;
 }
 
 /// How alike two scenes are to be for them to be one to who watches. Two who
@@ -1327,7 +1464,7 @@ fn paper_by_words(one: &mut Open) {
 /// Sees to it that the news is borne out by a paper as it opens, whatever was
 /// answered: one of the first passages, of those long enough to read it in.
 fn paper_to_open(open: &mut [Open]) {
-    let begins = |one: &Open| one.task.early || one.task.opens;
+    let begins = |one: &Open| one.task.front;
     let fits = |one: &Open| (PAGES.0..=PAGES.1).contains(&one.task.sought.seconds);
     let has = |one: &Open| !one.plan.paper.is_empty();
     if (open.iter()).any(|one| begins(one) && fits(one) && has(one) && one.plan.first) {
@@ -1388,11 +1525,10 @@ impl Faults {
     }
 }
 
-/// Which passages are shown by a few words: those best shown so, those
-/// nothing true was found for, or all that would else stay empty.
+/// Which passages are shown by a few words: those nothing true was found for,
+/// or all that would else stay empty.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Cards {
-    Strong,
     Any,
     Last,
 }
@@ -1467,9 +1603,10 @@ impl Sieve<'_> {
         let mut open = open;
         open.sort_by_key(|one| (one.plan.card.is_none(), one.task.id));
         let (words, over): (Vec<Open>, Vec<Open>) = open.into_iter().partition(|one| {
-            let fits = room >= one.task.sought.seconds;
+            let seconds = of_words(one.task.sought.seconds);
+            let fits = room >= seconds;
             if fits {
-                room -= one.task.sought.seconds;
+                room -= seconds;
             }
             fits || !doubled
         });
@@ -1529,8 +1666,21 @@ impl Sieve<'_> {
         (self.tell)(ScriptMsg::Doing(self.run, what));
     }
 
-    fn settle(&self, id: i32, settled: Settled) {
-        (self.tell)(ScriptMsg::Settled(self.run, id, settled));
+    fn settle(&self, task: &Task, settled: Settled) {
+        let mut now = Came::default();
+        now.add(task.sought.seconds, &settled);
+        *self.moving.lock().unwrap_or_else(PoisonError::into_inner) -= now.moving;
+        self.came().add(task.sought.seconds, &settled);
+        (self.tell)(ScriptMsg::Settled(self.run, task.id, settled));
+    }
+
+    fn came(&self) -> MutexGuard<'_, Came> {
+        self.came.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether enough of it moves: photographs come first, then.
+    fn moves_enough(&self) -> bool {
+        *self.moving.lock().unwrap_or_else(PoisonError::into_inner) <= 0.0
     }
 
     /// Asks what the whole is of and how it opens, and of each passage what it
@@ -1594,6 +1744,8 @@ impl Sieve<'_> {
                     directed.also.join(", "),
                     directed.looks
                 ));
+                let names = std::iter::once(directed.name.clone()).chain(directed.also.clone());
+                let _ = self.main.set((names.collect(), directed.looks.clone()));
                 steer(open, directed);
             }
             // Each is shown by its own words, then.
@@ -1624,20 +1776,19 @@ impl Sieve<'_> {
         *self.words.lock().unwrap_or_else(PoisonError::into_inner) >= seconds
     }
 
-    /// Takes the place of `one` for something drawn, where there is room.
+    /// Takes the place of `one` for a page of a paper, where there is room.
     fn take_room(&self, one: &Task) -> bool {
         let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut words = self.words.lock().unwrap_or_else(PoisonError::into_inner);
-        let seconds = one.sought.seconds;
-        let room = self.room_beside(&drawn, one.id) && *words >= seconds;
+        let mut pages = self.pages.lock().unwrap_or_else(PoisonError::into_inner);
+        let room = self.room_beside(&drawn, one.id) && *pages > 0;
         if room {
             drawn.insert(one.id);
-            *words -= seconds;
+            *pages -= 1;
         }
         room
     }
 
-    fn drawn(&self, one: &Open, details: Details, why: String, after: Option<Details>) {
+    fn drawn(&self, one: &Open, details: Details, why: String, after: Vec<Details>) {
         let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
         drawn.insert(one.task.id);
         drop(drawn);
@@ -1656,7 +1807,7 @@ impl Sieve<'_> {
             .map(|card| chosen(carded(card, None), t("footage.autoCard")))
             .collect();
         self.settle(
-            one.task.id,
+            &one.task,
             Settled::Found(
                 chosen(details, why.clone()),
                 (after.into_iter())
@@ -1667,57 +1818,58 @@ impl Sieve<'_> {
         );
     }
 
-    /// Shows passages by pieces in the papers that bear them out: with
-    /// `first` those that are best shown so.
-    fn papered(
-        &self,
-        asker: &mut Asker,
-        open: Vec<Open>,
-        first: bool,
-    ) -> Result<Vec<Open>, Failed> {
+    /// Shows by pieces in the papers what is told as it opens: those that are
+    /// best shown so, and where none of them came to one, the others.
+    fn papered(&self, asker: &mut Asker, mut open: Vec<Open>) -> Result<Vec<Open>, Failed> {
         let why_not = |one: &Open, why: &str| {
             log::info!("footage: passage {}: no paper: {why}", one.task.id);
         };
-        let fits = |one: &Open| {
-            let seconds = one.task.sought.seconds;
-            if one.papered || one.plan.paper.is_empty() || first && !one.plan.first {
-                return false;
-            }
-            if !(PAGES.0..=PAGES.1).contains(&seconds) {
-                why_not(one, &format!("{seconds:.1} s is no time for it"));
-                return false;
-            }
-            if !self.room_to_draw(one.task.id) {
-                why_not(one, "two are drawn beside it");
-                return false;
-            }
-            if !self.has_words(seconds) {
-                why_not(one, "enough of it all is words");
-                return false;
-            }
-            true
-        };
-        let all = self.count;
-        let (mut scenes, mut lacking): (Vec<Open>, Vec<Open>) = open.into_iter().partition(fits);
-        scenes.sort_by_key(|one| one.task.id);
-        if first {
-            let (now, later) = spread(scenes, (all / PAPERS_FIRST).max(3));
-            scenes = now;
-            lacking.extend(later);
+        if concat_host::drawn::browser().is_none() {
+            return Ok(open);
         }
-        if scenes.is_empty() || concat_host::drawn::browser().is_none() {
-            lacking.extend(scenes);
-            lacking.sort_by_key(|one| one.task.id);
-            return Ok(lacking);
+        let may = *self.pages.lock().unwrap_or_else(PoisonError::into_inner);
+        for first in [true, false] {
+            if *self.pages.lock().unwrap_or_else(PoisonError::into_inner) < may.max(1) {
+                break;
+            }
+            if !first {
+                for one in open
+                    .iter_mut()
+                    .filter(|one| one.task.front && !one.task.common)
+                {
+                    paper_by_words(one);
+                }
+            }
+            let fits = |one: &Open| {
+                let seconds = one.task.sought.seconds;
+                let asked = one.task.front && !one.papered && !one.plan.paper.is_empty();
+                if !asked || first && !one.plan.first {
+                    return false;
+                }
+                if !(PAGES.0..=PAGES.1).contains(&seconds) {
+                    why_not(one, &format!("{seconds:.1} s is no time for it"));
+                    return false;
+                }
+                if !self.room_to_draw(one.task.id) {
+                    why_not(one, "two are drawn beside it");
+                    return false;
+                }
+                true
+            };
+            let (mut scenes, lacking): (Vec<Open>, Vec<Open>) = open.into_iter().partition(fits);
+            open = lacking;
+            if scenes.is_empty() {
+                continue;
+            }
+            scenes.iter_mut().for_each(|one| one.papered = true);
+            self.doing(tf("footage.doPapers", &[&scenes.len()]));
+            let back = abreast(asker, parted(scenes, PAPERED), |asker, few| {
+                self.papers(asker, few)
+            })?;
+            open.extend(back.into_iter().flatten());
+            open.sort_by_key(|one| one.task.id);
         }
-        scenes.iter_mut().for_each(|one| one.papered = true);
-        self.doing(tf("footage.doPapers", &[&scenes.len()]));
-        let back = abreast(asker, parted(scenes, PAPERED), |asker, few| {
-            self.papers(asker, few)
-        })?;
-        lacking.extend(back.into_iter().flatten());
-        lacking.sort_by_key(|one| one.task.id);
-        Ok(lacking)
+        Ok(open)
     }
 
     /// Pieces found, read and photographed for `few`; those none bears out
@@ -1877,7 +2029,7 @@ impl Sieve<'_> {
                         return None;
                     }
                     if !self.take_room(&one.task) {
-                        why_not(&one, "two are drawn beside it, or enough is words");
+                        why_not(&one, "two are drawn beside it, or there are pages enough");
                         return None;
                     }
                     Some((card, piece.clone(), quote))
@@ -1899,7 +2051,7 @@ impl Sieve<'_> {
                     &one,
                     drawn_here(card, title, &piece.paper, &piece.link),
                     why,
-                    None,
+                    Vec::new(),
                 );
             }
         }
@@ -1916,88 +2068,97 @@ impl Sieve<'_> {
         which: Cards,
     ) -> Result<Vec<Open>, Failed> {
         let mut lacking = Vec::new();
-        // And whether two are drawn beside it: a photograph alone, then.
-        let mut cards: Vec<(Open, Card, bool)> = Vec::new();
+        // With what is said itself, and whether there is no room for words
+        // beside it, or none any more: a photograph alone, then.
+        let mut cards: Vec<(Open, Card, Option<Card>, bool)> = Vec::new();
+        let last = which == Cards::Last;
+        let mut open = open;
+        // Those best shown so have the room first.
+        open.sort_by_key(|one| (!last && !one.plan.strong, one.task.id));
         // One after another: each is to know of those before it.
         for one in open {
-            let last = which == Cards::Last;
-            let may = last
-                || (which == Cards::Any || one.plan.strong)
-                    && !one.task.opens
-                    // One is not looked at for longer than that.
-                    && one.task.sought.seconds <= CARDS
-                    && self.room_to_draw(one.task.id)
-                    && self.has_words(one.task.sought.seconds);
+            let seconds = one.task.sought.seconds;
+            let room = self.room_to_draw(one.task.id) && self.has_words(of_words(seconds));
+            let may = last || !one.task.opens && room;
             let own = one.plan.card.clone().filter(|_| may);
             // Sooner than nothing at all, what is said itself.
-            let spoken = || {
-                (Card::lined(one.plan.say.clone()).or_else(|| Card::spoken(&one.task.text)))
-                    .filter(|_| last)
-            };
+            let spoken =
+                || Card::lined(one.plan.say.clone()).or_else(|| Card::spoken(&one.task.text));
             let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
             let mut new = |card: &Card| written.insert(card.told().to_lowercase());
             let card = (own.filter(&mut new))
-                .or_else(|| spoken().filter(&mut new))
+                .or_else(|| spoken().filter(|_| last).filter(&mut new))
                 // The same words again sooner than a hole.
-                .or_else(spoken);
+                .or_else(|| spoken().filter(|_| last));
             drop(written);
-            let crowded = !self.room_to_draw(one.task.id);
             match card {
                 Some(card) => {
                     // Known at once, for there to be room beside it or not.
                     let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
                     drawn.insert(one.task.id);
                     drop(drawn);
-                    *self.words.lock().unwrap_or_else(PoisonError::into_inner) -=
-                        one.task.sought.seconds;
-                    cards.push((one, card, crowded));
+                    *self.words() -= of_words(seconds);
+                    let said = spoken();
+                    cards.push((one, card, said, !room));
                 }
                 None => lacking.push(one),
             }
         }
-        abreast(asker, parted(cards, PICTURED), |asker, few| {
+        let back = abreast(asker, parted(cards, PICTURED), |asker, few| {
             let scenes: Vec<&Open> = few.iter().map(|(one, ..)| one).collect();
             let photos = self.under(asker, &scenes)?;
-            for ((one, card, crowded), photo) in few.into_iter().zip(photos) {
-                // A few words do not stand still for that long where no
-                // photograph comes after them: what is said goes on as it is
-                // said, then.
-                let moves = matches!(card, Card::Lines { .. } | Card::Dates { .. });
-                let card = if photo.is_none() && !moves && one.task.sought.seconds > CARDS {
-                    (Card::lined(one.plan.say.clone()).or_else(|| Card::spoken(&one.task.text)))
-                        .unwrap_or(card)
-                } else {
-                    card
-                };
-                log::info!(
-                    "footage: passage {}: drawn here, {card:?}, over {:?}",
-                    one.task.id,
-                    photo.as_ref().map(|photo| &photo.title)
-                );
-                // Few words do not stand for a quarter of a minute: the
-                // photograph comes after them, by itself. Those that go with
-                // what is said are to have all of its time.
-                let still = !matches!(card, Card::Lines { .. });
-                let long = still && one.task.sought.seconds > CARDS + 1.0;
+            let mut back = Vec::new();
+            for ((one, card, said, crowded), photo) in few.into_iter().zip(photos) {
+                let seconds = one.task.sought.seconds;
+                // Without a photograph all of its parts are words.
+                let more = seconds - of_words(seconds);
                 match photo {
                     Some(photo) if crowded => {
-                        self.drawn(&one, Details::kept(photo), t("footage.autoCard"), None);
+                        log::info!(
+                            "footage: passage {}: a photograph alone, {:?}",
+                            one.task.id,
+                            photo.title
+                        );
+                        *self.words() += of_words(seconds);
+                        self.drawn(
+                            &one,
+                            Details::kept(photo),
+                            t("footage.autoPhoto"),
+                            Vec::new(),
+                        );
+                        continue;
                     }
-                    Some(photo) if long => self.drawn(
-                        &one,
-                        carded(card, None),
-                        t("footage.autoCard"),
-                        Some(Details::kept(photo)),
-                    ),
-                    photo => {
-                        let card = carded(card, photo.as_ref());
-                        self.drawn(&one, card, t("footage.autoCard"), None);
+                    None if !last && more > 0.1 && !self.has_words(more) => {
+                        *self.words() += of_words(seconds);
+                        let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
+                        drawn.remove(&one.task.id);
+                        drop(drawn);
+                        back.push(one);
+                        continue;
                     }
+                    None => *self.words() -= more,
+                    Some(_) => {}
+                }
+                log::info!(
+                    "footage: passage {}: drawn here, {card:?}, over {:?}, in {} parts",
+                    one.task.id,
+                    photo.as_ref().map(|photo| &photo.title),
+                    parts(seconds)
+                );
+                let mut laid = laid_out(card, said, photo.as_ref(), seconds).into_iter();
+                if let Some(first) = laid.next() {
+                    self.drawn(&one, first, t("footage.autoCard"), laid.collect());
                 }
             }
-            Ok(())
+            Ok(back)
         })?;
+        lacking.extend(back.into_iter().flatten());
+        lacking.sort_by_key(|one| one.task.id);
         Ok(lacking)
+    }
+
+    fn words(&self) -> MutexGuard<'_, f64> {
+        self.words.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// A photograph for each of `few` to stand under words, of what they are
@@ -2369,7 +2530,8 @@ impl Sieve<'_> {
         let poor: Vec<usize> = (0..scenes.len())
             .filter(|nth| {
                 let each = scenes[*nth].task.each();
-                !(offered[*nth].iter()).any(|one| one.worth_for(each) >= PLENTY)
+                self.moves_enough()
+                    || !(offered[*nth].iter()).any(|one| one.worth_for(each) >= PLENTY)
             })
             .collect();
         let (photos, stills) = if poor.is_empty() || !wide {
@@ -2447,7 +2609,12 @@ impl Sieve<'_> {
         // Something that moves, where two that do not are beside it.
         let mut offered = offered.to_vec();
         for (one, offered) in scenes.iter().zip(&mut offered) {
-            if one.task.opens && one.near != Near::Kind {
+            if one.near != Near::Kind && self.moves_enough() {
+                for film in offered.iter_mut().filter(|one| !one.still()) {
+                    film.worth -= MOVED;
+                }
+            }
+            if one.task.opens && one.near != Near::Kind && one.task.stands.is_none() {
                 for still in offered.iter_mut().filter(|one| one.still()) {
                     still.worth -= 100;
                     if let Shot::Tube(chosen) = &mut still.shot {
@@ -2470,6 +2637,7 @@ impl Sieve<'_> {
                 spent = all_alike(&doubles);
                 refused.extend(doubles.iter().cloned());
             }
+            let wrong = self.wrong.lock().unwrap_or_else(PoisonError::into_inner);
             let faults = self.faults.lock().unwrap_or_else(PoisonError::into_inner);
             for one_of in offered.iter_mut() {
                 let still = one_of.still();
@@ -2478,6 +2646,7 @@ impl Sieve<'_> {
                     .filter(|(task, of, _)| *task == one.task.id && of == id)
                     .count();
                 let was = faults.bars(id, one.task.sort)
+                    || !still && is_wrong(&wrong, one.task.id, (id, at))
                     || spent.contains(&(id.to_owned(), still))
                     || (refused.iter()).any(|(task, of, from)| {
                         *task == one.task.id && of == id && (*from == at || *from == WHOLE)
@@ -2502,8 +2671,6 @@ impl Sieve<'_> {
         self.most.load(Ordering::Relaxed)
     }
 
-    /// Gives back the place of a cut that passage `id` will not have: counted
-    /// as used it would shut out a video nothing was shown of.
     /// Nothing of `video` is to be had for passage `id` any more.
     fn refuse_all(&self, id: i32, video: &str) {
         (self.refused.lock())
@@ -2511,13 +2678,21 @@ impl Sieve<'_> {
             .push((id, video.to_owned(), WHOLE));
     }
 
-    fn refuse(&self, id: i32, chosen: &Chosen) {
+    /// Gives back the place of a cut that passage `id_of` will not have:
+    /// counted as used it would shut out a video nothing was shown of.
+    fn refuse(&self, id_of: i32, chosen: &Chosen) {
         if chosen.still() {
+            // Wrong here it may be right elsewhere.
+            let id = &chosen.details.video.id;
+            (self.refused.lock())
+                .unwrap_or_else(PoisonError::into_inner)
+                .push((id_of, id.clone(), WHOLE));
+            released(&mut lock(self.used), id, chosen.at);
             return;
         }
         let video = &chosen.details.video.id;
         let mut refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
-        refused.push((id, video.clone(), chosen.at));
+        refused.push((id_of, video.clone(), chosen.at));
         let often = refused.iter().filter(|(_, of, _)| of == video).count();
         drop(refused);
         if often <= REFUSED {
@@ -2568,7 +2743,7 @@ impl Sieve<'_> {
             );
             chosen.sure = false;
             chosen.why = t("footage.fitNearly");
-            self.settle(one.task.id, Settled::Found(chosen, Vec::new(), Vec::new()));
+            self.settle(&one.task, Settled::Found(chosen, Vec::new(), Vec::new()));
         }
         lacking
     }
@@ -2968,7 +3143,7 @@ impl Sieve<'_> {
             news.len(),
             events.len()
         );
-        while !events.is_empty() && !news.is_empty() {
+        while !events.is_empty() && !news.is_empty() && !self.moves_enough() {
             let few: Vec<Open> = events.drain(..events.len().min(SCENES)).collect();
             lacking.extend(self.choose(asker, few, news.clone(), Vec::new(), false)?);
         }
@@ -2991,7 +3166,7 @@ impl Sieve<'_> {
             .filter(|one| !one.said.is_empty())
             .cloned()
             .collect();
-        if told.is_empty() || open.is_empty() {
+        if told.is_empty() || open.is_empty() || self.moves_enough() {
             return Ok(open);
         }
         self.doing(tf("footage.doMatch", &[&told.len(), &open.len()]));
@@ -3219,15 +3394,106 @@ impl Sieve<'_> {
         let (scenes, mut lacking): (Vec<Open>, Vec<Open>) = open
             .into_iter()
             .partition(|one| one.task.sort == sort || sort == Sort::Event && !one.task.common);
-        let back = abreast(asker, parted(scenes, PICTURED), |asker, few| {
-            if sort == Sort::Event {
-                let seconds: f64 = few.iter().map(|one| one.task.sought.seconds).sum();
+        lacking.extend(if sort == Sort::Event {
+            // By the words the papers have for it: theirs are the photographs.
+            self.posed(asker, scenes, |one| {
+                let paper = one.plan.paper.split(',').next().unwrap_or_default().trim();
+                if !paper.is_empty() {
+                    one.task.sought.vi = paper.to_owned();
+                }
+            })?
+        } else {
+            abreast(asker, parted(scenes, PICTURED), |asker, few| {
+                self.held_against(asker, few, true, FITS + 15)
+            })?
+            .into_iter()
+            .flatten()
+            .collect()
+        });
+        lacking.sort_by_key(|one| one.task.id);
+        Ok(lacking)
+    }
+
+    /// Photographs for `open`, looked for as `pose` has each of them, and
+    /// with whatever room it takes. Those left with nothing are given back as
+    /// they were.
+    fn posed(
+        &self,
+        asker: &mut Asker,
+        mut open: Vec<Open>,
+        pose: impl Fn(&mut Open),
+    ) -> Result<Vec<Open>, Failed> {
+        let before: HashMap<i32, (Task, Near)> = (open.iter())
+            .map(|one| (one.task.id, (one.task.clone(), one.near)))
+            .collect();
+        open.iter_mut().for_each(pose);
+        let mut back: Vec<Open> = abreast(asker, parted(open, PICTURED), |asker, few| {
+            let seconds: f64 = few.iter().map(|one| one.task.sought.seconds).sum();
+            {
                 let mut left = self.left();
                 *left = left.max(seconds);
             }
             self.held_against(asker, few, true, FITS + 15)
-        })?;
-        lacking.extend(back.into_iter().flatten());
+        })?
+        .into_iter()
+        .flatten()
+        .collect();
+        for one in &mut back {
+            if let Some((task, near)) = before.get(&one.task.id) {
+                one.task = task.clone();
+                one.near = *near;
+            }
+        }
+        Ok(back)
+    }
+
+    /// Shows what nobody could film by a photograph that says the same, struck
+    /// through where what it shows is over.
+    fn stood(&self, asker: &mut Asker, open: Vec<Open>) -> Result<Vec<Open>, Failed> {
+        let (scenes, mut lacking): (Vec<Open>, Vec<Open>) =
+            open.into_iter().partition(|one| one.plan.stand.is_some());
+        if !scenes.is_empty() {
+            // Turned down for what it said itself, a photograph may say this.
+            let ids: HashSet<i32> = scenes.iter().map(|one| one.task.id).collect();
+            (self.refused.lock())
+                .unwrap_or_else(PoisonError::into_inner)
+                .retain(|(id, of, _)| !(ids.contains(id) && of.starts_with('a') && of.len() == 11));
+            log::info!(
+                "footage: {} passages are looked for by what says the same",
+                scenes.len()
+            );
+            lacking.extend(self.posed(asker, scenes, stand_in)?);
+        }
+        lacking.sort_by_key(|one| one.task.id);
+        Ok(lacking)
+    }
+
+    /// Shows what is left by photographs of what the whole is of, but for what
+    /// is said of somebody else.
+    fn of_the_whole(&self, asker: &mut Asker, open: Vec<Open>) -> Result<Vec<Open>, Failed> {
+        let Some((names, looks)) = self.main.get() else {
+            return Ok(open);
+        };
+        let Some(name) = names.first().filter(|name| !name.trim().is_empty()) else {
+            return Ok(open);
+        };
+        let (scenes, mut lacking): (Vec<Open>, Vec<Open>) = open.into_iter().partition(|one| {
+            let who = one.task.who.trim();
+            who.is_empty() || one.task.steered || has_name(who, names)
+        });
+        lacking.extend(self.posed(asker, scenes, |one| {
+            let task = &mut one.task;
+            task.see = format!("{name}: {looks}");
+            task.sought.vi.clone_from(name);
+            task.sought.en.clone_from(name);
+            task.who.clone_from(name);
+            task.nation.clear();
+            task.signs.clear();
+            task.sort = Sort::Place;
+            task.common = false;
+            task.steered = true;
+            one.near = Near::Akin;
+        })?);
         lacking.sort_by_key(|one| one.task.id);
         Ok(lacking)
     }
@@ -3745,6 +4011,7 @@ impl Sieve<'_> {
                                 }
                             }
                         }
+                        let shows = said.ok || said.nearly;
                         // Another lot may have laid the like of it meanwhile.
                         if said.ok
                             && let Some(look) = looks.remove(place)
@@ -3779,6 +4046,10 @@ impl Sieve<'_> {
                             super::forget_cut(path);
                             one.again = true;
                         }
+                        // It is laid struck through, and cut anew for that.
+                        if said.ok && *fresh && one.open.task.stands == Some(true) {
+                            super::forget_cut(path);
+                        }
                         // As it was seen it is as it will be laid.
                         if said.ok && was == framed(&one.offered[place.1].shot) {
                             let span = (work.iter())
@@ -3791,22 +4062,39 @@ impl Sieve<'_> {
                             turned.insert(*place);
                             if let Shot::Tube(chosen) = &one.offered[place.1].shot {
                                 self.refuse(one.open.task.id, chosen);
-                                if !chosen.still() {
-                                    (self.faults.lock())
-                                        .unwrap_or_else(PoisonError::into_inner)
-                                        .told(
-                                            one.open.task.id,
-                                            &chosen.details.video.id,
-                                            said.spoilt,
-                                            said.elsewhen,
-                                        );
-                                }
+                                (self.faults.lock())
+                                    .unwrap_or_else(PoisonError::into_inner)
+                                    .told(
+                                        one.open.task.id,
+                                        &chosen.details.video.id,
+                                        said.spoilt,
+                                        said.elsewhen,
+                                    );
                                 // Three cuts each of two marked films were
                                 // tried for one passage of a real narration.
                                 let all = said.elsewhen || said.spoilt || said.aged;
                                 if all && !chosen.still() {
                                     let id = chosen.details.video.id.clone();
                                     others.insert((place.0, id, said.elsewhen));
+                                }
+                                // The wrong thing: so is what is beside it.
+                                if !shows && !chosen.still() {
+                                    let id = chosen.details.video.id.clone();
+                                    let mut wrong =
+                                        self.wrong.lock().unwrap_or_else(PoisonError::into_inner);
+                                    let of = one.open.task.id;
+                                    wrong.push((of, id.clone(), chosen.at));
+                                    let times = (wrong.iter())
+                                        .filter(|(task, video, _)| *task == of && *video == id)
+                                        .count();
+                                    if times >= WRONG {
+                                        others.insert((place.0, id, false));
+                                    } else {
+                                        one.tried.extend((0..one.offered.len()).filter(|at| {
+                                            let other = &one.offered[*at];
+                                            !other.still() && is_wrong(&wrong, of, other.place())
+                                        }));
+                                    }
                                 }
                                 // It may be wanted after all: kept until then,
                                 // or it would be fetched and cut once more.
@@ -3968,14 +4256,34 @@ impl Sieve<'_> {
                                 .unwrap_or_else(PoisonError::into_inner)
                                 .insert(one.open.task.id);
                         }
+                        let stands = one.open.task.stands;
+                        let see = one.open.task.see.clone();
+                        let stand = |chosen: &mut Chosen| {
+                            if let Some(over) = stands {
+                                let why = if over {
+                                    tf("footage.fitStruck", &[&see])
+                                } else {
+                                    tf("footage.fitStands", &[&see])
+                                };
+                                chosen.why = format!("{why} · {}", chosen.why);
+                                if over {
+                                    struck(chosen);
+                                }
+                            }
+                        };
+                        tubes.iter_mut().for_each(stand);
                         let first = tubes.remove(0);
-                        let spares = (one.offered.iter().enumerate())
+                        let spares: Vec<Chosen> = (one.offered.iter().enumerate())
                             .filter(|(at, _)| !one.tried.contains(at))
                             .filter_map(|(_, offered)| match &offered.shot {
                                 Shot::Tube(chosen) => Some(chosen.clone()),
                                 Shot::Film(..) => None,
                             })
                             .take(SPARES)
+                            .map(|mut chosen| {
+                                stand(&mut chosen);
+                                chosen
+                            })
                             .collect();
                         log::info!(
                             "footage: passage {}: {} at {:.1} s, {}certain, {:?}",
@@ -3987,7 +4295,7 @@ impl Sieve<'_> {
                         );
                         Settled::Found(first, tubes, spares)
                     };
-                    self.settle(one.open.task.id, settled);
+                    self.settle(&one.open.task, settled);
                 }
                 if few.is_empty() {
                     break;
@@ -4658,6 +4966,8 @@ fn needed(task: &Task) -> gemini::Needed {
         level: task.level,
         early: task.early,
         steered: task.steered,
+        front: task.front,
+        stands: task.stands,
     }
 }
 
@@ -4727,6 +5037,11 @@ struct Spot {
     at: f64,
     until: f64,
     slow: bool,
+}
+
+/// Whether the wrong thing was seen for passage `id` near to that moment.
+fn is_wrong(wrong: &[(i32, String, f64)], id: i32, (video, at): (&str, f64)) -> bool {
+    (wrong.iter()).any(|(task, of, from)| *task == id && of == video && (from - at).abs() < BESIDE)
 }
 
 /// Whether a picture may show a passage, and what it is worth: some gates,
@@ -5300,7 +5615,9 @@ mod tests {
             level: Level::Middle,
             early: false,
             opens: false,
+            front: false,
             steered: false,
+            stands: None,
             shots: 1,
             sought: Sought {
                 vi: "tàu sân bay Mỹ, Biển Đỏ".into(),
@@ -5342,7 +5659,9 @@ mod tests {
                 level: Level::Middle,
                 early: false,
                 opens: false,
+                front: false,
                 steered: false,
+                stands: None,
                 shots: 1,
                 sought: Sought {
                     vi: vi.into(),
@@ -5395,6 +5714,7 @@ mod tests {
             en: "blue whale".into(),
         };
         let mut all = vec![open(1, "cộng đồng mạng", "ai đó"), open(2, "biển", "")];
+        all[0].task.front = true;
         steer(
             &mut all,
             gemini::Directed {
@@ -5771,7 +6091,7 @@ mod tests {
     fn a_paper_opens_it_whatever_was_answered() {
         let begun = |id: i32, seconds: f64| {
             let mut one = open(id, "cảng La Habana, tàu Mỹ", "");
-            one.task.early = true;
+            one.task.front = true;
             one.task.sought.seconds = seconds;
             one
         };
@@ -5788,6 +6108,11 @@ mod tests {
         assert_eq!(first(&all), [false, true]);
         paper_to_open(&mut all);
         assert_eq!(first(&all), [false, true]);
+        // After the opening there is none, whatever was thought of.
+        let mut all = vec![open(20, "cảng", "")];
+        all[0].task.sought.seconds = 6.0;
+        paper_to_open(&mut all);
+        assert_eq!(first(&all), [false]);
     }
 
     #[test]
@@ -5801,15 +6126,135 @@ mod tests {
     }
 
     #[test]
-    fn papers_before_videos_are_few_and_from_all_along() {
-        assert_eq!(spread(vec![1, 2, 3], 3), (vec![1, 2, 3], Vec::new()));
-        let (now, later) = spread((1..=12).collect::<Vec<_>>(), 5);
-        assert_eq!((now.len(), later.len()), (5, 7));
-        assert_eq!(now[..2], [1, 2], "how it opens");
-        assert!(now[4] >= 9, "{now:?}");
-        let mut all = [now, later].concat();
-        all.sort_unstable();
-        assert_eq!(all, (1..=12).collect::<Vec<_>>());
+    fn pages_of_papers_are_three_at_the_most() {
+        assert_eq!([20.0, 95.0, 300.0, 1200.0].map(pages_for), [1, 2, 3, 3]);
+    }
+
+    fn photo() -> Video {
+        let of = photograph(&still("p", "bến cảng")).expect("a photograph");
+        of.video
+    }
+
+    #[test]
+    fn no_words_are_up_for_longer_than_seven_seconds() {
+        let said = || {
+            Card::spoken(
+                "Ông nói hôm qua tại đây, mọi người đã dọn dẹp, dựng lại chợ, mở lại trường",
+            )
+        };
+        for seconds in [4.0, 7.0, 7.1, 13.9, 14.2, 20.0, 29.0] {
+            for photo in [None, Some(photo())] {
+                let laid = laid_out(said().expect("words"), said(), photo.as_ref(), seconds);
+                let each = seconds / laid.len() as f64;
+                assert!(each <= CARDS + 0.1, "{seconds} s in {} parts", laid.len());
+                // What is counted is what is shown.
+                let words = (laid.iter())
+                    .filter_map(|one| one.video.still.as_ref()?.card.as_ref())
+                    .count() as f64;
+                let counted = if photo.is_some() {
+                    of_words(seconds)
+                } else {
+                    seconds
+                };
+                assert!((words * each - counted).abs() < 0.1, "{seconds} s");
+            }
+        }
+        // Its own card first, then the photograph, then what is said by then.
+        let own = Card::Dates {
+            points: vec![("2020".into(), "mở".into()), ("2024".into(), "đóng".into())],
+        };
+        let laid = laid_out(own.clone(), said(), Some(&photo()), 20.0);
+        let cards: Vec<_> = (laid.iter())
+            .map(|one| {
+                one.video
+                    .still
+                    .as_ref()
+                    .and_then(|still| still.card.clone())
+            })
+            .collect();
+        assert_eq!(cards.len(), 3);
+        assert!(cards[1].is_none() && matches!(cards[2], Some(Card::Lines { .. })));
+    }
+
+    #[test]
+    fn what_stands_for_a_passage_is_looked_for_in_its_place() {
+        let mut one = open(1, "cắt quan hệ", "ai đó");
+        one.task.never = "bắt tay".into();
+        one.task.common = true;
+        one.near = Near::Kind;
+        stand_in(&mut one);
+        assert_eq!(one.task.sought.vi, "cắt quan hệ", "nothing stands for it");
+        one.plan.stand = Some(gemini::Stand {
+            idea: gemini::Idea {
+                see: "hai lãnh đạo bắt tay".into(),
+                vi: "A gặp B".into(),
+                en: "A meets B".into(),
+            },
+            who: "A".into(),
+            nation: "Nhật Bản".into(),
+            struck: true,
+        });
+        stand_in(&mut one);
+        assert_eq!(
+            (one.task.sought.vi.as_str(), one.task.who.as_str()),
+            ("A gặp B", "A")
+        );
+        assert!(one.task.never.is_empty() && !one.task.common && one.near == Near::Same);
+        assert_eq!(needed(&one.task).stands, Some(true));
+        // Struck through it is another picture, and neither words nor a page.
+        let mut chosen = Chosen {
+            details: Arc::new(Details::kept(photo())),
+            at: 0.0,
+            until: 0.0,
+            sure: true,
+            why: String::new(),
+        };
+        let before = chosen.details.video.id.clone();
+        struck(&mut chosen);
+        assert_ne!(chosen.details.video.id, before);
+        let mut came = Came::default();
+        came.add(6.0, &Settled::Found(chosen, Vec::new(), Vec::new()));
+        assert_eq!((came.photos, came.words), (6.0, 0.0));
+    }
+
+    #[test]
+    fn what_is_shown_by_what_is_counted() {
+        let one = |details: Details| Chosen {
+            details: Arc::new(details),
+            at: 0.0,
+            until: 0.0,
+            sure: true,
+            why: String::new(),
+        };
+        let words = || carded(Card::spoken("một hai ba bốn").expect("words"), None);
+        let page = Card::Page {
+            link: "https://bao.vn/a".into(),
+            quote: "một câu".into(),
+        };
+        let page = drawn_here(page, "Báo".into(), "Báo", "https://bao.vn/a");
+        let film = (*details("v", "")).clone();
+        let mut came = Came::default();
+        came.add(10.0, &Settled::Found(one(film), Vec::new(), Vec::new()));
+        came.add(8.0, &Settled::Found(one(page), Vec::new(), Vec::new()));
+        let more = vec![one(Details::kept(photo()))];
+        came.add(12.0, &Settled::Found(one(words()), more, Vec::new()));
+        came.add(2.0, &Settled::Nothing);
+        let is = Came {
+            moving: 10.0,
+            photos: 6.0,
+            pages: 8.0,
+            papers: 1,
+            words: 6.0,
+            nothing: 2.0,
+        };
+        assert_eq!(came, is);
+    }
+
+    #[test]
+    fn what_is_beside_the_wrong_thing_is_wrong_for_that_passage() {
+        let wrong = [(1, "a".to_owned(), 30.0)];
+        assert!(is_wrong(&wrong, 1, ("a", 24.0)) && !is_wrong(&wrong, 1, ("a", 41.0)));
+        assert!(!is_wrong(&wrong, 2, ("a", 30.0)) && !is_wrong(&wrong, 1, ("b", 30.0)));
     }
 
     #[test]

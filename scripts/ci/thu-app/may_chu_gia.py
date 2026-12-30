@@ -65,6 +65,8 @@ def files(folder, port):
             names = [
                 ("anh1.jpg", "Bộ trưởng Quốc phòng Nhật Bản tới Hà Nội"),
                 ("anh2.jpg", "Nhật Bản và Việt Nam hội đàm"),
+                ("anh4.jpg", "Lãnh đạo Nhật Bản và Việt Nam bắt tay"),
+                ("anh5.jpg", "Hội nghị thương mại Việt Nam Nhật Bản"),
                 ("anh3.jpg", "Ảnh bé tí"),
                 ("khong-co.jpg", "Ảnh đã gỡ"),
             ]
@@ -138,6 +140,11 @@ def gemini(port, log):
         films = sum("fileData" in part for part in parts)
         sheets = sum("inlineData" in part for part in parts)
         needed = [int(n) for n in re.findall(r"^CẢNH CẦN (\d+): ", question, re.M)]
+        # Those no film shows: one that a photograph says the same as, and one
+        # that comes to words in the end.
+        each = dict(re.findall(r"^CẢNH CẦN (\d+): (.*?)(?=^CẢNH CẦN |\Z)", question, re.M | re.S))
+        filmed = [n for n in needed if not re.search(UNSEEN, each.get(str(n), ""))]
+        posed = [n for n in needed if "chấm dứt" not in each.get(str(n), "") or "ĐỨNG THAY" in each[str(n)]]
         if "TRỌN BÀI:" in question:
             # The first passage is given another picture, and a paper.
             idea = lambda what: {"see": f"đoàn Nhật Bản {what}", "vi": f"đoàn Nhật Bản {what}", "en": "Japan delegation Vietnam"}
@@ -162,11 +169,12 @@ def gemini(port, log):
         if "CÁC ĐOẠN CẦN DỰNG:" in question:
             # One for a paper, one for a number; the others are for films.
             plans = []
-            for n, said in re.findall(r"^\[(\d+)\] \(\d+ giây\) (.*)$", question, re.M):
-                paper, number = "bốn mươi sáu" in said, "sáu mươi tỷ" in said
+            for n, said in re.findall(r"^\[(\d+)\] \(\d+ giây(?:, MỞ ĐẦU)?\) (.*)$", question, re.M):
+                paper, number, over = "bốn mươi sáu" in said, "sáu mươi tỷ" in said, "chấm dứt" in said
+                stand = {"see": "lãnh đạo hai nước bắt tay", "vi": "Nhật Bản Việt Nam bắt tay", "en": "Japan Vietnam handshake", "who": "", "nation": "", "cross": True}
                 plans.append({"n": int(n), "paper": "kim ngạch Việt Nam Nhật Bản" if paper else "", "want": "46 tỷ USD", "first": paper,
                               "card": "said" if number else "none", "lead": "Cả hai bên đều muốn đưa thương mại lên", "main": "60 tỷ đô la", "tail": "trong vài năm tới",
-                              "lines": [], "dates": [], "strong": number})
+                              "lines": [], "dates": [], "strong": number, **({"stand": stand} if over else {})})
             return "PLAN", plans
         if "Tấm ảnh này màu gì" in question:
             return "COLOUR", [{"colour": "red" if sheets else "none"}]
@@ -180,16 +188,18 @@ def gemini(port, log):
             return "TALES", [{"n": n, "news": n < 4} for n in (1, 2, 3, 4, 5)]
         if "CÁC ĐOẠN:" in question:
             # Two of them are told nowhere.
-            count = len(re.findall(r"^\[(\d+)\] ", question, re.M))
+            told = dict(re.findall(r"^\[(\d+)\] (.*)$", question, re.M))
+            count = len(told)
             tales = len(re.findall(r"^VIDEO \d+: ", question, re.M))
             return "MATCH", [
                 {"n": n, "video": 1 + n % tales, "from": f"00:{10 + 6 * (n % 6):02d}", "to": f"00:{20 + 6 * (n % 6):02d}", "near": 85}
                 for n in range(3, count + 1)
+                if not re.search(UNSEEN, told.get(str(n), ""))
             ]
         if "KHÚC ĐÃ BIẾT:" in question:
             count = len(re.findall(r"^\d+\. .*video: ", question, re.M))
             return "RECALL", [
-                {"n": n, "best": [{"piece": 1 + (n - 1) % count, "fit": 88, "right": True}]} for n in needed
+                {"n": n, "best": [{"piece": 1 + (n - 1) % count, "fit": 88, "right": True}]} for n in filmed
             ]
         if re.search(r"^NGUỒN 1:", question, re.M):
             most = re.findall(r"^NGUỒN (\d+):.*lấy tối đa (\d+)", question, re.M)
@@ -209,6 +219,7 @@ def gemini(port, log):
                 }
                 # Nothing shows the last of them: a photograph has to.
                 for n in (needed[:-1] if len(needed) > 1 else [])
+                if n in filmed
                 for k in range(2)
             ]
             # What was seen is told of all the same: it is what is known of
@@ -229,18 +240,18 @@ def gemini(port, log):
                             for k in range(4)
                         ],
                     }
-                    for n in needed
+                    for n in filmed
                 ]
             if stills:
                 return "SEEN PHOTOS", [
                     {
                         "n": n,
                         "best": [
-                            {"sheet": 1 + stills[0], "frame": k, "fit": 92 - k, "right": True, "clean": True, "nation": "Nhật Bản, Việt Nam", "as_seen": "hai đoàn"}
-                            for k in (1, 2)
+                            {"sheet": 1 + stills[0], "frame": 1 + (n + k) % 4, "fit": 92 - k, "right": True, "clean": True, "nation": "Nhật Bản, Việt Nam", "as_seen": "hai đoàn"}
+                            for k in range(4)
                         ],
                     }
-                    for n in needed
+                    for n in posed
                 ]
             return "SEEN", [
                 {
@@ -250,7 +261,7 @@ def gemini(port, log):
                         for k in range(4)
                     ],
                 }
-                for n in needed
+                for n in filmed
             ]
         if question.startswith("ĐỀ CHỌN ẢNH"):
             return "CHOOSE", [
@@ -264,10 +275,18 @@ def gemini(port, log):
             told = [part["text"] for part in parts if part.get("text", "").startswith("CẢNH DUYỆT")]
             films = ["Lấy từ" in one for one in told] + [False] * sheets
             left = WORDED["left"]
+            # The number has no photograph of its own: each is turned down once,
+            # and is right under the words after that.
+            seen = []
+            for one in told:
+                named = re.search(r"Lấy từ[^:]*: (.*)", one)
+                photo = ("sáu mươi tỷ" in one, named[1] if named else "")
+                seen.append(photo[0] and photo not in ONCE)
+                ONCE.add(photo)
             if any(films):
                 WORDED["left"] = max(0, left - 1)
             return "CHECK", [
-                {"n": n + 1, "as_seen": "hai đoàn", "reads": "", "named": "", "thing": "yes", "deed": "none", "fit": 80, "ok": not (n < len(told) and re.search(WRONG, told[n])), "logo": "top-right" if n == 0 else "none",
+                {"n": n + 1, "as_seen": "hai đoàn", "reads": "", "named": "", "thing": "yes", "deed": "none", "fit": 80, "ok": not (n < len(told) and (re.search(WRONG, told[n]) or seen[n])), "logo": "top-right" if n == 0 else "none",
                  "band": "bottom" if left and films[n] else "none", "size": 14 if left and films[n] else 0, "cuts": left > 1}
                 for n in range(sheets)
             ]
@@ -377,6 +396,9 @@ def gemini(port, log):
 BUSY = {"left": 0}
 # What is wrong in the test the app brings for the models of a shop.
 WRONG = "Su-35|Tokyo|cảnh quay thật|Quốc hội|phụt lửa|Hàn Quốc|container"
+# What is said of what no film shows; and the photographs turned down for one.
+UNSEEN = "sáu mươi tỷ|chấm dứt"
+ONCE = set()
 # Which picture is right for what is said there; none for the rest.
 RIGHT = {"SR-71": 1, "hạ cánh": 10, "Phi hành gia": 11, "màu xám": 9, "cánh quạt": 12, "đường ray": 6, "Quảng trường Đỏ": 2}
 # What the shop sells, and how many tokens of the key one of each takes.

@@ -60,6 +60,9 @@ pub enum Card {
         /// A day and what is on it.
         points: Vec<(String, String)>,
     },
+    /// Nothing written: a photograph of what is over, struck through. Two who
+    /// shake hands, for two who do not any more.
+    Struck {},
 }
 
 /// How many syllables are read in a second by someone who listens as well.
@@ -167,6 +170,7 @@ impl Card {
                 let fits = count >= 4 && long <= 170 && seconds >= TOP + GOES + least;
                 fits.then(|| self.clone())
             }
+            Card::Struck {} => Some(self.clone()),
             Card::Figure { over, figure } => Card::Said {
                 lead: over.clone(),
                 main: figure.clone(),
@@ -357,6 +361,43 @@ impl Card {
         }
     }
 
+    /// Lines of what is said on `count` cards, one after another: a few words
+    /// do not stand for a quarter of a minute. Any other card is itself.
+    pub fn split(self, count: usize) -> Vec<Card> {
+        let Card::Lines { head, mut lines } = self else {
+            return vec![self];
+        };
+        // As many lines as cards at the least: the longest in two.
+        while lines.len() < count {
+            let Some(at) = (0..lines.len())
+                .filter(|at| lines[*at].split_whitespace().count() > 1)
+                .max_by_key(|at| lines[*at].chars().count())
+            else {
+                break;
+            };
+            let words: Vec<String> = lines[at].split_whitespace().map(str::to_owned).collect();
+            let (one, other) = words.split_at(words.len().div_ceil(2));
+            lines[at] = one.join(" ");
+            lines.insert(at + 1, other.join(" "));
+        }
+        let (each, more) = (lines.len() / count.max(1), lines.len() % count.max(1));
+        let mut left = lines.into_iter();
+        (0..count.max(1))
+            .map(|nth| left.by_ref().take(each + usize::from(nth < more)).collect())
+            .filter(|lines: &Vec<String>| !lines.is_empty())
+            .map(|lines| Card::Lines {
+                head: head.clone(),
+                lines,
+            })
+            .collect()
+    }
+
+    /// Whether it is words drawn here: neither a page, which is a paper's own,
+    /// nor a photograph struck through.
+    pub fn is_words(&self) -> bool {
+        !matches!(self, Card::Page { .. } | Card::Struck {})
+    }
+
     /// Whether its words are those of `text`, but for a name put for a "they".
     pub fn words_of(&self, text: &str) -> bool {
         let said = crate::footage::heard(text);
@@ -371,6 +412,7 @@ impl Card {
     pub fn told(&self) -> String {
         match self {
             Card::Page { quote, .. } => quote.clone(),
+            Card::Struck {} => String::new(),
             Card::Said { lead, main, tail } => format!("{lead} {main} {tail}").trim().to_owned(),
             Card::Figure { over, figure } => format!("{over} {figure}"),
             Card::Lines { head, lines } => format!("{head} {}", lines.join(" ")),
@@ -612,6 +654,10 @@ pub fn film(
     };
     match card {
         Card::Page { link, quote } => paged(dirs, &mut film, (link, quote), seconds, lines, stop)?,
+        Card::Struck {} => {
+            let photo = photo.ok_or("there is no photograph to strike through")?;
+            struck(&mut film, photo, seconds, lines)?;
+        }
         _ => carded(&mut film, card, photo, seconds, lines)?,
     }
     Ok(film)
@@ -815,7 +861,7 @@ fn screens(card: &Card) -> Vec<Screen<'_>> {
         tail,
     };
     match card {
-        Card::Page { .. } => Vec::new(),
+        Card::Page { .. } | Card::Struck {} => Vec::new(),
         Card::Said { lead, main, tail } => vec![one(lead, main, tail)],
         Card::Figure { over, figure } => vec![one(over, figure, "")],
         Card::Lines { head, lines } => (lines.iter().enumerate())
@@ -971,6 +1017,75 @@ fn shade(file: &Path, (wide, high): (u32, u32)) -> Result<(), String> {
         }
     }
     kept(file, &pixels, (wide, high))
+}
+
+/// One stroke of a brush from `from` to `to`, `wide` across, round at its ends.
+fn stroke(size: (u32, u32), from: (f64, f64), to: (f64, f64), wide: f64) -> Vec<u8> {
+    /// Red, and light around it to be seen on what is dark or red itself.
+    const RED: [f64; 3] = [214.0, 24.0, 32.0];
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let long = dx * dx + dy * dy;
+    let edge = wide * 0.13;
+    let mut pixels = Vec::with_capacity((size.0 * size.1 * 4) as usize);
+    for y in 0..size.1 {
+        for x in 0..size.0 {
+            let (x, y) = (f64::from(x) + 0.5 - from.0, f64::from(y) + 0.5 - from.1);
+            let along = ((x * dx + y * dy) / long).clamp(0.0, 1.0);
+            let far = (x - along * dx).hypot(y - along * dy);
+            let red = (wide / 2.0 - far + 0.5).clamp(0.0, 1.0);
+            let there = (wide / 2.0 + edge - far + 0.5).clamp(0.0, 1.0);
+            let mixed = RED.map(|one| (one * red + 255.0 * (1.0 - red)).round() as u8);
+            pixels.extend([mixed[0], mixed[1], mixed[2], (there * 242.0).round() as u8]);
+        }
+    }
+    pixels
+}
+
+/// A photograph with the camera moving over it, seen for a moment as it is and
+/// then struck through, one stroke after the other.
+fn struck(film: &mut Film, photo: &Path, seconds: f64, lines: u32) -> Result<(), String> {
+    const FIRST: f64 = 0.9;
+    const SECOND: f64 = 1.25;
+    let size = crate::stock::size_of(photo).ok_or("the photograph will not open")?;
+    let high = lines / 2 * 2;
+    // As high as it is wide, in the middle.
+    let part = |of: f64| of * f64::from(high);
+    let side = (part(0.74) / 2.0) as u32 * 2;
+    let (near, far) = (part(0.07), f64::from(side) - part(0.07));
+    let at = (
+        (lines * 16 / 9 / 2 * 2) as i32 / 2 - side as i32 / 2,
+        high as i32 / 2 - side as i32 / 2,
+    );
+    let mut layers = Vec::new();
+    // In a short scene it comes sooner.
+    let soon = (seconds / 4.0).min(1.0);
+    for (nth, (from, to, when)) in [
+        ((near, near), (far, far), FIRST),
+        ((far, near), (near, far), SECOND),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let file = film.folder.join(format!("stroke{nth}.png"));
+        kept(
+            &file,
+            &stroke((side, side), from, to, part(0.075)),
+            (side, side),
+        )?;
+        layers.push(Layer {
+            file,
+            at,
+            from: when * soon,
+            until: None,
+            rise: 0,
+        });
+    }
+    film.inputs = vec!["-i".into(), photo.into()];
+    let frames = (seconds * f64::from(RATE)).ceil().max(1.0) as u64;
+    let moving = crate::footage::moving(&photo.to_string_lossy(), size, None, lines, frames);
+    let stack = stacked(film, &layers, seconds);
+    film.filter = format!("[0]{moving},hue=s=0.7,format=yuv444p[b0]{stack}format=yuv420p[out]");
+    Ok(())
 }
 
 fn carded(
@@ -1148,6 +1263,13 @@ pub fn browser() -> Option<PathBuf> {
 /// picture's there are to one.
 const PAGE: (u32, u32) = (1280, 4200);
 const DENSE: u32 = 2;
+/// How wide its text is at the most, in its own points: over all of a wide
+/// page the lines are too long to go near to.
+const COLUMN: u32 = 580;
+/// How much larger the words that are marked become at the least, and at the
+/// most. Marked and as small as before nobody reads them on a telephone: such
+/// a page is not shown.
+const NEARER: (f64, f64) = (1.4, 2.4);
 
 /// The page as it came with nothing of it that runs or is laid over the rest,
 /// and `quote` marked where `marked` says so.
@@ -1190,6 +1312,7 @@ fn sober(page: &str, link: &str, quote: &str, marked: bool) -> String {
         "<meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'nonce-concat'; frame-src 'none'\">\
          <base href=\"{}\"><style>html{{scroll-behavior:auto!important}}\
          *{{animation:none!important;transition:none!important}}\
+         h1,h2,h3,p{{max-width:{COLUMN}px!important}}\
          mark.concat{{background:#ffe14a!important;color:inherit!important}}</style>",
         link.replace(['"', '<', '>'], "")
     );
@@ -1456,6 +1579,33 @@ fn column(page: &Pixels, rows: (usize, usize), (left, right): (usize, usize)) ->
     (from, to)
 }
 
+/// What of a page is shown when the camera has come to the words marked in
+/// `boxes`: from where to where across it, and how much larger. None where it
+/// cannot come near.
+///
+/// The whole of the column goes with them, for no line to be cut; and where
+/// something wide stands over or under it, a picture or a table, only the lines
+/// about the words themselves.
+fn closer(page: &Pixels, boxes: &[(usize, usize, usize, usize)]) -> Option<((usize, usize), f64)> {
+    let (first, last) = (boxes.first()?, boxes.last()?);
+    let left = boxes.iter().map(|line| line.0).min()?;
+    let right = boxes.iter().map(|line| line.2).max()?;
+    let tall = boxes.iter().map(|line| line.3 - line.1).max()?;
+    let window = page.width * 9 / 16;
+    let ways = [window / 3, tall * 2, 0].map(|about| {
+        let rows = (
+            first.1.saturating_sub(about),
+            (last.3 + about).min(page.height),
+        );
+        let (from, to) = column(page, rows, (left, right));
+        let zoom = page.width as f64 / ((to - from) as f64 * 1.12 + 40.0);
+        ((from, to), zoom.min(NEARER.1))
+    });
+    let nearest = (ways.iter()).map(|(_, zoom)| *zoom).fold(0.0, f64::max);
+    // The most of what is about them that costs next to nothing of it.
+    (ways.into_iter()).find(|(_, zoom)| *zoom >= NEARER.0 && *zoom >= nearest * 0.9)
+}
+
 fn paged(
     dirs: &AppDirs,
     film: &mut Film,
@@ -1525,14 +1675,8 @@ fn paged(
     }
     let filter = layered(film, &ground, &layers, seconds);
     // Close enough to read, and no closer than shows the lines whole.
-    let left = boxes.iter().map(|line| line.0).min().unwrap_or(0);
-    let right = boxes.iter().map(|line| line.2).max().unwrap_or(plain.width);
-    // The lines above and below them are longer as often as not.
-    let near = window / 3;
-    let rows = (above.saturating_sub(near), (below + near).min(plain.height));
-    let (left, right) = column(&plain, rows, (left, right));
+    let ((left, right), zoom) = closer(&plain, &boxes).ok_or("the words cannot be gone near to")?;
     let wide = plain.width as f64;
-    let zoom = (wide / ((right - left) as f64 * 1.12 + 40.0)).clamp(1.0, 2.1);
     let half = window as f64 / zoom / 2.0;
     let x = ((left + right) as f64 / 2.0 - wide / zoom / 2.0).clamp(0.0, wide - wide / zoom);
     let y = ((middle - top) as f64 - half * 1.05).clamp(0.0, (end - top) as f64 - half * 2.0);
@@ -1566,7 +1710,7 @@ fn shots(
 ) -> Result<(PathBuf, PathBuf), String> {
     let folder = crate::stock::folder(dirs).join("thumbs");
     std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-    let mark = crate::media::fnv1a(format!("{link}\n{quote}").as_bytes());
+    let mark = crate::media::fnv1a(format!("{link}\n{quote}\n{COLUMN}").as_bytes());
     let place = |kind: &str| folder.join(format!("{mark:016x}.{kind}.png"));
     let (plain, marked) = (place("page"), place("mark"));
     if plain.is_file() && marked.is_file() {
@@ -1600,15 +1744,26 @@ fn shots(
     Ok((plain, marked))
 }
 
-/// Whether the words can be marked on the page: the page is photographed for
-/// it, which is what takes time, and kept.
+/// Whether the words can be marked on the page and gone near to: the page is
+/// photographed for it, which is what takes time, and kept.
 pub fn can_be_shown(dirs: &AppDirs, link: &str, quote: &str, stop: &AtomicBool) -> bool {
-    let told = shots(dirs, link, quote, stop)
-        .and_then(|(plain, marked)| Ok(marks(&opened(&plain)?, &opened(&marked)?)));
+    let told = shots(dirs, link, quote, stop).and_then(|(plain, marked)| {
+        let (mut plain, mut marked) = (opened(&plain)?, opened(&marked)?);
+        closed_up(&mut plain, &mut marked);
+        let boxes = marks(&plain, &marked);
+        let near = closer(&plain, &boxes);
+        Ok((boxes, near))
+    });
     match told {
         // Not more than there is room for: see [`paged`].
-        Ok(lines) if (lines.first().zip(lines.last())).is_some_and(|(a, b)| b.3 - a.1 < 900) => {
-            true
+        Ok((lines, near))
+            if (lines.first().zip(lines.last())).is_some_and(|(a, b)| b.3 - a.1 < 900) =>
+        {
+            match near {
+                Some((_, zoom)) => log::info!("footage: {link} is gone near to, {zoom:.2} times"),
+                None => log::info!("footage: the words cannot be gone near to on {link}"),
+            }
+            near.is_some()
         }
         Ok(_) => {
             log::info!("footage: the words are not on the page {link}");
@@ -1677,6 +1832,55 @@ mod tests {
             from.abs_diff(120) <= 2 && to.abs_diff(420) <= 2,
             "{from} {to}"
         );
+    }
+
+    #[test]
+    fn words_that_are_marked_are_gone_near_to_or_the_page_is_not_shown() {
+        // The words, among lines of a column and under a picture wider than it.
+        let words = [(300, 600, 900, 640)];
+        let lines = |to: usize| {
+            [
+                ((300, 540), (to, 570)),
+                ((300, 600), (to, 640)),
+                ((300, 670), (to, 700)),
+            ]
+        };
+        let (_, zoom) = closer(&page((2560, 1600), &lines(1700)), &words).expect("near");
+        assert!((1.5..1.7).contains(&zoom), "{zoom}");
+        let mut under = lines(1700).to_vec();
+        under.push(((100, 200), (2500, 500)));
+        let ((from, to), zoom) = closer(&page((2560, 1600), &under), &words).expect("near");
+        assert!(zoom >= NEARER.0 && from.abs_diff(300) <= 2 && to.abs_diff(1700) <= 2);
+        // Lines over all of the page: no nearer than it is, and not shown.
+        assert!(closer(&page((2560, 1600), &lines(2500)), &words).is_none());
+        assert!(closer(&page((2560, 1600), &lines(1700)), &[]).is_none());
+    }
+
+    #[test]
+    fn a_long_passage_is_told_on_several_cards_and_none_of_it_twice() {
+        let text = "Ông nói hôm qua tại đây, mọi người đã cùng nhau dọn dẹp, sửa nhà, dựng lại chợ, mở lại trường";
+        let cards = Card::spoken(text).expect("words").split(2);
+        assert_eq!(cards.len(), 2);
+        let told: Vec<String> = cards.iter().map(Card::told).collect();
+        let words = |text: &str| crate::footage::heard(&text.replace('…', " "));
+        assert_eq!(words(&told.join(" ")), words(text));
+        let few = Card::lined(vec!["một hai ba bốn năm".into()]).expect("one line");
+        assert_eq!(few.split(3).len(), 3);
+        assert!(cards.iter().all(Card::is_words) && !Card::Struck {}.is_words());
+        // It is kept in a project, and read again.
+        let held = serde_json::to_string(&Card::Struck {}).expect("written");
+        assert_eq!(
+            serde_json::from_str::<Card>(&held).ok(),
+            Some(Card::Struck {})
+        );
+    }
+
+    #[test]
+    fn a_stroke_goes_from_corner_to_corner() {
+        let pixels = stroke((100, 100), (10.0, 10.0), (90.0, 90.0), 12.0);
+        let at = |x: usize, y: usize| &pixels[(y * 100 + x) * 4..][..4];
+        assert!(at(50, 50)[0] > 200 && at(50, 50)[1] < 60 && at(50, 50)[3] > 230);
+        assert_eq!(at(90, 10)[3], 0);
     }
 
     #[test]
@@ -1833,6 +2037,30 @@ mod tests {
                 "{lines:?}"
             );
             println!("{lines:?}");
+        }
+    }
+
+    /// `CONCAT_PAGES` is a file of them, a line each: the link, a tab, and
+    /// words that are there. What was photographed is kept in `CONCAT_CARDS`.
+    #[test]
+    #[ignore = "needs a browser and the network"]
+    fn real_pages_are_gone_near_to() {
+        let folder = PathBuf::from(std::env::var("CONCAT_CARDS").expect("a folder"));
+        let dirs = AppDirs {
+            config: folder.join("config"),
+            data: folder.join("data"),
+        };
+        let all = std::fs::read_to_string(std::env::var("CONCAT_PAGES").expect("pages"));
+        for line in all.expect("read").lines() {
+            let (link, quote) = line.split_once('\t').expect("a tab");
+            let stop = AtomicBool::new(false);
+            let near = shots(&dirs, link, quote, &stop).and_then(|(plain, marked)| {
+                let (mut plain, mut marked) = (opened(&plain)?, opened(&marked)?);
+                closed_up(&mut plain, &mut marked);
+                let boxes = marks(&plain, &marked);
+                Ok((boxes.len(), closer(&plain, &boxes)))
+            });
+            println!("{near:?} {link}");
         }
     }
 }

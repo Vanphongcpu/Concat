@@ -48,7 +48,9 @@ TABLE = (
     "Kim ngạch thương mại giữa hai nước năm nay đã vượt bốn mươi sáu tỷ đô la Mỹ, cao nhất từ trước tới nay, theo ngành hải quan. | "
     "kim ngạch Việt Nam Nhật Bản | Vietnam Japan trade | SỰ KIỆN\n"
     "Cả hai bên đều muốn đưa con số ấy lên sáu mươi tỷ đô la trong vài năm tới. | "
-    "thương mại Việt Nam Nhật Bản | Vietnam Japan trade | SỰ KIỆN"
+    "thương mại Việt Nam Nhật Bản | Vietnam Japan trade | SỰ KIỆN\n"
+    "Trong khi đó, bản thỏa thuận cũ giữa hai bên từ thập niên trước thì nay đã chính thức chấm dứt hẳn. | "
+    "chấm dứt thỏa thuận cũ | old agreement ended | SỰ KIỆN"
 )
 SETTINGS = {
     "pixabayKey": "khoa-thu",
@@ -322,6 +324,8 @@ def media(cutter, folder):
         ["-f", "lavfi", "-i", "mandelbrot=s=3000x2000", "-frames:v", "1", "-q:v", "2", "anh1.jpg"],
         ["-f", "lavfi", "-i", "mandelbrot=s=1200x1700:start_scale=1", "-frames:v", "1", "-q:v", "2", "anh2.jpg"],
         ["-f", "lavfi", "-i", "mandelbrot=s=640x400", "-frames:v", "1", "anh3.jpg"],
+        ["-f", "lavfi", "-i", "sierpinski=s=2400x1600", "-frames:v", "1", "-q:v", "2", "anh4.jpg"],
+        ["-f", "lavfi", "-i", "color=c=#208050:s=2400x1600,drawgrid=w=400:h=400:t=60:c=white", "-frames:v", "1", "-q:v", "2", "anh5.jpg"],
     ]
     for args in makes:
         begun = time.time()
@@ -550,10 +554,16 @@ def main():
             check("questions are passed on as OpenAi has them" in text, "khóa trung gian được hỏi đúng kiểu shop hướng dẫn")
             check(re.search(r" gemini-3\.8-flash: \d+ questions, \d+ tokens read", text) and "in all $" in text, "có đếm token và tiền Gemini")
             check(re.search(r"passage \d+: a paper, ", text) and re.search(r"s of Page", text), "có trang báo bôi vàng")
-            for kind, at in (("Tấm chữ", 3), ("127.0.0.1", 5)):
-                made = next((table / "footage").glob(f"{kind}*.mp4"), None)
-                if check(made, f"có tệp {kind}"):
-                    subprocess.run([cutter, "-y", "-loglevel", "error", "-ss", str(at), "-i", made, "-frames:v", "1", out / f"5-{'chu' if at == 3 else 'bao'}.png"], check=False)
+            near = [float(one) for one in re.findall(r"is gone near to, ([\d.]+) times", text)]
+            check(near and min(near) >= 1.4, f"trang báo lại gần câu bôi vàng {near} lần")
+            check(re.search(r"looked for by what says the same", text) and re.search(r"s of Struck", text), "câu không quay được: ảnh nói cùng ý, gạch chéo đỏ")
+            shares(text, 1)
+            struck = [file for file in (table / "footage").glob("*.mp4") if re.search(r" \[b\w{10} ", file.name) and not file.name.startswith(("Tấm chữ", "127.0.0.1"))]
+            for kind, at, made in (("chu", 3, next((table / "footage").glob("Tấm chữ*.mp4"), None)),
+                                   ("bao", 5, next((table / "footage").glob("127.0.0.1*.mp4"), None)),
+                                   ("gach-cheo", 3, next(iter(struck), None))):
+                if check(made, f"có tệp cảnh {kind}"):
+                    subprocess.run([cutter, "-y", "-loglevel", "error", "-ss", str(at), "-i", made, "-frames:v", "1", out / f"5-{kind}.png"], check=False)
             journal(text)
 
         shop_days(screen, exe, work / "bai-ba", out, logs, config)
@@ -630,6 +640,20 @@ def shop_days(screen, exe, where, out, logs, config):
     journal(read(newest(logs)))
 
 
+def shares(text, most):
+    """How much is shown by what, as the app counts it; no words for long, and
+    pages of papers few."""
+    told = re.findall(r"shown by video ([\d.]+) %, photographs ([\d.]+) %, (\d+) pages ([\d.]+) %, words ([\d.]+) %, nothing ([\d.]+) %", text)
+    if not check(told, "nhật ký ghi tỷ lệ video, ảnh, trang báo, tấm chữ"):
+        return None
+    video, photos, pages, _, words, _ = told[-1]
+    say(f"    video {video} %, ảnh {photos} %, {pages} trang báo, tấm chữ {words} %")
+    check(int(pages) <= most, f"{pages} trang báo, tối đa {most}")
+    long = [float(one) for one in re.findall(r"drawn here, ([\d.]+) s of (?:Said|Figure|Lines|Dates)", text)]
+    check(all(one <= 7.3 for one in long), f"tấm chữ không quá 7 giây: {sorted(long)[-3:]}")
+    return float(video), float(photos), float(words)
+
+
 def bad_day(screen, exe, work, out, logs, config, minutes):
     """More than thirty passages, a shop's key and no other, its first model
     mute for good and the second one now and then."""
@@ -650,7 +674,7 @@ def bad_day(screen, exe, work, out, logs, config, minutes):
     run(screen, exe, where, out, logs, minutes, "-bai-dai", script)
     text = read(newest(logs))
     count = len(set(re.findall(r"passage (\d+): [A-Z][a-z]+, ", text)))
-    placed = len(set(re.findall(r"passage (\d+): (?:\S+ at |a library's film|drawn here|a paper,)", text)))
+    placed = len(set(re.findall(r"passage (\d+): (?:\S+ at |a library's film|drawn here|a photograph alone|a paper,)", text)))
     mute = len(re.findall(r"gave nothing in \d{2,3} s", text))
     check(count > 30, f"bài có {count} đoạn")
     check(mute >= 3, f"shop im {mute} lần")
@@ -666,9 +690,10 @@ def bad_day(screen, exe, work, out, logs, config, minutes):
     check(re.search(r"gave nothing in (?:4[6-9]|[5-9]\d) s, Heavy: Offline", text), "bài thử có đúng kiểu rớt dây giữa chừng ở câu lập kế hoạch")
     check("nothing is to be drawn" not in text, "rớt dây thì hỏi model sau, kế hoạch trang báo và thẻ chữ không mất")
     check(re.search(r"passage \d+: a paper, ", text), "bài dài vẫn có trang báo")
+    shares(text, 3)
     check("nothing will do" not in text, "không đoạn nào bị bỏ trống")
     check(placed >= count * 0.8, f"{placed}/{count} đoạn có cảnh, không dừng giữa chừng")
-    for line in re.findall(r"^.*(?:gave nothing in|planned by|come first by|scenes at once were|pages and words:).*$", text, re.M)[:40]:
+    for line in re.findall(r"^.*(?:gave nothing in|planned by|come first by|scenes at once were|shown by|words:).*$", text, re.M)[:40]:
         say("    " + line[:170])
 
 
@@ -695,7 +720,7 @@ def follow(screen, child, out, logs, begun, minutes):
         # Whoever is asked is slow on purpose: the app is waiting, not done.
         if now != before or may_chu_gia.SLOW["now"] or may_chu_gia.MUTE["now"]:
             quiet, before = time.time(), now
-        settled = len(set(re.findall(r"passage (\d+): (?:\S+ at |a library's film|drawn here|a paper,)", text)))
+        settled = len(set(re.findall(r"passage (\d+): (?:\S+ at |a library's film|drawn here|a photograph alone|a paper,)", text)))
         if nth == 12:
             screen.picture(out / "3-dang-tim.png")
         if settled and time.time() - quiet > 35:

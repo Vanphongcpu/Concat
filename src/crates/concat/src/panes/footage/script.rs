@@ -116,6 +116,8 @@ const EARLY: usize = 10;
 /// How many seconds at the beginning are to move: a photograph or words there
 /// only where nothing else was found.
 const OPENS: f64 = 20.0;
+/// And within how many the news is told that a paper may bear out.
+const FRONT: f64 = 45.0;
 /// How many of YouTube's are offered for a passage in one language.
 const OFFERED: usize = 10;
 
@@ -225,12 +227,36 @@ impl Passage {
         self.seconds / (1 + self.more.len()) as f64
     }
 
-    /// Whether it is shown by a page of a paper, or words drawn here.
-    fn is_words(&self) -> bool {
-        self.picked.is_some()
-            && (self.details.as_ref())
-                .and_then(|details| details.video.still.as_ref())
-                .is_some_and(|still| still.card.is_some())
+    /// Adds what it is shown by to what there `had` been before a run.
+    fn count(&self, had: &mut Had) {
+        use concat_host::drawn::Card;
+        let first = match (&self.picked, &self.details) {
+            (None, _) => return,
+            (Some(Find::Stock(item)), _) => {
+                if item.kind != concat_host::stock::Kind::Photo {
+                    had.moving += self.seconds;
+                }
+                return;
+            }
+            (_, details) => details,
+        };
+        for details in first
+            .iter()
+            .chain(self.more.iter().map(|shot| &shot.details))
+        {
+            match details.video.still.as_ref().map(|still| &still.card) {
+                None => had.moving += self.each(),
+                Some(Some(Card::Page { .. })) => {
+                    had.pages += 1;
+                    had.drawn.insert(self.id);
+                }
+                Some(Some(card)) if card.is_words() => {
+                    had.words += self.each();
+                    had.drawn.insert(self.id);
+                }
+                Some(_) => {}
+            }
+        }
     }
 
     /// The videos picked and how much of each is used.
@@ -1095,7 +1121,9 @@ impl FootagePane {
                 level: passage.level,
                 early: nth < EARLY,
                 opens: begins < OPENS,
+                front: nth < EARLY && begins < FRONT,
                 steered: false,
+                stands: None,
                 shots: shots(passage.seconds),
                 sought,
                 videos,
@@ -1115,10 +1143,7 @@ impl FootagePane {
         asker.tube = true;
         for passage in &self.script.passages {
             asker.told += passage.seconds;
-            if passage.is_words() {
-                asker.worded.0.insert(passage.id);
-                asker.worded.1 += passage.seconds;
-            }
+            passage.count(&mut asker.had);
         }
         // What the whole is about: enough of its opening to say.
         let whole: Vec<&str> = (self.script.passages.iter())
@@ -1490,7 +1515,7 @@ impl FootagePane {
             photos: self.script.photos,
             stills: STILLS[stills_of(studio)],
             told: 0.0,
-            worded: (HashSet::new(), 0.0),
+            had: Had::default(),
             kit: None,
             shut: HashSet::new(),
             seen: HashSet::new(),
@@ -1999,6 +2024,16 @@ pub(super) fn gemini_words(trouble: &gemini::Trouble) -> String {
     }
 }
 
+/// What a narration is shown by before a run: which passages by pages and
+/// words, how many pages those are, and how many seconds are words and move.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Had {
+    pub drawn: HashSet<i32>,
+    pub pages: usize,
+    pub words: f64,
+    pub moving: f64,
+}
+
 /// Asks every shelf there is for one passage after another.
 #[derive(Clone)]
 pub(super) struct Asker {
@@ -2038,10 +2073,9 @@ pub(super) struct Asker {
     photos: bool,
     /// How much of the narration may be shown by photographs, `0..=1`.
     pub(super) stills: f64,
-    /// How long all that is said is, and what of it is shown by pages and
-    /// words already: which passages, and for how long.
+    /// How long all that is said is, and what of it is shown already.
     pub(super) told: f64,
-    pub(super) worded: (HashSet<i32>, f64),
+    pub(super) had: Had,
     pub(super) kit: Option<footage::Kit>,
     /// The shelves that turned a search away: left alone for the rest.
     shut: HashSet<&'static str>,

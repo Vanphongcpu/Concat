@@ -3438,6 +3438,7 @@ mod tests {
                     quote: std::env::var("CONCAT_QUOTE").unwrap_or_default(),
                 },
             ),
+            ("gach", 6.0, Card::Struck {}),
         ];
         // Over `CONCAT_PHOTO` where there is one, and on paper as well.
         let photo = std::env::var("CONCAT_PHOTO").unwrap_or_default();
@@ -3450,6 +3451,8 @@ mod tests {
         let ways: Vec<_> = ways
             .filter(|(name, _, _, photo)| !name.ends_with("-anh") || !photo.is_empty())
             .filter(|(name, ..)| !name.starts_with("bao") || name == "bao" && page)
+            // Nothing is struck through but a photograph.
+            .filter(|(name, ..)| name != "gach")
             .collect();
         std::thread::scope(|scope| {
             for (name, length, card, photo) in &ways {
