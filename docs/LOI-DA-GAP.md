@@ -119,6 +119,9 @@ trả lời; model có nhận ra hay không thì phải đo trên bài thật.
 - Shop chậm cả buổi thì cứ 2 phút app lại hỏi lại model chậm và chờ thêm 90 giây. Từ bản 27: chậm liền nhiều lần thì nghỉ 2, 4, 8 rồi 15 phút;
   mọi model cùng nghỉ thì hỏi con sắp hết nghỉ trước; trả lời được một câu thì tính lại từ đầu. Con im một lần thì hỏi
   ngay con kế tiếp, kể cả con đó đang nghỉ, rồi mới quay lại (trước đó app hỏi con im hai lần liền, phí 90 giây mỗi lần).
+- (Có từ bản 27, sửa ở bản 31) Giờ nghỉ 2, 4, 8, 15 phút không tăng khi mọi model cùng nghỉ: app vẫn phải hỏi con đang nghỉ, mà lần im đó lại không
+  được đếm. Im 5 lần chỉ tính là 2, nên cứ 4 phút lại chờ thêm 90 giây; bài 80 đoạn quá 30 phút. Nay đếm theo lúc bắt đầu hỏi: hỏi cùng lúc thì tính một
+  lần, hỏi sau đó thì tính thêm. Bài thử quá giờ thì tìm chỗ phí, đừng nới trần.
 - Lời đọc bị chia lúc AI không trả lời thì đoạn nào cũng trống phần "cần thấy gì", và cứ trống mãi ở các lần bấm tiếp. Từ bản 27: bấm tiếp thì
   hỏi AI cho riêng những đoạn trống. Bảng người dùng tự dán thì không đụng vào.
 - Toàn báo và chữ khi bài dừng giữa chừng: 9/39 đoạn lấy báo trước khi tìm video. Từ bản 27: trước khi tìm video chỉ lấy báo cho 1/7 số đoạn, hai đoạn

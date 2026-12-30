@@ -728,28 +728,34 @@ fn rests(key: &str, model: &str) -> bool {
 
 /// How often a model was slow one time after another, by whose key: a shop
 /// has bad hours, and each asking then is a minute and a half for nothing.
-static SLOWED: std::sync::Mutex<Vec<(u64, &'static str, u32)>> = std::sync::Mutex::new(Vec::new());
+/// With when that was last counted.
+static SLOWED: std::sync::Mutex<Vec<(u64, &'static str, u32, std::time::Instant)>> =
+    std::sync::Mutex::new(Vec::new());
 
 /// How long one that was slow again is left alone: two minutes at first, and
-/// twice as long each time after, up to a quarter of an hour.
-fn slowed(key: &str, model: &'static str) -> u64 {
+/// twice as long each time after, up to a quarter of an hour. `begun` is when
+/// it was asked.
+fn slowed(key: &str, model: &'static str, begun: std::time::Instant) -> u64 {
     let of = crate::media::fnv1a(key.as_bytes());
     let mut held = SLOWED
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let times = match held
         .iter_mut()
-        .find(|(k, name, _)| *k == of && *name == model)
+        .find(|(k, name, ..)| *k == of && *name == model)
     {
-        Some((_, _, times)) => {
-            // Several asked together and slow together are slow once.
-            if !rests(key, model) {
+        Some((_, _, times, counted)) => {
+            // Several asked together and slow together are slow once. That it
+            // is left alone just now says nothing of that: where all of them
+            // are, it is asked all the same, and five times mute was two.
+            if begun >= *counted {
                 *times += 1;
+                *counted = std::time::Instant::now();
             }
             *times
         }
         None => {
-            held.push((of, model, 1));
+            held.push((of, model, 1, std::time::Instant::now()));
             1
         }
     };
@@ -761,7 +767,7 @@ fn answers_again(key: &str, model: &str) {
     SLOWED
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .retain(|(k, name, _)| !(*k == of && *name == model));
+        .retain(|(k, name, ..)| !(*k == of && *name == model));
 }
 
 /// Until when a model is left alone, where it is.
@@ -1415,7 +1421,7 @@ fn answered_by<T>(
                     // Held against others, and asked alone: slow is an answer.
                     Trouble::Busy if slow && relayed && models.len() == 1 => {}
                     Trouble::Busy if slow && relayed => {
-                        let long = slowed(&key.secret, name);
+                        let long = slowed(&key.secret, name, begun);
                         rest(&key.secret, name, long);
                         if waits.len() == 4 && !again.contains(&name) {
                             again.push(name);
@@ -6397,18 +6403,23 @@ mod tests {
     #[test]
     fn one_slow_time_after_time_is_left_alone_for_longer() {
         let key = "shop-slow";
-        assert_eq!(slowed(key, RELAYED[0]), 120);
-        assert_eq!(slowed(key, RELAYED[0]), 240);
+        let now = std::time::Instant::now;
+        let together = now();
+        assert_eq!(slowed(key, RELAYED[0], together), 120);
+        assert_eq!(slowed(key, RELAYED[0], together), 120, "slow once");
+        assert_eq!(slowed(key, RELAYED[0], now()), 240);
+        // Left alone and asked all the same, there being nobody else.
         rest(key, RELAYED[0], 60);
-        assert_eq!(slowed(key, RELAYED[0]), 240, "asked together, slow once");
+        assert_eq!(slowed(key, RELAYED[0], now()), 480, "slow once more");
         rest(key, RELAYED[1], 30);
         assert!(rests_until(key, RELAYED[1]) < rests_until(key, RELAYED[0]));
         assert_eq!(rests_until(key, "another"), None);
         for _ in 0..9 {
-            assert!(slowed("shop-slower", RELAYED[0]) <= 900);
+            assert!(slowed("shop-slower", RELAYED[0], now()) <= 900);
         }
+        assert_eq!(slowed("shop-slower", RELAYED[0], now()), 900);
         answers_again(key, RELAYED[0]);
-        assert_eq!(slowed(key, RELAYED[0]), 120);
+        assert_eq!(slowed(key, RELAYED[0], now()), 120);
     }
 
     #[test]
