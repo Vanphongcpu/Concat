@@ -5750,7 +5750,7 @@ mod tests {
     #[test]
     fn a_scene_of_two_things_comes_back_as_two() {
         const TWO: &str = "Nước A điều tàu sân bay tới vùng biển B, đồng thời tăng cường hệ thống phòng \
-            không tại các căn cứ quân sự.\nGiá dầu thế giới tăng vọt chỉ sau một đêm ở mọi nơi.";
+            không tại các căn cứ quân sự.\nGiá dầu thế giới tăng vọt chỉ sau một đêm ở mọi nơi trên toàn cầu.";
         let entry = |then: Value| {
             says(json!([
                 {"n": 1, "topic": 1, "see": "tàu sân bay ngoài khơi", "who": "", "kind": "event", "then": then},
