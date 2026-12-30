@@ -562,10 +562,27 @@ struct Must {
     nation: String,
 }
 
+impl Open {
+    /// How near it is said to be: what names somebody is of them however late
+    /// it was found, and no mere picture of the kind.
+    fn told_near(&self) -> Near {
+        if self.near == Near::Kind && !self.must.who.is_empty() {
+            Near::Akin
+        } else {
+            self.near
+        }
+    }
+}
+
 impl Must {
     fn of(task: &Task) -> Must {
         Must {
-            who: task.who.trim().to_owned(),
+            // Of a kind of thing other words may say it better.
+            who: if (task.who.split(',')).any(own_name) {
+                task.who.trim().to_owned()
+            } else {
+                String::new()
+            },
             nation: task.nation.trim().to_owned(),
         }
     }
@@ -589,6 +606,18 @@ impl Must {
             task.nation.clone_from(&self.nation);
         }
     }
+}
+
+/// Whether `name` is somebody's or something's own and no kind of thing: it has
+/// a capital in it past its first word, or is one word with one, and is not a
+/// country alone.
+fn own_name(name: &str) -> bool {
+    let words: Vec<&str> = name.split_whitespace().collect();
+    let capital = |word: &&str| word.chars().next().is_some_and(char::is_uppercase);
+    let capitals = words.iter().filter(|word| capital(word)).count();
+    let own =
+        capitals >= 2 || words.iter().skip(1).any(|word| capital(&word)) || capitals == words.len();
+    own && !words.is_empty() && script::nations(name).is_empty()
 }
 
 /// A passage still without a scene.
@@ -2732,12 +2761,7 @@ impl Sieve<'_> {
                 }
             };
             for (one, words) in few.iter_mut().zip(words) {
-                // One that names somebody is still of them.
-                one.near = if near == Near::Kind && !one.must.who.is_empty() {
-                    Near::Akin
-                } else {
-                    near
-                };
+                one.near = near;
                 one.task.common |= near == Near::Kind && one.task.sort == Sort::Thing;
                 if words.vi.is_empty() && words.en.is_empty() {
                     continue;
@@ -5779,7 +5803,7 @@ fn weigh(open: &Open, fit: &gemini::Fit, source: &Source, spot: Option<Spot>) ->
                 worth -= 8;
                 why = format!("{why} · {}", tf("footage.fitSmall", &[&size.0, &size.1]));
             }
-            match open.near {
+            match open.told_near() {
                 Near::Same => {}
                 Near::Akin => why = format!("{why} · {}", t("footage.fitAkin")),
                 Near::Kind => why = format!("{why} · {}", t("footage.fitKind")),
@@ -5833,7 +5857,7 @@ fn weigh(open: &Open, fit: &gemini::Fit, source: &Source, spot: Option<Spot>) ->
             if until > 0.0 {
                 worth += 6;
             }
-            match open.near {
+            match open.told_near() {
                 Near::Same => {}
                 Near::Akin => why = format!("{why} · {}", t("footage.fitAkin")),
                 Near::Kind => why = format!("{why} · {}", t("footage.fitKind")),
@@ -6272,6 +6296,17 @@ mod tests {
         one.must.hold(&mut one.task);
         assert_eq!(one.task.who, "Marco Rubio, Mar-a-Lago");
         assert!(one.must.told().contains("Hoa Kỳ"));
+        // What is said is no name, nor is a country: other words may do.
+        for (name, own) in [
+            ("chấm dứt", false),
+            ("Việt Nam Nhật Bản", false),
+            ("Tàu ngầm", false),
+            ("Kursk", true),
+            ("tàu Kursk", true),
+            ("Marco Rubio", true),
+        ] {
+            assert_eq!(own_name(name), own, "{name}");
+        }
         // What names nobody may be shown by whatever says it.
         one.must = Must::default();
         one.task.who = "chợ Bến Thành".into();

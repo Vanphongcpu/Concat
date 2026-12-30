@@ -121,6 +121,8 @@ trả lời; model có nhận ra hay không thì phải đo trên bài thật.
   riêng và trả lại sau mỗi lần đổi từ (`Must::hold`).
 - AI thường sai mà tự tin thì không ai xem lại: chỉ cảnh "còn ngờ" mới tới model việc khó. Nay cảnh có tên người, nơi đều được soát lại.
 - Bài thử báo đạt khi 81 % là tấm chữ: hàm đo chỉ xem số trang báo và độ dài từng tấm. Điều không đo được phải ghi là không đo, đừng để lẫn vào chữ "đạt".
+- Khóa "người bắt buộc" lúc đầu khóa cả chữ thường ("chấm dứt", "kim ngạch"). Chỉ tên riêng mới khóa (`own_name`). Bài thử giả cũng phải theo luật mới: ảnh mẫu gạch chéo là lãnh đạo
+  Việt Nam nên bị app bỏ đúng luật, bài thử báo hỏng.
 - `rustfmt lib.rs` định dạng luôn mọi tệp con: xem `git status` ngay sau khi chạy, trả lại tệp không sửa.
 
 ## Chờ và chọn model

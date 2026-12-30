@@ -173,7 +173,8 @@ def gemini(port, log):
             plans = []
             for n, said in re.findall(r"^\[(\d+)\] \(\d+ giây(?:, MỞ ĐẦU)?\) (.*)$", question, re.M):
                 paper, number, over = "bốn mươi sáu" in said, "sáu mươi tỷ" in said, "chấm dứt" in said
-                stand = {"see": "lãnh đạo hai nước bắt tay", "vi": "Nhật Bản Việt Nam bắt tay", "en": "Japan Vietnam handshake", "who": "", "nation": "", "cross": True}
+                # Not of Vietnam: nothing of its is ever struck through.
+                stand = {"see": "lãnh đạo hai nước bắt tay", "vi": "Nhật Bản Hoa Kỳ bắt tay", "en": "Japan United States handshake", "who": "", "nation": "", "cross": True}
                 plans.append({"n": int(n), "paper": "kim ngạch Việt Nam Nhật Bản" if paper else "", "want": "46 tỷ USD", "first": paper,
                               "card": "said" if number else "none", "lead": "Cả hai bên đều muốn đưa thương mại lên", "main": "60 tỷ đô la", "tail": "trong vài năm tới",
                               "lines": [], "dates": [], "strong": number, **({"stand": stand} if over else {})})
