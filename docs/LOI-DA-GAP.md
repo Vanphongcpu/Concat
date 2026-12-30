@@ -95,6 +95,8 @@ trả lời; model có nhận ra hay không thì phải đo trên bài thật.
 - Hình không rõ nơi, thiếu thứ được nhắc mà vẫn 75 đến 85 điểm: câu soát không có mục nào hỏi "thiếu gì". Nay có `lacks`.
 - Video bị loại ở 65 điểm, 23 giây sau lại nhận chỗ khác của chính nó. Nay chỗ sai kéo theo 10 giây quanh nó, hai lần sai thì bỏ cả video cho đoạn đó.
 - AI trả lời "không có" vào ô hình thay thế: app coi chữ "không có" là một hình cần tìm. Ô tùy chọn nào AI điền cũng phải lọc các câu trả lời kiểu này.
+- Dịch mã trong lúc bài thử trọn app đang chạy: máy cạn bộ nhớ, cửa sổ app đứng 37 giây, bài thử báo hỏng oan. Máy 16 GB thì hai việc này phải lần lượt.
+- Ảnh giả trong bài thử vẽ bằng máy: AI nhìn hình có sẵn trong app thấy không giống lời thì loại, đúng việc của nó. Ảnh để thử phải là ảnh thật của thứ cần thử.
 - Tệp môi trường đặt biến một chữ (`S`) đè lên biến của lệnh đang chạy, bài thử tìm nhầm thư mục. Đặt tên biến dài và riêng.
 
 ## Chờ và chọn model
