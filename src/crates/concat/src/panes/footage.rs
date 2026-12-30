@@ -1149,14 +1149,14 @@ impl FootagePane {
                 };
                 let (cancel, job) = (Arc::clone(&cancel), job.clone());
                 Box::new(move || {
-                    in_turn(&cancel, || {
+                    in_turn(&cancel, false, || {
                         get_item(&dirs, &item, lines, small, &cancel, &job)
                     })
                 })
             } else if let Some((scene, details)) = self.cut_of(card) {
                 let (cancel, job) = (Arc::clone(&cancel), job.clone());
                 Box::new(move || {
-                    in_turn(&cancel, || {
+                    in_turn(&cancel, false, || {
                         get_scene(&dirs, &details, &scene, lines, &cancel, &job)
                     })
                 })
@@ -1727,24 +1727,37 @@ fn abreast() -> usize {
 }
 
 /// Runs `work` once fewer than [`abreast`] others are, unless it was
-/// stopped before its turn came.
-fn in_turn<T>(cancel: &AtomicBool, work: impl FnOnce() -> Result<T, Failed>) -> Result<T, Failed> {
-    static RUNNING: Mutex<usize> = Mutex::new(0);
+/// stopped before its turn came. What somebody waits for to choose by goes
+/// `first`: one scene stood behind sixty that were only to be drawn.
+fn in_turn<T>(
+    cancel: &AtomicBool,
+    first: bool,
+    work: impl FnOnce() -> Result<T, Failed>,
+) -> Result<T, Failed> {
+    /// How many are at it, and how many wait to go first.
+    static RUNNING: Mutex<(usize, usize)> = Mutex::new((0, 0));
     static ROOM: std::sync::Condvar = std::sync::Condvar::new();
     /// Gives the turn up even when the work panics.
     struct Turn;
     impl Drop for Turn {
         fn drop(&mut self) {
-            *RUNNING.lock().unwrap_or_else(|held| held.into_inner()) -= 1;
-            ROOM.notify_one();
+            RUNNING.lock().unwrap_or_else(|held| held.into_inner()).0 -= 1;
+            ROOM.notify_all();
         }
     }
     let mut running = RUNNING.lock().unwrap_or_else(|held| held.into_inner());
-    while *running >= abreast() {
+    running.1 += usize::from(first);
+    while running.0 >= abreast() || !first && running.1 > 0 {
         running = ROOM.wait(running).unwrap_or_else(|held| held.into_inner());
     }
-    *running += 1;
+    running.1 -= usize::from(first);
+    running.0 += 1;
+    let more = running.1 == 0 && running.0 < abreast();
     drop(running);
+    // The last of those to go first is in: the others may.
+    if first && more {
+        ROOM.notify_all();
+    }
     let _turn = Turn;
     if cancel.load(Ordering::Relaxed) {
         return Err(None);
@@ -1935,7 +1948,7 @@ fn cut_here(
         end,
         peak: 0,
     };
-    in_turn(stop, || get_scene(dirs, details, &scene, lines, stop, "")).map(|path| (path, fresh))
+    in_turn(stop, true, || get_scene(dirs, details, &scene, lines, stop, "")).map(|path| (path, fresh))
 }
 
 /// One of those that turned out not to be what it was taken for.
