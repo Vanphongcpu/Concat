@@ -194,6 +194,10 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
 - [ ] (Đề xuất, chờ người dùng chốt) Không gạch chéo đỏ lên ảnh có lãnh đạo hay cờ Việt Nam: bài thử Windows của bản 31 ra đúng ảnh như vậy
 - [ ] (Đề xuất, chờ người dùng chốt) Cảnh model việc thường loại mà còn lưỡng lự thì cho model việc khó xem lại: `checked` nay chỉ xem lại cảnh được cho qua. Kết quả thi: kimi loại
       nhầm 5 trong 10 cảnh đúng, gpt-6-sol 2. Đo trên bài thật trước, vì tốn thêm token
+- [ ] (Lỗi của bản 31, thấy khi thi thật) "Thi bằng cảnh của dự án này" hỏi khác lúc dựng: `own_scenes` lấy `see` ban đầu của đoạn, còn lúc dựng `task.see` đã đổi theo ý khác
+      (`take_idea`, `reword`, `symbols`) mà không ghi lại vào đoạn; `steered`, `stands`, `early` cũng thiếu. Cảnh chọn theo ý sau bị chấm theo ý đầu nên dễ bị loại oan.
+      Phải lưu ý đã dùng để chọn cảnh cùng với đoạn, và ghi lý do loại (`Verdict.seen`) vào nhật ký thi
+- [ ] (Phải đo ở bài thật đầu tiên của bản 31) Luật `lacks` / `nothing in it that tells of it` có loại oan nhiều không: đếm lý do trong các dòng `will not do` trước khi chỉnh
 - [ ] (Đề xuất) Nhật ký thi ghi rõ sai câu nào, nay chỉ có số câu sai theo loại; con không xem được ảnh thì ghi "không thi", đừng hiện 0/37
 
 ## Lỗi chưa sửa xong

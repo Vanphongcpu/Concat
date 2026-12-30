@@ -33,3 +33,22 @@ Bảng cần có: số câu đúng, lỗi hay mắc, tốc độ, token đã nh�
 Cho qua cảnh sai nặng hơn loại nhầm cảnh đúng: cảnh sai lên thẳng video, cảnh bị loại thì app tìm cái khác.
 
 Lần đầu chạy bài thật bằng bản 31 vẫn giữ kimi-k3.2-flash và gpt-6-sol, để biết riêng luật mới tốt lên bao nhiêu. Sau đó mới thử con thắng.
+
+## Kết quả ngày 30/12/2026
+
+Mỗi con thi một lượt, chênh 1 đến 2 câu chưa nói lên gì. Token đã nhân hệ số, tính từ nhật ký.
+
+| Model | Đề 37 câu | Loại nhầm cảnh đúng | Mỗi lượt hỏi | Chấm lại lệch | Token | Cảnh thật bản 30 (7 sai, 8 đúng) |
+|---|---|---|---|---|---|---|
+| gpt-6-sol | 35 | 2 | 19 giây | 10 | 54 nghìn | 9/15: cho lọt 1, loại nhầm 5 |
+| step-5 | 34 | 3 | 10 giây | 50 | 26 nghìn | 7/15: loại nhầm cả 8 cảnh đúng |
+| kimi-k3.2-flash | 32 | 5 | 10 giây | 10 | 6 nghìn | 9/15: cho lọt 2, loại nhầm 4 |
+| gemini-3.8-flash | 32 | 5 | 29 giây | 20 | 146 nghìn | |
+| glm-5.3-flash | 31 | 6 | 31 giây | 30 | 12 nghìn | |
+| gpt-6.1-terra | 30 | 6 | 20 giây | 15 | 28 nghìn | |
+| minimax-m3.1-flash | 30 | 6 | 26 giây | 35 | 8 nghìn | |
+| gpt-6-luna | 29 | 6 | 24 giây | 10 | 11 nghìn | |
+| deepseek-v4.1-flash-1214 | 29 | 6 | 59 giây | 10 | 16 nghìn | |
+
+hy4.1-flash: shop bận, không thi xong. mimo-v2.6-pro: không xem được ảnh.
+Phần cảnh thật hỏi chưa giống lúc dựng (xem Bản 32 trong `CAN-LAM.md`): dùng để so các con với nhau, đừng dùng để nói app loại nhầm bao nhiêu.
