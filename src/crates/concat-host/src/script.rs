@@ -1851,7 +1851,7 @@ mod tests {
         };
         assert_eq!(blocks(two()).len(), 2);
         let mut same = two();
-        same[1].1.vi.clone_from(&same[0].1.vi.clone());
+        same[1].1.vi = same[0].1.vi.clone();
         assert_eq!(blocks(same).len(), 1, "one picture is one passage");
     }
 
