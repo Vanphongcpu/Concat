@@ -126,6 +126,8 @@ trả lời; model có nhận ra hay không thì phải đo trên bài thật.
 - Chờ duyệt cả bài rồi mới đặt làm việc vẽ dồn hết về cuối: chọn xong ở phút 17,7 mà bài 80 đoạn vẫn quá 30 phút. Nay cảnh không có hình dự phòng (không thể bị đổi) được vẽ ngay
   trong lúc chọn. Dò chuyển cảnh cũng chỉ làm với cảnh động, mỗi tệp một lần. Dời một việc sang lúc khác thì phải xem trước đó nó chạy song song với gì.
 - Vẽ sẵn 59 tấm lại chặn bước duyệt cuối: một cảnh phải xếp hàng 4 phút sau những tấm chỉ để vẽ. Nay cảnh đang chờ để chọn được đi trước (`in_turn`).
+- Bài thử hỏi kho ảnh thật (Wikimedia, Openverse, NASA): họ từ chối sau vài lượt, nên cùng một mã lúc đạt lúc hỏng, ba lần liền ba kiểu hỏng khác nhau. Nay mọi kho đều hỏi máy chủ giả
+  (`library` trong `stock.rs`). Bài thử lúc được lúc không thì tìm chỗ nó còn ra mạng thật trước.
 - Bài thử thường dài 44 giây, cả bài nằm trong 45 giây đầu cấm tấm chữ, nên lúc có tấm chữ số lúc không. Nay bài dài hơn, đoạn có con số bắt đầu sau giây 45.
 - `rustfmt lib.rs` định dạng luôn mọi tệp con: xem `git status` ngay sau khi chạy, trả lại tệp không sửa.
 

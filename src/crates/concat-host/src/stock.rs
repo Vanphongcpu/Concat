@@ -291,12 +291,19 @@ fn refused(answer: &Value) -> Option<Trouble> {
     )
 }
 
-/// Who stands in for the papers and for Pixabay in a test, on this machine
+/// Who stands in for the papers and for the libraries in a test, on this machine
 /// and nowhere else.
 pub(crate) fn on_test() -> Option<String> {
     std::env::var("CONCAT_PRESS_TEST_SERVER")
         .ok()
         .filter(|server| server.starts_with("http://127.0.0.1:"))
+}
+
+/// Where a library is asked: at `own`, but in a test. Theirs is not to be asked
+/// by one: it is turned away after a few, and then the test comes out one way
+/// or the other.
+fn library(own: &str) -> String {
+    on_test().unwrap_or_else(|| own.to_owned())
 }
 
 /// Who lists what the papers print.
@@ -353,16 +360,18 @@ fn address(query: &Query) -> String {
         Source::Commons => {
             let kind = if video { "video" } else { "bitmap" };
             format!(
-                "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2\
+                "{}/w/api.php?action=query&format=json&formatversion=2\
                  &generator=search&gsrnamespace=6&gsrlimit={PER_PAGE}&gsroffset={}\
                  &gsrsearch={words}%20filetype%3A{kind}&prop=videoinfo\
                  &viprop=url%7Csize%7Cmime%7Cextmetadata%7Cderivatives&viurlwidth=400\
                  &viextmetadatafilter=LicenseShortName%7CArtist",
+                library("https://commons.wikimedia.org"),
                 (page - 1) * PER_PAGE
             )
         }
         Source::Nasa => format!(
-            "https://images-api.nasa.gov/search?q={words}&media_type={}&page_size={PER_PAGE}&page={page}",
+            "{}/search?q={words}&media_type={}&page_size={PER_PAGE}&page={page}",
+            library("https://images-api.nasa.gov"),
             if video { "video" } else { "image" }
         ),
         Source::Openverse => {
@@ -373,7 +382,8 @@ fn address(query: &Query) -> String {
             };
             // Twenty is the most it gives one who has not registered.
             format!(
-                "https://api.openverse.org/v1/images/?q={words}&page_size=20&page={page}&license_type=commercial,modification{shape}"
+                "{}/v1/images/?q={words}&page_size=20&page={page}&license_type=commercial,modification{shape}",
+                library("https://api.openverse.org")
             )
         }
         // English finds what is written in any language it knows.

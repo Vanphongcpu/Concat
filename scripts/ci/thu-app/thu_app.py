@@ -51,6 +51,7 @@ TABLE = (
 )
 # The pictures the app tries models with, which anybody may use.
 EXAM = pathlib.Path(__file__).resolve().parents[3] / "src/crates/concat-host/assets/exam"
+FREE = ("ship", "square", "rocket", "control", "storm", "propeller", "spacewalk", "airfield", "medal", "shuttle", "plane", "speech", "visit", "advert")
 SETTINGS = {
     "pixabayKey": "khoa-thu",
     "locale": "vi",
@@ -325,6 +326,8 @@ def media(cutter, folder):
         ["-f", "lavfi", "-i", "mandelbrot=s=640x400", "-frames:v", "1", "anh3.jpg"],
         # Two that are of something: the small model here looks at them, and what is drawn is no handshake.
         ["-i", str(EXAM / "shake.jpg"), "-vf", "scale=3000:-2", "-q:v", "2", "anh4.jpg"],
+        # The free library's: none like another.
+        *(["-i", str(EXAM / f"{name}.jpg"), "-vf", "scale=3000:-2", "-q:v", "3", f"kho{n}.jpg"] for n, name in enumerate(FREE)),
         ["-i", str(EXAM / "accord.jpg"), "-vf", "crop=512:264:0:10,scale=3000:-2", "-q:v", "2", "anh5.jpg"],
     ]
     for args in makes:
@@ -518,6 +521,8 @@ def main():
         say("mở dự án thử")
         if not run(screen, exe, where, out, logs, said.minutes, ""):
             return
+        first = re.search(r" gemini     (.*) answered in \d+ s, (\w+)", read(newest(logs)))
+        check(first and first[1].startswith("model-viec-kho") and first[2] == "Deep", f"model việc khó đọc và tách kịch bản ({first and first[1]})")
         results(where, cutter)
         text = read(newest(logs))
         journal(text)
@@ -684,7 +689,7 @@ def shares(text, most, photographed=True):
         most_words = max(10.0, 7.3 / max(float(whole[-1]), 1) * 100 if whole else 0)
         check(float(words) <= most_words + 0.1, f"tấm chữ {words} %, tối đa {most_words:.1f} %")
     else:
-        say(f"    KHÔNG ĐO tỷ lệ tấm chữ ({words} %): kho giả của bài này chỉ có chừng 10 hình")
+        say(f"    KHÔNG ĐO tỷ lệ tấm chữ ({words} %): kho giả của bài này chỉ có chừng 25 hình")
     check("the whole looked over by" in text, "đã duyệt lại cả bài trước khi đặt")
     return float(video), float(photos), float(words)
 

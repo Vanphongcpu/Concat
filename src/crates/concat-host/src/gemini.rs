@@ -952,7 +952,9 @@ fn read_in_parts(
     units: &[Unit],
     stop: &AtomicBool,
 ) -> Result<Read, Trouble> {
-    let mut model = Mind::of(Weight::Heavy);
+    // Where it is cut and what each piece is of is what all else rests on, and
+    // it is words alone: whoever thinks longest reads it.
+    let mut model = Mind::of(Weight::Deep);
     let said = crate::footage::heard(script);
     let mut topics = topics(server, keys, script, units.len(), &mut model, stop)?;
     for topic in &mut topics {
@@ -981,7 +983,7 @@ fn read_in_parts(
     std::thread::scope(|scope| {
         for _ in 0..lanes.min(parts.len()) {
             scope.spawn(|| {
-                let mut model = Mind::of(Weight::Heavy);
+                let mut model = Mind::of(Weight::Deep);
                 model.last = last;
                 while !failed.load(Ordering::Relaxed) {
                     let nth = next.fetch_add(1, Ordering::Relaxed);

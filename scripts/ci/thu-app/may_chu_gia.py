@@ -26,6 +26,9 @@ def files(folder, port):
             if self.path.startswith("/api/v2/doc/doc"):
                 self.papers()
                 return
+            if self.path.startswith(("/w/api.php", "/search?", "/v1/images/")):
+                self.libraries()
+                return
             if self.path.startswith("/api/"):
                 self.pixabay()
                 return
@@ -78,6 +81,27 @@ def files(folder, port):
                 for n, (name, title) in enumerate(names)
             ]
             data = json.dumps({"articles": found}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def libraries(self):
+            """What anybody may use: photographs as Commons lists them, others
+            first for other words; the other libraries have nothing."""
+            at = f"http://127.0.0.1:{port}"
+            asked = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            words = asked.get("gsrsearch", [""])[0]
+            pages = []
+            if words.endswith("filetype:bitmap") and asked["gsroffset"][0] == "0":
+                shift = sum(words.encode()) % FREE
+                pages = [
+                    {"pageid": 900 + n, "title": f"File:Nhật Bản và Việt Nam, ảnh kho {n}.jpg", "index": (n + shift) % FREE + 1,
+                     "videoinfo": [{"width": 3000, "height": 2000, "url": f"{at}/kho{n}.jpg", "thumburl": f"{at}/kho{n}.jpg", "descriptionurl": f"{at}/trang-kho{n}",
+                                    "extmetadata": {"LicenseShortName": {"value": "CC0"}, "Artist": {"value": "nguoi-chup"}}, "derivatives": []}]}
+                    for n in range(FREE)
+                ]
+            data = json.dumps({"query": {"pages": pages}, "collection": {"items": []}, "results": []}).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -403,6 +427,8 @@ BUSY = {"left": 0}
 WRONG = "Su-35|cảnh quay thật|phụt lửa|Hàn Quốc|Bộ trưởng Quốc phòng Nga lên tiếng|tàu sân bay Hornet|nhìn không rời|honors teachers|tàu cá|Nuclear submarine"
 # Two are of the same words, and what is over one of them tells.
 TITLED = base64.b64encode((pathlib.Path(__file__).resolve().parents[3] / "src/crates/concat-host/assets/exam/titled.jpg").read_bytes()).decode()
+# How many photographs the free library has, `kho0.jpg` and on.
+FREE = 14
 # What is said of what no film shows.
 UNSEEN = "sáu mươi tỷ|chấm dứt"
 # Which picture is right for what is said there; none for the rest.
