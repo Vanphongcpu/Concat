@@ -3473,7 +3473,7 @@ mod tests {
                 "noi",
                 5.0,
                 Card::Moving(Moving::Place {
-                    word: "Kinki".into(),
+                    word: "Đà Nẵng".into(),
                     under: "nơi đặt nhà máy điện lớn nhất vùng".into(),
                     mark: "lớn nhất vùng".into(),
                 }),
