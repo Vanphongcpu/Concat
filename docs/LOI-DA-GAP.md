@@ -10,6 +10,10 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 
 Chưa đủ các ô này thì chưa đẩy lên `main`.
 
+Bản 31 (30/12/2026): đủ các ô. Kiểm tra mã 333 + 84 + 372 đạt; bài thử thường đạt hết; bài 80 đoạn với shop im 8 lần, rớt dây ở câu lập kế hoạch và YouTube chặn đạt hết,
+80/80 đoạn có cảnh, 29,1 phút (lần đầu quá 30 phút, tìm ra lỗi đếm giờ nghỉ của model, xem bên dưới). Bài 80 đoạn ra 81 % tấm chữ: kho giả chỉ có chừng 10 hình khác nhau, mỗi hình
+hiện nhiều nhất 3 lần; tỷ lệ thật phải đo trên bài thật. Chưa thử: AI thật với đề 37 câu, khóa chính hãng OpenAI và Claude.
+
 Bản 30 (29/12/2026): đủ các ô. Kiểm tra mã 326 + 84 + 366 đạt; bài thử thường đạt hết; bài 80 đoạn với shop im 8 lần, rớt dây ở câu lập kế hoạch và YouTube chặn đạt hết,
 80/80 đoạn có cảnh, 27,7 phút (trần của bài này nới từ 25 lên 30 phút vì riêng phần giả treo đã khoảng 12 phút). Khóa chính hãng OpenAI, Claude chưa thử với khóa thật.
 
