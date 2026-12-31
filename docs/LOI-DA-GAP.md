@@ -14,6 +14,7 @@ Soát xong thì ghi một đoạn "Bản N (ngày/tháng/năm): ..." ngay dướ
 Bản 39 (31/12/2026): kiểm tra mã đạt hết (403 phần lõi, 356 phần app). Bài thử thường đạt 176 mục, có cả chia bài cách mới, cách cũ, dừng rồi làm tiếp và Claude giả soát bài;
 hỏng 1 mục nghe TinyASR vì bản gỡ lỗi quá chậm cho hạn 300 giây, chờ bài thử trên Windows xác nhận. Bài dài với shop im, rớt dây và YouTube chặn đạt hết ở cả hai cách:
 cách mới 40/40 đoạn có cảnh, 18,7 phút; cách cũ 62/62 đoạn, 28,4 phút. Bài thử thường chạy trước khi sửa lỗi trả dấu trang báo; bài thử trên Windows chạy lại nó với đúng mã.
+Thử cài trên Windows (lượt dựng 39): 193 mục đạt, TinyASR đạt cả hai kiểu; hỏng 1 mục "Lấy lại cảnh cũ" vì bài thử bấm trượt nút, chưa phải lỗi app. Nút đó đạt trên Linux, **chưa được thử bấm trên Windows**; bài thử đã sửa, lượt dựng sau sẽ thử.
 Người dùng đã đồng ý không đo bản 37 mà gộp vào bản này. **Chưa thử**: AI thật với hai câu hỏi chia khối, YouTube thật, Claude thật, giọng đọc thật trên bài dài.
 
 Bản 37 (31/12/2026): soát bù. Lượt dựng 37 cài và chạy thử trên Windows đạt hết; bước đăng Releases bị GitHub trả 403, chưa rõ vì sao. Không đo bài thật: gộp vào bản 39.
@@ -408,3 +409,4 @@ Thêm nhiều luật chặt một lúc mà không đo riêng từng luật thì 
 
 | Lúc soạn: bài dài chia theo chuyện không còn trang báo nào ở mở đầu | Khối dài trên 12 giây cần thêm một ảnh đi kèm trang báo; không có ảnh thì bỏ trang báo, nhưng câu đã đánh dấu vẫn bị coi là đang chiếu, nên đoạn sau không được dùng | Bỏ thì trả dấu lại (`given_back`, `unmarked`; bài kiểm nối vào bài của `marked`, và bài thử dài đòi có trang báo) |
 | Bài thử dài báo đạt mà cách mới chưa hề chạy | Bài thử cho shop im lâu tới mức app quay về cách cũ; không mục nào kiểm việc đó | Bài thử đếm số khối và đòi không có dòng "quay về cách cũ"; đường lui có bài kiểm riêng (`where_nobody_cuts_a_story_it_is_cut_as_it_always_was`) |
+| Bài thử trên Windows bấm trượt nút "Lấy lại cảnh cũ" | Một nấc lăn chuột ở Windows đi ngắn hơn Linux khoảng 58 điểm, tọa độ nút lại đo ở Linux | Chỗ nào bấm sau khi lăn chuột thì ghi tọa độ riêng cho từng hệ, xem ảnh chụp của cả hai |

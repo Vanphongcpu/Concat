@@ -1021,7 +1021,8 @@ def review_ends(screen, exe, where, out, logs, env):
         screen.click(231, 222)
         screen.wheel(230, 400)
         screen.picture(out / "9-ket-qua.png")
-        screen.click(290, 405)
+        # A notch of the wheel goes less far on Windows.
+        screen.click(290, 462 if WINDOWS else 405)
         time.sleep(4)
         check(places() == old, "bấm Lấy lại cảnh cũ thì đúng cảnh ấy về")
         kept = len(list((where / "copies").iterdir()))
