@@ -11,6 +11,11 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 Áp dụng cho **mọi lần dựng**, kể cả bản thử dựng từ nhánh. Chưa đủ các ô này thì chưa dựng và chưa đẩy lên `main`.
 Soát xong thì ghi một đoạn "Bản N (ngày/tháng/năm): ..." ngay dưới đây: đạt gì, chưa thử gì. Thiếu đoạn này GitHub không cho ra file cài (`scripts/ci/soat_so.py`).
 
+Bản 40 (31/12/2026): kiểm tra mã đạt hết (408 phần lõi, 356 phần app). Bài thử thường đạt 176 mục: cách bản 31 làm mặc định, cách chia theo chuyện khi tích, chữ động, dừng rồi làm tiếp, Claude giả soát bài.
+Hỏng 2 mục: TinyASR (bản gỡ lỗi quá chậm cho hạn 300 giây, như bản 39, chờ Windows xác nhận) và "đã duyệt lại cả bài" (bài thử còn đòi vòng duyệt mà bản 31 không có; đã sửa bài thử, giờ chỉ đòi ở cách chia theo chuyện).
+Bài dài với shop im, rớt dây và YouTube chặn đạt hết: 62/62 đoạn có cảnh, 21 phút (40 % tấm chữ vì kho giả ít hình). Bản 39 đã đo: 32 %, kém mốc; đã bàn và người dùng chọn quay về cách bản 31.
+**Chưa thử**: AI và YouTube thật, nên chưa biết đã về lại quanh 60 % chưa; Claude thật.
+
 Bản 39 (31/12/2026): kiểm tra mã đạt hết (403 phần lõi, 356 phần app). Bài thử thường đạt 176 mục, có cả chia bài cách mới, cách cũ, dừng rồi làm tiếp và Claude giả soát bài;
 hỏng 1 mục nghe TinyASR vì bản gỡ lỗi quá chậm cho hạn 300 giây, chờ bài thử trên Windows xác nhận. Bài dài với shop im, rớt dây và YouTube chặn đạt hết ở cả hai cách:
 cách mới 40/40 đoạn có cảnh, 18,7 phút; cách cũ 62/62 đoạn, 28,4 phút. Bài thử thường chạy trước khi sửa lỗi trả dấu trang báo; bài thử trên Windows chạy lại nó với đúng mã.

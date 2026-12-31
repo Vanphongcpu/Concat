@@ -677,6 +677,7 @@ def by_story(text, asked, data):
     blocks = len(re.findall(r"block \d+ \(", text))
     check(blocks >= 3, f"chia bài theo chuyện: {blocks} khối")
     check("it was cut wrong" in text and len(re.findall(r"\bCUT\b", asked)) >= 2, "AI chia thiếu đoạn cuối thì hỏi lại một lần")
+    check("the whole looked over by" in text, "đã duyệt lại cả bài")
     check("cut at its sentences, as before" not in text, "không phải quay về cách chia cũ")
     check("chosen for by story" in text and re.search(r"step [AB]\b", text), "cảnh được soát theo mức hình")
     check(any(one["block"] for one in kept_looks(data)), "hình đã soát có ghi mức A/B/C để chấm lại")
@@ -1111,11 +1112,11 @@ def shares(text, most, photographed=True):
         check(float(words) <= most_words + 0.1, f"tấm chữ {words} %, tối đa {most_words:.1f} %")
     else:
         say(f"    KHÔNG ĐO tỷ lệ tấm chữ ({words} %): kho giả của bài này chỉ có chừng 25 hình")
-    over = text.find("the whole looked over by")
-    check(over >= 0, "đã duyệt lại cả bài")
-    ahead = len(re.findall(r"on the timeline ahead", text[:over]))
+    # That came after version 31, whose way this is: the other one has it.
+    check("the whole looked over by" not in text, "cách bản 31 không có lượt duyệt cả bài")
+    ahead = len(re.findall(r"on the timeline ahead", text))
     anew = len(re.findall(r"in place of [1-9]", text))
-    check(ahead, f"{ahead} cảnh chắc chắn đã xuống dòng thời gian trước lượt duyệt, sau đó đổi {anew}")
+    check(ahead, f"{ahead} cảnh chắc chắn đã xuống dòng thời gian khi bài còn chạy, sau đó đổi {anew}")
     return float(video), float(photos), float(words)
 
 
