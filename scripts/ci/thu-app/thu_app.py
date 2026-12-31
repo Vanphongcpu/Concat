@@ -462,6 +462,7 @@ def main():
     said.add_argument("--out", type=pathlib.Path, required=True)
     said.add_argument("--minutes", type=float, default=12)
     said.add_argument("--bad-day", action="store_true", help="only a long narration, with a shop that is slow again and again")
+    said.add_argument("--go-on", action="store_true", help="only a run that is stopped and gone on with, again and again")
     said = said.parse_args()
     # On Windows the app keeps what it has where the user's own is: this
     # writes settings over it, and is for GitHub's throwaway machines alone.
@@ -486,7 +487,7 @@ def main():
     else:
         config = data = exe.parent / "portable"
         # What an earlier trial here drew would be taken as it is, and nothing drawn.
-        for kind in ("Tấm chữ*", "127.0.0.1*"):
+        for kind in ("Tấm chữ*", "127.0.0.1*", "* [[]b?????????? *"):
             for old in (data / "footage" / "youtube").glob(kind):
                 old.unlink()
         # Nor is what it learnt of the shop to be known on the first day.
@@ -515,6 +516,9 @@ def main():
         may_chu_gia.gemini(8765, str(out / "gemini-gia.log"))
         config.mkdir(parents=True, exist_ok=True)
         (config / "settings.json").write_text(json.dumps(SETTINGS), encoding="utf-8")
+        if said.go_on:
+            goes_on(screen, exe, work, out, logs, said.minutes)
+            return
         if not said.bad_day:
             hears(exe, work, out)
         if said.bad_day:
@@ -608,6 +612,7 @@ def main():
                 subprocess.run([cutter, "-y", "-loglevel", "error", "-ss", "3", "-i", made, "-frames:v", "1", out / "5-chu-dong.png"], check=False)
             journal(text)
 
+        goes_on(screen, exe, work, out, logs, said.minutes)
         shop_days(screen, exe, work / "bai-ba", out, logs, config)
     finally:
         for log in glob.glob(str(logs / "*.log")):
@@ -715,6 +720,85 @@ def run(screen, exe, where, out, logs, minutes, name, script=SCRIPT, first="TOPI
     return check(ended(screen, child), "đóng app được sau khi chạy xong")
 
 
+SETTLED = r"passage (\d+): (?:\S+ at |a library's film|drawn here|a photograph alone|a paper,)"
+
+
+def goes_on(screen, exe, work, out, logs, minutes):
+    """Stopped at one stage after another, the app killed each time, and gone
+    on with: nothing found is lost, nothing is laid twice, and what the user
+    changed by hand stays as they have it."""
+    say("dừng ở từng chặng, tắt ngang app, mở lại rồi bấm Tiếp tục")
+    env = {"CONCAT_GEMINI_TEST_SERVER": "http://127.0.0.1:8765", "CONCAT_PRESS_TEST_SERVER": "http://127.0.0.1:8770"}
+    where = work / "bai-tiep"
+    project(where)
+    asked = lambda: read(out / "gemini-gia.log")
+    script = lambda: json.loads(read(where / "footage" / "script.json") or "{}")
+    timeline = lambda: json.loads(read(where / "project.concat")).get("items", {})
+    begun = len(asked())
+    pasted, held, theirs = False, {}, None
+    # While it is planned, with one scene there, and with most of them.
+    for nth, (stage, there_yet) in enumerate((
+        ("đang lập kế hoạch", lambda text: "PLAN" in asked()[begun:]),
+        ("mới có cảnh đầu", lambda text: len(set(re.findall(SETTLED, text))) >= 1 and "on the timeline" in text),
+        ("đã có vài cảnh nữa", lambda text: len(set(re.findall(SETTLED, text))) >= 2),
+        ("đến hết", None),
+    )):
+        child, there = opened(screen, exe, ["--project", str(where)], env)
+        if not there:
+            child.poll() is None and child.kill()
+            return
+        time.sleep(5)
+        screen.click(119, 66)
+        screen.click(60, 160)
+        screen.click(60, 160)
+        # Cut into passages it is above them, beside the one that mends the words.
+        button = (273, 114)
+        if not pasted:
+            button = (230, 378)
+            screen.click(230, 250)
+            screen.paste(TABLE, out)
+            pasted = True
+        screen.picture(out / f"7-tiep-{nth}-mo.png")
+        since = len(asked())
+        screen.click(*button)
+        if not check(until(lambda: len(asked()) > since, 60), f"bấm nút thì làm ({stage})"):
+            child.kill()
+            return
+        if there_yet is None:
+            follow(screen, child, out, logs, time.time(), minutes)
+        else:
+            check(until(lambda: there_yet(read(newest(logs))), 240), f"tới chặng: {stage}")
+            screen.click(273, 114)
+            time.sleep(12)
+        screen.picture(out / f"7-tiep-{nth}-dung.png")
+        # As when the machine goes off: nothing is asked of the app.
+        child.kill()
+        child.wait()
+        text, now = read(newest(logs)), timeline()
+        journal(text, whole=False)
+        if nth > 1:
+            check(re.search(r"passages are taken up where they were left", text), "đoạn dang dở được làm tiếp, không làm lại từ đầu")
+        check(all(one in now for one in held), f"cảnh đã xếp còn nguyên sau khi làm tiếp: {len(held)} trước, {len(now)} sau")
+        spans = sorted((one["lane"], one["start"], one["start"] + one["len"]) for one in now.values())
+        over = [(a, b) for a, b in zip(spans, spans[1:]) if a[0] == b[0] and b[1] < a[2] or a[1:] == b[1:]]
+        check(not over, f"không cảnh nào xếp đôi {over[:2] if over else ''}")
+        if theirs:
+            check(now.get(theirs[0]) == theirs[1], "cảnh người dùng sửa tay còn đúng như họ sửa")
+        marked = {one for passage in script().get("passages", []) for one, _ in passage.get("items", [])}
+        check(marked | ({theirs[0]} if theirs else set()) >= set(now), "kịch bản nhớ đủ các cảnh trên dòng thời gian")
+        if now and theirs is None and there_yet is not None:
+            # Changed by the user: a second shorter.
+            name = min(now, key=lambda one: now[one]["start"])
+            made = json.loads(read(where / "project.concat"))
+            made["items"][name]["len"] = int(made["items"][name]["len"] * 0.8)
+            (where / "project.concat").write_text(json.dumps(made), encoding="utf-8")
+            theirs = name, made["items"][name]
+        held = {one for one in timeline()}
+    done = [passage for passage in script()["passages"] if passage.get("scenes") or passage.get("item")]
+    check(len(done) == len(script()["passages"]), f"{len(done)}/{len(script()['passages'])} đoạn có cảnh sau bốn lượt")
+    say(f"    kế hoạch hỏi {asked()[begun:].count('PLAN')} lần, tách bài {asked()[begun:].count('SCENES')} lần")
+
+
 def shop_days(screen, exe, where, out, logs, config):
     """The shop has a new model on one day, and on the next no longer has one
     that is in use."""
@@ -772,9 +856,9 @@ def shares(text, most, photographed=True):
     long = [float(one) for one in re.findall(r"drawn here, ([\d.]+) s of (?:Said|Figure|Lines|Dates)", text)]
     check(all(one <= 7.3 for one in long), f"tấm chữ không quá 7 giây: {sorted(long)[-3:]}")
     if photographed:
-        # A tenth, or one card where the whole is so short that one is more.
+        # Fifteen in a hundred, or one card where the whole is so short that one is more.
         whole = re.findall(r"is left, of (\d+) s told", text)
-        most_words = max(10.0, 7.3 / max(float(whole[-1]), 1) * 100 if whole else 0)
+        most_words = max(15.0, 7.3 / max(float(whole[-1]), 1) * 100 if whole else 0)
         check(float(words) <= most_words + 0.1, f"tấm chữ {words} %, tối đa {most_words:.1f} %")
     else:
         say(f"    KHÔNG ĐO tỷ lệ tấm chữ ({words} %): kho giả của bài này chỉ có chừng 25 hình")
@@ -887,7 +971,7 @@ def results(where, cutter):
     check(slowed, f"{len(slowed)} cảnh Pixabay ngắn được kéo chậm cho đủ câu")
 
 
-def journal(text):
+def journal(text, whole=True):
     check("panicked" not in text, "nhật ký không có sập")
     bad = re.findall(r"^.* ERROR .*$", text, re.M)
     check(not bad, f"nhật ký không có lỗi nặng {bad[:3] if bad else ''}")
@@ -902,7 +986,8 @@ def journal(text):
     check(not turned, f"cảnh nào cũng cắt được {turned[:2] if turned else ''}")
     for line in re.findall(r"^.*(?:cut with|renderer|adapter|window did not answer).*$", text, re.M)[:12]:
         say("   " + line[:200])
-    if "its words are out of focus" in text:
+    # Of a photograph nothing is said when it is drawn, only of a film.
+    if whole and "its words are out of focus" in text:
         check("words along its side out of focus" in text, "dải chữ không cắt được thì làm mờ")
     kinds = sorted(set(re.findall(r"(\d+ lines[^,]*), framed", text)))
     say(f"   nguồn hình đã dùng: {kinds}")

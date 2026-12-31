@@ -477,9 +477,16 @@ fn asked_in_turn(weight: Weight, keys: &[Key], films: bool) -> Vec<Group<'_>> {
             (free, &MODELS),
             (paid, &MODELS),
         ],
-        (Weight::Heavy, Order::Auto | Order::Thrift)
-        | (Weight::Chosen, Order::Auto)
-        | (Weight::Deep, Order::Thrift) => vec![
+        // Whoever the user has with the shop first: of ten questions of a real narration the
+        // free strong one answered one, and each of the others was waited for.
+        (Weight::Heavy | Weight::Chosen, Order::Auto) => vec![
+            (relay, shops),
+            (paid.clone(), strong),
+            (free.clone(), strong),
+            (free, &MODELS),
+            (paid, &MODELS),
+        ],
+        (Weight::Heavy | Weight::Deep, Order::Thrift) => vec![
             (free.clone(), strong),
             (paid.clone(), strong),
             (relay, shops),
@@ -666,8 +673,9 @@ fn price(model: &str) -> Option<(f64, f64)> {
 }
 
 /// What was asked of each model since this was last asked, a line for each,
-/// and what it would come to with a paid key.
-pub fn tally() -> Vec<String> {
+/// and what it would come to with a paid key. A shop's count by its own
+/// measure: how many `times` each of its models does, where it says so.
+pub fn tally(times: &std::collections::HashMap<String, f64>) -> Vec<String> {
     DOUBTED.store(0, Ordering::Relaxed);
     JUDGED.store(0, Ordering::Relaxed);
     let held = std::mem::take(
@@ -679,14 +687,17 @@ pub fn tally() -> Vec<String> {
     let mut told: Vec<String> = (held.iter())
         .map(|(model, tally)| {
             if let Some(model) = model.strip_prefix(RELAY) {
-                // Theirs is a balance of tokens, and some count each twice.
-                return format!(
-                    "{RELAY}{model}: {} questions, {} tokens read, {} written, {} where each counts twice",
-                    tally.questions,
-                    tally.read,
-                    tally.written,
-                    (tally.read + tally.written) * 2
+                let told = format!(
+                    "{RELAY}{model}: {} questions, {} tokens read, {} written",
+                    tally.questions, tally.read, tally.written,
                 );
+                return match times.get(model) {
+                    Some(times) => format!(
+                        "{told}, {:.0} as the shop counts them (x{times})",
+                        (tally.read + tally.written) as f64 * times
+                    ),
+                    None => format!("{told}, the shop does not say what they count"),
+                };
             }
             let paid = model.strip_prefix(PAID);
             let cost = price(paid.unwrap_or(model)).map(|(read, written)| {
@@ -791,6 +802,14 @@ fn rests_until(key: &str, model: &str) -> Option<std::time::Instant> {
         .map(|(.., until)| *until)
         .max()
         .filter(|until| *until > std::time::Instant::now())
+}
+
+/// Who answered the last of the questions all the others rest on.
+static READ_BY: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
+
+/// The model that read the narration and cut it; the user is to see its name.
+pub fn read_by() -> Option<&'static str> {
+    *(READ_BY.lock()).unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// Who answers in the place of the one that was to.
@@ -1356,6 +1375,10 @@ fn answered_by<T>(
                 Ok(answer) => match read(&answer) {
                     Some(found) => {
                         mind.last = Some(name);
+                        if mind.weight == Weight::Deep {
+                            *(READ_BY.lock()).unwrap_or_else(std::sync::PoisonError::into_inner) =
+                                Some(name);
+                        }
                         if relayed {
                             fares(name, true);
                             answers_again(&key.secret, name);
@@ -2863,7 +2886,8 @@ impl Needed {
 }
 
 /// A photograph that says the same as a passage nothing shows itself.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Stand {
     pub idea: Idea,
     pub who: String,
@@ -2873,7 +2897,8 @@ pub struct Stand {
 }
 
 /// What a passage could be shown by that nobody filmed.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Plan {
     /// What to look for in the papers, and what is to be read there; empty
     /// for nothing.
@@ -3206,7 +3231,8 @@ fn planned_at(
 }
 
 /// A way to show a passage: what is seen, and what to look for.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Idea {
     pub see: String,
     pub vi: String,
@@ -6902,7 +6928,13 @@ mod tests {
         };
         let is = |key: &str, small| (key.to_owned(), small);
         assert_eq!(first(Weight::Light, Order::Auto), is("f", true));
-        assert_eq!(first(Weight::Heavy, Order::Auto), is("f", false));
+        for weight in [Weight::Heavy, Weight::Chosen] {
+            assert_eq!(first(weight, Order::Auto).0, "r");
+            // With a shop's key and free ones: the shop's.
+            let keys = [all(Order::Auto)[0].clone(), all(Order::Auto)[2].clone()];
+            assert_eq!(asked_in_turn(weight, &keys, false)[0].0[0].secret, "r");
+        }
+        assert_eq!(first(Weight::Heavy, Order::Thrift), is("f", false));
         assert_eq!(first(Weight::Rather, Order::Auto), is("p", false));
         assert_eq!(first(Weight::Rather, Order::Thrift), is("f", true));
         assert_eq!(first(Weight::Light, Order::Best), is("p", false));

@@ -1152,14 +1152,14 @@ impl FootagePane {
                 };
                 let (cancel, job) = (Arc::clone(&cancel), job.clone());
                 Box::new(move || {
-                    in_turn(&cancel, false, || {
+                    in_turn(&cancel, Line::Fetched, false, || {
                         get_item(&dirs, &item, lines, small, &cancel, &job)
                     })
                 })
             } else if let Some((scene, details)) = self.cut_of(card) {
                 let (cancel, job) = (Arc::clone(&cancel), job.clone());
                 Box::new(move || {
-                    in_turn(&cancel, false, || {
+                    in_turn(&cancel, Line::of(&details), false, || {
                         get_scene(&dirs, &details, &scene, lines, &cancel, &job)
                     })
                 })
@@ -1722,50 +1722,103 @@ fn apart<T: Send + 'static>(
     }
 }
 
-/// How many cuts and fetches go at once: YouTube is asked for no more, and
-/// the processor has room left to edit with.
-fn abreast() -> usize {
-    let cores = std::thread::available_parallelism().map_or(4, usize::from);
-    (cores / 2).clamp(2, 4)
+/// Where a scene is made: each of these has a line of its own, for a
+/// photograph drawn here takes nothing of YouTube's, and stood behind it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Line {
+    /// Fetched from somebody.
+    Fetched,
+    /// Drawn on this machine, from what is on its disk or soon is.
+    Drawn,
 }
 
-/// Runs `work` once fewer than [`abreast`] others are, unless it was
-/// stopped before its turn came. What somebody waits for to choose by goes
-/// `first`: one scene stood behind sixty that were only to be drawn.
+impl Line {
+    fn of(details: &Details) -> Line {
+        match details.video.still {
+            Some(_) => Line::Drawn,
+            None => Line::Fetched,
+        }
+    }
+
+    /// How many go at once on a machine of so many `cores`: YouTube is asked
+    /// for no more than it always was, and the processor has room left to
+    /// edit with. What is drawn is worked at only where there are cores for
+    /// it beside those that cut: with few, both keep to what one line had.
+    fn abreast(self, cores: usize) -> usize {
+        match self {
+            Line::Fetched => (cores / 2).clamp(2, 4),
+            Line::Drawn => (cores / 3).clamp(1, 5),
+        }
+    }
+}
+
+/// How long scenes waited for their turn and were made, in milliseconds, and
+/// how many there were: of those fetched and of those drawn, in this run.
+static SPENT: Mutex<[(u64, u64, u64); 2]> = Mutex::new([(0, 0, 0); 2]);
+
+/// The same in words, and counted from nought again.
+fn made_in() -> String {
+    let mut held = SPENT.lock().unwrap_or_else(|held| held.into_inner());
+    let [fetched, drawn] = std::mem::take(&mut *held);
+    let told = |(waited, made, count): (u64, u64, u64)| {
+        format!(
+            "{count} in {:.0} s, after {:.0} s in line",
+            made as f64 / 1000.0,
+            waited as f64 / 1000.0
+        )
+    };
+    format!("fetched {}; drawn {}", told(fetched), told(drawn))
+}
+
+/// Runs `work` once fewer than [`Line::abreast`] others are in its line,
+/// unless it was stopped before its turn came. What somebody waits for to
+/// choose by goes `first`: one scene stood behind sixty that were only to be
+/// drawn.
 fn in_turn<T>(
     cancel: &AtomicBool,
+    line: Line,
     first: bool,
     work: impl FnOnce() -> Result<T, Failed>,
 ) -> Result<T, Failed> {
-    /// How many are at it, and how many wait to go first.
-    static RUNNING: Mutex<(usize, usize)> = Mutex::new((0, 0));
+    /// How many are at it in each line, and how many wait to go first.
+    static RUNNING: Mutex<[(usize, usize); 2]> = Mutex::new([(0, 0); 2]);
     static ROOM: std::sync::Condvar = std::sync::Condvar::new();
     /// Gives the turn up even when the work panics.
-    struct Turn;
+    struct Turn(usize);
     impl Drop for Turn {
         fn drop(&mut self) {
-            RUNNING.lock().unwrap_or_else(|held| held.into_inner()).0 -= 1;
+            RUNNING.lock().unwrap_or_else(|held| held.into_inner())[self.0].0 -= 1;
             ROOM.notify_all();
         }
     }
+    let at = line as usize;
+    let cores = std::thread::available_parallelism().map_or(4, usize::from);
+    let most = line.abreast(cores);
+    let came = std::time::Instant::now();
     let mut running = RUNNING.lock().unwrap_or_else(|held| held.into_inner());
-    running.1 += usize::from(first);
-    while running.0 >= abreast() || !first && running.1 > 0 {
+    running[at].1 += usize::from(first);
+    while running[at].0 >= most || !first && running[at].1 > 0 {
         running = ROOM.wait(running).unwrap_or_else(|held| held.into_inner());
     }
-    running.1 -= usize::from(first);
-    running.0 += 1;
-    let more = running.1 == 0 && running.0 < abreast();
+    running[at].1 -= usize::from(first);
+    running[at].0 += 1;
+    let more = running[at].1 == 0 && running[at].0 < most;
     drop(running);
     // The last of those to go first is in: the others may.
     if first && more {
         ROOM.notify_all();
     }
-    let _turn = Turn;
+    let _turn = Turn(at);
     if cancel.load(Ordering::Relaxed) {
         return Err(None);
     }
-    work()
+    let begun = std::time::Instant::now();
+    let made = work();
+    let mut spent = SPENT.lock().unwrap_or_else(|held| held.into_inner());
+    spent[at].0 += (begun - came).as_millis() as u64;
+    spent[at].1 += begun.elapsed().as_millis() as u64;
+    spent[at].2 += 1;
+    made
 }
 
 /// Whose keys `source` opens with, for one that wants a key.
@@ -1954,7 +2007,7 @@ fn cut_here(
     let get = || get_scene(dirs, details, &scene, lines, stop, "");
     // What is there already waits behind nothing that is being drawn.
     let path = if fresh {
-        in_turn(stop, true, get)?
+        in_turn(stop, Line::of(details), true, get)?
     } else {
         get()?
     };

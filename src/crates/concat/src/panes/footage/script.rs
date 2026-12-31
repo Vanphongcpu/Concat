@@ -86,6 +86,12 @@ pub enum ScriptMsg {
     Reviewed(u64, i32, String, Settled),
     /// What the scene that comes next for a passage was chosen by.
     AskedBy(u64, i32, auto::AskedBy),
+    /// How far the run is with those still without a scene; what the whole is
+    /// of; and a cut that would not do: of which passage, which video and
+    /// where, and whether it showed the wrong thing.
+    Begun(u64, Vec<(i32, Box<auto::Begun>)>),
+    Whole(u64, auto::Whole),
+    TurnedDown(u64, i32, String, f64, bool),
     /// The run is over; with why, where it could not go on.
     AutoEnded(u64, Failed),
     Stop,
@@ -198,6 +204,11 @@ struct Passage {
     spares: Vec<Shot>,
     /// What its scene was chosen by, where the app chose it.
     asked: Option<auto::AskedBy>,
+    /// How far a run came with it that left it without a scene.
+    begun: Option<Box<auto::Begun>>,
+    /// The user changed it on the timeline since it was laid, or took it away:
+    /// nothing goes in its place unasked.
+    theirs: bool,
 }
 
 /// A scene of a video.
@@ -305,6 +316,7 @@ impl Passage {
     /// Nothing picked, as at first.
     fn unpick(&mut self) {
         self.settled();
+        self.begun = None;
         self.picked = None;
         self.details = None;
         self.unsure = false;
@@ -330,6 +342,7 @@ impl Passage {
     fn settled(&mut self) {
         self.early = false;
         self.anew = false;
+        self.theirs = false;
         self.items.clear();
         self.old.clear();
     }
@@ -457,6 +470,11 @@ pub struct Script {
     hearing: bool,
     /// When they are, and of which recording and passages that is so.
     voice: Option<(String, Vec<f64>)>,
+    /// What all of it is of, as it was told once.
+    whole: Option<auto::Whole>,
+    /// How many had a scene when the run now on began, where it goes on from
+    /// one before.
+    before: Option<usize>,
     /// How many times scenes were laid: which time one coming is of.
     /// The lane the scenes were laid on last.
     laid_on: Option<LaneId>,
@@ -520,6 +538,42 @@ struct Saved {
     laid_from: Option<f64>,
     /// See [`CUT_BY`]; nought before it was kept.
     by: u32,
+    /// When each passage is said, and of which recording and passages that is
+    /// so: it is not listened to again for the same.
+    voice: Option<(String, Vec<f64>)>,
+    /// What all of it is of. As it stands, for one that cannot be read to
+    /// cost no more than itself.
+    whole: serde_json::Value,
+    /// The lane they were laid on.
+    laid_on: Option<LaneId>,
+}
+
+/// Of what was laid for a passage, by `marks`, what is still there as it was;
+/// and whether the user changed any of it. What is not there was taken away by
+/// them where all of it had been laid, and never kept where it had not.
+fn found_again(
+    marks: Vec<(ItemId, String)>,
+    laid: bool,
+    there: impl Fn(ItemId) -> Option<Clip>,
+) -> (Vec<(ItemId, Clip)>, bool) {
+    let mut items = Vec::new();
+    for (id, mark) in marks {
+        match there(id) {
+            Some(clip) if mark_of(&clip) == mark => items.push((id, clip)),
+            None if !laid => {}
+            _ => return (Vec::new(), true),
+        }
+    }
+    (items, false)
+}
+
+/// What `clip` is, for it to be known again in another session as it was laid.
+fn mark_of(clip: &Clip) -> String {
+    // FNV-1a: the same in every build, which the standard one is not.
+    let hash = (format!("{clip:?}").bytes()).fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
+    format!("{hash:016x}")
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -544,6 +598,14 @@ struct SavedPassage {
     note: String,
     #[serde(default)]
     asked: Option<auto::AskedBy>,
+    /// What it is on the timeline as, and the [`mark_of`] each as it was laid;
+    /// and whether the user changed it since.
+    #[serde(default)]
+    items: Vec<(ItemId, String)>,
+    #[serde(default)]
+    theirs: bool,
+    #[serde(default)]
+    begun: serde_json::Value,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -601,14 +663,28 @@ impl FootagePane {
         let mut scenes = Vec::new();
         let mut passages = Vec::new();
         for passage in saved.passages {
+            let on = (passage.items, passage.theirs);
             let kept = (passage.unsure, passage.laid, passage.note, passage.asked);
+            let kept = (kept, on, passage.begun);
             scenes.push((passage.scenes, passage.spares, passage.item, kept));
             passages.push(passage.written);
         }
         self.take_passages(passages);
         self.script.laid_from = saved.laid_from;
+        self.script.voice = saved.voice;
+        self.script.whole = serde_json::from_value(saved.whole).ok();
+        self.script.laid_on = saved.laid_on;
+        let document = studio.session.as_ref().map(|session| session.document());
         for (passage, (scenes, spares, item, kept)) in self.script.passages.iter_mut().zip(scenes) {
-            let (unsure, laid, note, asked) = kept;
+            let ((unsure, laid, note, asked), (items, theirs), begun) = kept;
+            passage.begun = serde_json::from_value(begun).ok();
+            let (items, changed) = found_again(items, laid, |id| {
+                doc_view::item(document.as_ref()?, id).cloned()
+            });
+            passage.items = items;
+            passage.theirs = theirs || changed;
+            // Changed with some of its scenes still to come: left so.
+            let laid = laid || changed;
             passage.note = note;
             passage.asked = asked;
             let shot = |scene: SavedScene| Shot {
@@ -642,6 +718,10 @@ impl FootagePane {
             text: self.script.text.clone(),
             laid_from: self.script.laid_from,
             by: CUT_BY,
+            // None heard is by the guess, which costs nothing to make again.
+            voice: (self.script.voice.clone()).filter(|(_, starts)| !starts.is_empty()),
+            whole: serde_json::to_value(&self.script.whole).unwrap_or_default(),
+            laid_on: self.script.laid_on,
             passages: (self.script.passages.iter())
                 .map(|passage| {
                     let first = match (&passage.picked, &passage.details) {
@@ -688,6 +768,12 @@ impl FootagePane {
                             String::new()
                         },
                         asked: passage.asked.clone(),
+                        // Those still to be replaced lie there as well.
+                        items: (passage.items.iter().chain(&passage.old))
+                            .map(|(id, clip)| (*id, mark_of(clip)))
+                            .collect(),
+                        theirs: passage.theirs,
+                        begun: serde_json::to_value(&passage.begun).unwrap_or_default(),
                     }
                 })
                 .collect(),
@@ -712,6 +798,7 @@ impl FootagePane {
         self.script.passages.clear();
         self.script.laid_from = None;
         self.script.voice = None;
+        self.script.whole = None;
         for written in passages {
             self.script.next += 1;
             self.script.passages.push(Passage {
@@ -744,6 +831,8 @@ impl FootagePane {
                 anew: false,
                 spares: Vec::new(),
                 asked: None,
+                begun: None,
+                theirs: false,
                 more: Vec::new(),
             });
         }
@@ -761,6 +850,7 @@ impl FootagePane {
         }
         self.script.run += 1;
         self.script.auto = None;
+        self.script.before = None;
         self.script.doing.clear();
         if std::mem::take(&mut self.script.hearing) {
             concat_speech::apart::cancel();
@@ -848,6 +938,32 @@ impl FootagePane {
                     passage.asked = Some(by);
                 }
             }
+            ScriptMsg::Begun(run, all) => {
+                if run != self.script.run {
+                    return;
+                }
+                for (id, begun) in all {
+                    if let Some(passage) = self.passage(id)
+                        && passage.picked.is_none()
+                    {
+                        passage.begun = Some(begun);
+                    }
+                }
+                self.save_script();
+            }
+            ScriptMsg::Whole(run, whole) => {
+                if run == self.script.run {
+                    self.script.whole = Some(whole);
+                }
+            }
+            // Written with what comes next: there are a hundred of these.
+            ScriptMsg::TurnedDown(run, id, video, at, wrong) => {
+                if run == self.script.run
+                    && let Some(begun) = self.passage(id).and_then(|one| one.begun.as_mut())
+                {
+                    begun.turned_down(video, at, wrong);
+                }
+            }
             ScriptMsg::Settled(run, id, settled) => {
                 if run != self.script.run {
                     return;
@@ -859,6 +975,9 @@ impl FootagePane {
                     return;
                 };
                 passage.busy = false;
+                // Found, or nowhere to be found: asked for again it is looked
+                // for from the first.
+                passage.begun = None;
                 // One the user picked meanwhile stays.
                 if passage.picked.is_some() {
                     return;
@@ -951,10 +1070,13 @@ impl FootagePane {
                     return;
                 }
                 self.script.cutting = None;
+                let who = gemini::read_by().unwrap_or("AI");
                 let note = match (&split.short, split.read) {
-                    (None, _) => t("footage.geminiDid"),
+                    (None, _) => tf("footage.geminiDid", &[&who]),
                     (Some(why), 0) => tf("footage.geminiDidNot", &[&gemini_words(why)]),
-                    (Some(why), read) => tf("footage.geminiDidPart", &[&read, &gemini_words(why)]),
+                    (Some(why), read) => {
+                        tf("footage.geminiDidPart", &[&read, &gemini_words(why), &who])
+                    }
                 };
                 self.cut_as(split.passages, note, studio);
             }
@@ -1015,6 +1137,10 @@ impl FootagePane {
                 studio.prefs.save(&studio.host.dirs);
             }
             ScriptMsg::Anew => {
+                self.save_script();
+                if let Some(project) = &self.script.home {
+                    concat_host::copies::keep_now(std::path::Path::new(project));
+                }
                 self.stop_looking();
                 self.stop_laying();
                 self.stop_cutting();
@@ -1044,6 +1170,7 @@ impl FootagePane {
                         return;
                     }
                     *held = words.to_owned();
+                    passage.begun = None;
                 }
                 self.save_script();
                 self.look(vec![id], studio);
@@ -1062,6 +1189,7 @@ impl FootagePane {
                 let chosen = self.script.auto.is_some() && !self.script.look_first;
                 self.stop_looking();
                 self.stop_laying();
+                self.save_script();
                 if chosen {
                     self.write_report();
                     self.lay_waiting(studio);
@@ -1274,6 +1402,7 @@ impl FootagePane {
                 shots: shots(passage.seconds),
                 sought,
                 videos,
+                begun: passage.begun.clone(),
             });
         }
         if tasks.is_empty() {
@@ -1284,6 +1413,10 @@ impl FootagePane {
         let stop = Arc::new(AtomicBool::new(false));
         self.script.running = Some(Arc::clone(&stop));
         self.script.auto = Some((0, tasks.len()));
+        self.script.before = self.left().map(|_| {
+            let held = self.script.passages.iter();
+            held.filter(|passage| passage.picked.is_some()).count()
+        });
         // Why the run before stopped is no longer so.
         self.script.note.clear();
         let mut asker = self.asker(dirs, stop, studio);
@@ -1348,6 +1481,17 @@ impl FootagePane {
         );
     }
 
+    /// How many passages are without a scene, or have one that never came to
+    /// the timeline, where some were looked for already: what is there to go
+    /// on with. None for one not begun, and for one that is done.
+    fn left(&self) -> Option<usize> {
+        let all = &self.script.passages;
+        let begun = |one: &Passage| one.picked.is_some() || one.begun.is_some();
+        let lacks = |one: &&Passage| one.picked.is_none() || !self.script.look_first && one.waits();
+        let left = all.iter().filter(lacks).count();
+        (left > 0 && all.iter().any(begun)).then_some(left)
+    }
+
     fn auto_ended(&mut self, why: Failed, studio: &mut Studio) {
         self.script.running = None;
         self.trial_over(studio);
@@ -1356,6 +1500,7 @@ impl FootagePane {
         self.read_kept();
         self.tidy(studio);
         self.script.auto = None;
+        self.script.before = None;
         self.setup = None;
         for passage in &mut self.script.passages {
             if passage.picked.is_none() {
@@ -1563,6 +1708,7 @@ impl FootagePane {
                     let held = &mut self.script.passages[at];
                     (held.coming, held.short, held.laid) = (0, false, true);
                     held.settled();
+                    held.theirs = true;
                 }
             } else {
                 let before = laying.laid.len();
@@ -1587,6 +1733,9 @@ impl FootagePane {
                     if choosing { "ahead" } else { "at the end" }
                 );
                 let new = studio.as_laid(&laying.laid[before..]);
+                // Scene after scene the autosave is put off: with the app gone
+                // meanwhile the script would tell of clips nobody kept.
+                studio.save(false);
                 if let Some(at) = at {
                     self.script.passages[at].items.extend(new);
                 }
@@ -1786,6 +1935,11 @@ impl FootagePane {
             photos: self.script.photos,
             stills: STILLS[stills_of(studio)],
             told: 0.0,
+            whole: self.script.whole.clone(),
+            times: (self.shops.values())
+                .flat_map(|shop| &shop.sold)
+                .filter_map(|sold| Some((sold.name.clone(), sold.times?)))
+                .collect(),
             had: Had::default(),
             kit: None,
             shut: HashSet::new(),
@@ -2073,6 +2227,8 @@ impl FootagePane {
             self.script.laid_from = None;
             for passage in &mut self.script.passages {
                 passage.laid = false;
+                // None of them is there any more.
+                passage.settled();
             }
         }
         self.lay_waiting(studio);
@@ -2105,6 +2261,9 @@ impl FootagePane {
             // Said too fast to be seen: the one before it stays up.
             let asked = only.is_none_or(|only| only == passage.id);
             if asked && passage.waits() && !cards.is_empty() && each >= 0.2 {
+                // Stopped with some of its scenes laid: they go with the first
+                // that comes, or they would be there twice.
+                passage.old.append(&mut passage.items);
                 (passage.coming, passage.short) = (cards.len(), false);
                 passage.early = only.is_some() && early;
                 for (nth, card) in cards.into_iter().enumerate() {
@@ -2152,7 +2311,13 @@ impl FootagePane {
         }
         let mut stages = Vec::new();
         if let Some((done, total)) = script.auto {
-            stages.push(tf("footage.autoProgress", &[&done, &total]));
+            stages.push(match script.before {
+                Some(before) => tf(
+                    "footage.goingOn",
+                    &[&(before + done), &script.passages.len()],
+                ),
+                None => tf("footage.autoProgress", &[&done, &total]),
+            });
             if !script.doing.is_empty() {
                 stages.push(script.doing.clone());
             }
@@ -2349,6 +2514,7 @@ impl FootagePane {
         } else {
             fresh.len()
         } as i32);
+        page.set_left(self.left().unwrap_or(0) as i32);
         page.set_stage(self.stage().into());
         page.set_auto_lays(!script.look_first);
     }
@@ -2435,6 +2601,10 @@ pub(super) struct Asker {
     pub(super) stills: f64,
     /// How long all that is said is, and what of it is shown already.
     pub(super) told: f64,
+    /// What all that is said is of, where that was told before.
+    pub(super) whole: Option<auto::Whole>,
+    /// How many tokens one of each model counts as with its shop.
+    pub(super) times: HashMap<String, f64>,
     pub(super) had: Had,
     pub(super) kit: Option<footage::Kit>,
     /// The shelves that turned a search away: left alone for the rest.
@@ -3651,6 +3821,62 @@ mod tests {
             to: Tick::new(to),
             ours,
         }
+    }
+
+    /// A clip on the lane, and by what it is known.
+    fn clip(nth: u32, start: i64) -> (ItemId, Clip) {
+        let content = concat_doc::model::Content::Layer;
+        let len = concat_doc::TickLen::new(100).expect("a length");
+        let lane = "t1".parse().expect("a lane");
+        let id = format!("c{nth}").parse().expect("an item");
+        (id, Clip::new(lane, Tick::new(start), len, content))
+    }
+
+    #[test]
+    fn what_was_laid_is_known_again_and_what_the_user_changed_is_theirs() {
+        let (one, two) = (clip(1, 0), clip(2, 100));
+        let marks = || vec![(one.0, mark_of(&one.1)), (two.0, mark_of(&two.1))];
+        let on = |held: Vec<(ItemId, Clip)>| {
+            move |id: ItemId| {
+                held.iter()
+                    .find(|(is, _)| *is == id)
+                    .map(|(_, one)| one.clone())
+            }
+        };
+        let both = vec![one.clone(), two.clone()];
+        assert_eq!(found_again(marks(), true, on(both.clone())), (both, false));
+        // Moved by them.
+        let moved = vec![one.clone(), clip(2, 130)];
+        for laid in [true, false] {
+            assert_eq!(
+                found_again(marks(), laid, on(moved.clone())),
+                (vec![], true)
+            );
+        }
+        // Taken away by them, or never kept where all of it was not laid yet.
+        let first = vec![one.clone()];
+        assert_eq!(
+            found_again(marks(), true, on(first.clone())),
+            (vec![], true)
+        );
+        assert_eq!(
+            found_again(marks(), false, on(first.clone())),
+            (first, false)
+        );
+    }
+
+    #[test]
+    fn a_script_kept_before_opens_and_one_that_cannot_be_read_costs_no_scene() {
+        let old = r#"{"text":"a","passages":[{"text":"Một câu.","words":"","vi":"","seconds":4.0,"laid":true}],"by":7}"#;
+        let old: Saved = serde_json::from_str(old).expect("an old one");
+        assert!(old.voice.is_none() && old.laid_on.is_none());
+        assert!(old.passages[0].laid && old.passages[0].items.is_empty());
+        let begun = &old.passages[0].begun;
+        assert!(
+            serde_json::from_value::<Option<Box<auto::Begun>>>(begun.clone())
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

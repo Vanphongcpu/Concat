@@ -734,7 +734,10 @@ impl Studio {
         crate::host::spawn_save(
             path,
             announce,
-            move || concat_host::session::write_save(&pending),
+            move || {
+                concat_host::session::write_save(&pending)
+                    .inspect(|()| concat_host::copies::keep(&pending.folder))
+            },
             move |studio, _, _, result, announce| match result {
                 Ok(_) if announce => {
                     log::info!(

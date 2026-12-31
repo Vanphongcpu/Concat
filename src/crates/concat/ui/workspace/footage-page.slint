@@ -308,6 +308,8 @@ export global Footage {
     in property <bool> tube-wanted: true;
     in property <bool> photos-wanted;
     in property <bool> looking;
+    /// How many passages are still without a scene of a run that was left.
+    in property <int> left;
     /// How many passages have a picture.
     in property <int> picked;
     callback script-edited(text: string);
@@ -2281,7 +2283,7 @@ component ScriptShelf inherits VerticalLayout {
             Button {
                 block: true;
                 primary: true;
-                label: Footage.looking ? I18n.t("footage.stop") : I18n.t("footage.auto");
+                label: Footage.looking ? I18n.t("footage.stop") : Footage.left > 0 ? I18n.t1("footage.goOn", Footage.left) : I18n.t("footage.auto");
                 clicked => {
                     if (Footage.looking) {
                         Footage.look-stop();

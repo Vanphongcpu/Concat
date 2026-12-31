@@ -74,7 +74,7 @@ const PAGED: f64 = 24.0;
 const CARDS: f64 = 7.0;
 /// How much of a narration words may show, and what they may of a short one:
 /// they come where all else was looked for in vain.
-const WORDS: f64 = 0.1;
+const WORDS: f64 = 0.15;
 const WORDS_LEAST: f64 = CARDS;
 /// A page of a paper for so many seconds of a narration, and the most there
 /// are: what the news is believed by as it opens, and nothing after that.
@@ -115,6 +115,12 @@ const FOR_PHOTOS: usize = 6;
 /// to waits until the others were through.
 const LATE: u64 = 90;
 const LOTS: usize = 2;
+/// The same where the questions are paid for and the machine has the cores:
+/// what a lot fetches and searches waits at gates all lots go through, so
+/// YouTube is asked for no more at a time.
+const MORE_LOTS: usize = 4;
+/// How many cores that takes.
+const MANY_CORES: usize = 12;
 /// A video as long as this at the most is watched whole; and how much of
 /// them, and how many, go in one question: so many seconds are so much of
 /// a minute's allowance.
@@ -223,6 +229,133 @@ pub(super) struct Task {
     pub sought: Sought,
     /// What was found before.
     pub videos: Vec<Video>,
+    /// How far a run before this one had come with it.
+    pub begun: Option<Box<Begun>>,
+}
+
+/// How far a run came with a passage it left without a scene: the next goes on
+/// from there, and asks nobody the same again.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Begun {
+    /// How many stages it was through: that of the event itself first, and then
+    /// one for each [`Near`].
+    pub stages: usize,
+    see: String,
+    who: String,
+    nation: String,
+    signs: String,
+    never: String,
+    vi: String,
+    en: String,
+    common: bool,
+    sort: Sort,
+    level: Level,
+    steered: bool,
+    stands: Option<bool>,
+    any_day: bool,
+    tried: Vec<String>,
+    titles: Vec<String>,
+    plan: gemini::Plan,
+    ideas: VecDeque<gemini::Idea>,
+    papered: bool,
+    trued: bool,
+    /// What was turned down for it, and what of that was the wrong thing: of
+    /// which video and where.
+    refused: Vec<(String, f64)>,
+    wrong: Vec<(String, f64)>,
+}
+
+/// What a narration is of, as its director told once.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Whole {
+    names: Vec<String>,
+    looks: String,
+    brief: String,
+}
+
+/// The stages that look for a passage's very event, before those by how
+/// [`Near`] it is to be.
+const EVENT: usize = 1;
+
+impl Begun {
+    /// As `one` is by now, with what was `refused` and was `wrong` for it.
+    fn of(one: &Open, refused: &[(i32, String, f64)], wrong: &[(i32, String, f64)]) -> Begun {
+        let task = &one.task;
+        let own = |all: &[(i32, String, f64)]| {
+            (all.iter())
+                .filter(|(id, ..)| *id == task.id)
+                .map(|(_, video, at)| (video.clone(), *at))
+                .collect()
+        };
+        Begun {
+            stages: one.stages,
+            see: task.see.clone(),
+            who: task.who.clone(),
+            nation: task.nation.clone(),
+            signs: task.signs.clone(),
+            never: task.never.clone(),
+            vi: task.sought.vi.clone(),
+            en: task.sought.en.clone(),
+            common: task.common,
+            sort: task.sort,
+            level: task.level,
+            steered: task.steered,
+            stands: task.stands,
+            any_day: task.any_day,
+            tried: one.tried.clone(),
+            titles: one.titles.clone(),
+            plan: one.plan.clone(),
+            ideas: one.ideas.clone(),
+            papered: one.papered,
+            trued: one.trued,
+            refused: own(refused),
+            wrong: own(wrong),
+        }
+    }
+
+    /// Another cut that would not do.
+    pub(super) fn turned_down(&mut self, video: String, at: f64, wrong: bool) {
+        if wrong {
+            self.wrong.push((video, at));
+        } else {
+            self.refused.push((video, at));
+        }
+    }
+
+    /// `task` taken up where it was left.
+    fn again(self, mut task: Task) -> Open {
+        task.see = self.see;
+        task.who = self.who;
+        task.nation = self.nation;
+        task.signs = self.signs;
+        task.never = self.never;
+        task.sought.vi = self.vi;
+        task.sought.en = self.en;
+        task.common = self.common;
+        task.sort = self.sort;
+        task.level = self.level;
+        task.steered = self.steered;
+        task.stands = self.stands;
+        task.any_day = self.any_day;
+        Open {
+            task,
+            near: match self.stages {
+                0..=2 => Near::Same,
+                3 => Near::Akin,
+                _ => Near::Kind,
+            },
+            tried: self.tried,
+            titles: self.titles,
+            plan: self.plan,
+            ideas: self.ideas,
+            papered: self.papered,
+            trued: self.trued,
+            stages: self.stages,
+            planned: true,
+        }
+    }
 }
 
 /// What the picture of a passage was chosen by, where that is no more what the
@@ -572,6 +705,10 @@ struct Open {
     papered: bool,
     /// Its words were held against what is said.
     trued: bool,
+    /// How many stages it is through, as [`Begun`] has it.
+    stages: usize,
+    /// What it could be shown by was thought of already.
+    planned: bool,
 }
 
 /// What some passages are of, looked for once for all of them.
@@ -761,7 +898,7 @@ fn marked(paged: &mut Vec<(String, String)>, link: &str, quote: &str) -> bool {
 /// beside them stands.
 fn described(asker: &Asker, about: &str, tasks: &mut [Task]) {
     let mut bare: Vec<&mut Task> = (tasks.iter_mut())
-        .filter(|task| task.see.trim().is_empty() && !task.steered)
+        .filter(|task| task.see.trim().is_empty() && !task.steered && task.begun.is_none())
         .collect();
     if bare.is_empty() || concat_host::script::written(about) {
         return;
@@ -840,7 +977,7 @@ fn by_sight(
         });
     }
     // However it ends.
-    let _told = Told;
+    let _told = Told(asker.times.clone());
     described(asker, about, &mut tasks);
     halted(asker)?;
     let whole: f64 = tasks.iter().map(|task| task.sought.seconds).sum();
@@ -885,22 +1022,41 @@ fn by_sight(
         kinds: Mutex::default(),
         placed: Mutex::default(),
     };
-    let mut open: Vec<Open> = (tasks.into_iter())
-        .map(|task| Open {
-            task: Task {
-                shots: (task.sought.seconds / STRETCH).ceil().clamp(1.0, 4.0) as usize,
-                ..task
+    if let Some(whole) = asker.whole.take() {
+        sieve.told_of(whole);
+    }
+    let all: Vec<Open> = (tasks.into_iter())
+        .map(|task| Task {
+            shots: (task.sought.seconds / STRETCH).ceil().clamp(1.0, 4.0) as usize,
+            ..task
+        })
+        .map(|mut task| match task.begun.take() {
+            Some(begun) => {
+                sieve.turned_before(task.id, &begun);
+                begun.again(task)
+            }
+            None => Open {
+                task,
+                near: Near::Same,
+                tried: Vec::new(),
+                titles: Vec::new(),
+                plan: gemini::Plan::default(),
+                ideas: VecDeque::new(),
+                papered: false,
+                trued: false,
+                stages: 0,
+                planned: false,
             },
-            near: Near::Same,
-            tried: Vec::new(),
-            titles: Vec::new(),
-            plan: gemini::Plan::default(),
-            ideas: VecDeque::new(),
-            papered: false,
-            trued: false,
         })
         .collect();
-    for Open { task, .. } in &open {
+    let taken_up = all.iter().filter(|one| one.planned).count();
+    if taken_up > 0 {
+        log::info!(
+            "footage: {taken_up} of {} passages are taken up where they were left",
+            all.len()
+        );
+    }
+    for Open { task, .. } in &all {
         log::info!(
             "footage: passage {}: {:?}, {:?}, by {:?} / {:?} / {:?}, for {:?}",
             task.id,
@@ -934,64 +1090,78 @@ fn by_sight(
             seconds % 60
         );
     };
-    open = std::thread::scope(|scope| -> Result<Vec<Open>, Failed> {
-        let events = open.iter().any(|one| one.task.sort == Sort::Event);
-        let mut own = asker.clone();
-        let sieve = &sieve;
-        let tales = scope.spawn(move || {
-            let found = if events {
-                sieve.tales(&mut own)
-            } else {
-                Ok(Tales::default())
+    // Those further on wait until the others are as far.
+    let (mut waiting, mut open): (Vec<Open>, Vec<Open>) =
+        (all.into_iter()).partition(|one| one.stages >= EVENT);
+    let mut first = |mut open: Vec<Open>| {
+        std::thread::scope(|scope| -> Result<Vec<Open>, Failed> {
+            let events = open.iter().any(|one| one.task.sort == Sort::Event);
+            let mut own = asker.clone();
+            let sieve = &sieve;
+            let tales = scope.spawn(move || {
+                let found = if events {
+                    sieve.tales(&mut own)
+                } else {
+                    Ok(Tales::default())
+                };
+                (found, own.lost)
+            });
+            let first = (|| {
+                sieve.plan(asker, &mut open)?;
+                sieve.left_at(&open);
+                done("planned");
+                let open = sieve.papered(asker, std::mem::take(&mut open), false)?;
+                done("the papers it opens with");
+                Ok(open)
+            })();
+            let (events, things): (Vec<Open>, Vec<Open>) = match first {
+                Ok(open) => (open.into_iter()).partition(|one| one.task.sort == Sort::Event),
+                Err(why) => {
+                    // Nor is the other to go on.
+                    let _ = tales.join();
+                    return Err(why);
+                }
             };
-            (found, own.lost)
-        });
-        let first = (|| {
-            sieve.planned(asker, &mut open)?;
-            done("planned");
-            let open = sieve.papered(asker, std::mem::take(&mut open), false)?;
-            done("the papers it opens with");
+            let mut own = asker.clone();
+            let things = scope.spawn(move || {
+                let found = (sieve.symbols(&mut own, things, false))
+                    .and_then(|open| sieve.pictured(&mut own, open, Sort::Place));
+                (found, own.lost)
+            });
+            let (tales, lost) = tales.join().unwrap_or((Err(None), Vec::new()));
+            asker.lose(lost);
+            let events = tales.and_then(|tales| {
+                done("who tells the same story");
+                sieve.most.store(RETOLD, Ordering::Relaxed);
+                let open = sieve.retold(asker, events, &tales)?;
+                done("the events");
+                Ok((open, tales))
+            });
+            let (things, lost) = things.join().unwrap_or((Err(None), Vec::new()));
+            asker.lose(lost);
+            done("the things and places");
+            let ((mut open, tales), things) = (events?, things?);
+            // What is told there of them too. Those who only talk of it are not
+            // asked: fifty passages held against them gave three scenes in ten
+            // minutes, and the papers and searches that follow do better.
+            open.extend(sieve.where_told(asker, things, &tales.news)?);
+            sieve.most.store(OFTEN, Ordering::Relaxed);
+            open.sort_by_key(|one| one.task.id);
             Ok(open)
-        })();
-        let (events, things): (Vec<Open>, Vec<Open>) = match first {
-            Ok(open) => (open.into_iter()).partition(|one| one.task.sort == Sort::Event),
-            Err(why) => {
-                // Nor is the other to go on.
-                let _ = tales.join();
-                return Err(why);
-            }
-        };
-        let mut own = asker.clone();
-        let things = scope.spawn(move || {
-            let found = (sieve.symbols(&mut own, things, false))
-                .and_then(|open| sieve.pictured(&mut own, open, Sort::Place));
-            (found, own.lost)
-        });
-        let (tales, lost) = tales.join().unwrap_or((Err(None), Vec::new()));
-        asker.lose(lost);
-        let events = tales.and_then(|tales| {
-            done("who tells the same story");
-            sieve.most.store(RETOLD, Ordering::Relaxed);
-            let open = sieve.retold(asker, events, &tales)?;
-            done("the events");
-            Ok((open, tales))
-        });
-        let (things, lost) = things.join().unwrap_or((Err(None), Vec::new()));
-        asker.lose(lost);
-        done("the things and places");
-        let ((mut open, tales), things) = (events?, things?);
-        // What is told there of them too. Those who only talk of it are not
-        // asked: fifty passages held against them gave three scenes in ten
-        // minutes, and the papers and searches that follow do better.
-        open.extend(sieve.where_told(asker, things, &tales.news)?);
-        sieve.most.store(OFTEN, Ordering::Relaxed);
+        })
+    };
+    if !open.is_empty() {
+        open = first(open)?;
+        sieve.through(&mut open, EVENT);
+        done("the same story");
+    }
+    for (nth, near) in [Near::Same, Near::Akin, Near::Kind].into_iter().enumerate() {
+        let as_far;
+        (as_far, waiting) = (waiting.into_iter()).partition(|one| one.stages <= EVENT + nth);
+        open.extend(as_far);
         open.sort_by_key(|one| one.task.id);
-        Ok(open)
-    })?;
-    done("the same story");
-    for near in [Near::Same, Near::Akin, Near::Kind] {
         if open.is_empty() {
-            break;
+            continue;
         }
         if near == Near::Kind {
             // A photograph of it past what they are allowed. Words wait until
@@ -1000,7 +1170,7 @@ fn by_sight(
             open = sieve.pictured(asker, open, Sort::Event)?;
             open = sieve.nearly(open);
             if open.is_empty() {
-                break;
+                continue;
             }
         }
         if near != Near::Same {
@@ -1022,7 +1192,10 @@ fn by_sight(
         if near != Near::Same && !open.is_empty() {
             open = sieve.borrow(asker, open, SURELY)?;
         }
+        sieve.through(&mut open, EVENT + nth + 1);
     }
+    open.extend(waiting);
+    open.sort_by_key(|one| one.task.id);
     // Sooner than leave a hole: another picture of the same event, a
     // library's film of the thing. Each is to be right all the same.
     if !open.is_empty() {
@@ -1067,6 +1240,7 @@ fn by_sight(
         asker.told
     );
     log::info!("footage: shown by {}", sieve.came().told());
+    log::info!("footage: scenes made: {}", super::made_in());
     log::info!(
         "footage: YouTube was searched {} times, and channels of it {} times",
         asker.asked[0].load(Ordering::Relaxed),
@@ -1118,11 +1292,11 @@ impl Drop for Nearly {
 }
 
 /// Writes down what was asked of Gemini and what it would cost once it goes.
-struct Told;
+struct Told(HashMap<String, f64>);
 
 impl Drop for Told {
     fn drop(&mut self) {
-        for line in gemini::tally() {
+        for line in gemini::tally(&self.0) {
             log::info!("gemini: {line}");
         }
     }
@@ -1131,8 +1305,21 @@ impl Drop for Told {
 /// How many questions are worked at together: where they are paid for more
 /// are answered in a minute than the free ones allow.
 fn lanes(asker: &Asker) -> usize {
-    let bought = |key: &gemini::Key| key.is_relayed() || key.is_paid();
-    LOTS + usize::from(asker.gemini.iter().any(bought))
+    LOTS + usize::from(bought(asker))
+}
+
+fn bought(asker: &Asker) -> bool {
+    (asker.gemini.iter()).any(|key| key.is_relayed() || key.is_paid())
+}
+
+/// How many lots are at work at once, with questions that are paid for or
+/// not, on a machine of so many cores.
+fn lots_at_once(bought: bool, cores: usize) -> usize {
+    if bought && cores >= MANY_CORES {
+        MORE_LOTS
+    } else {
+        LOTS
+    }
 }
 
 /// `work` done on each of `parts`, a few at once, and what came of each in
@@ -2039,6 +2226,20 @@ impl Sieve<'_> {
         *self.moving.lock().unwrap_or_else(PoisonError::into_inner) <= 0.0
     }
 
+    /// The same for those of `open` nobody thought about before.
+    fn plan(&self, asker: &mut Asker, open: &mut Vec<Open>) -> Result<(), Failed> {
+        let (mut new, held): (Vec<Open>, Vec<Open>) =
+            (std::mem::take(open).into_iter()).partition(|one| !one.planned);
+        if !new.is_empty() {
+            self.planned(asker, &mut new)?;
+            new.iter_mut().for_each(|one| one.planned = true);
+        }
+        new.extend(held);
+        new.sort_by_key(|one| one.task.id);
+        *open = new;
+        Ok(())
+    }
+
     /// Asks what the whole is of and how it opens, and of each passage what it
     /// could be shown by that nobody filmed; all at once.
     fn planned(&self, asker: &mut Asker, open: &mut [Open]) -> Result<(), Failed> {
@@ -2101,7 +2302,19 @@ impl Sieve<'_> {
                     directed.looks
                 ));
                 let names = std::iter::once(directed.name.clone()).chain(directed.also.clone());
-                let _ = self.main.set((names.collect(), directed.looks.clone()));
+                let whole = Whole {
+                    names: names.collect(),
+                    looks: directed.looks.clone(),
+                    brief: self.brief().to_owned(),
+                };
+                // What a run before this one was told of all of it stands.
+                if self
+                    .main
+                    .set((whole.names.clone(), whole.looks.clone()))
+                    .is_ok()
+                {
+                    (self.tell)(ScriptMsg::Whole(self.run, whole));
+                }
                 steer(open, directed);
             }
             // Each is shown by its own words, then.
@@ -2572,17 +2785,22 @@ impl Sieve<'_> {
         let mut open = open;
         self.trued(asker, &mut open)?;
         // Those best shown so have the room first.
-        open.sort_by_key(|one| (!last && !one.plan.strong, one.task.id));
+        let liked = |one: &Open| one.plan.strong || one.plan.moving.is_some();
+        open.sort_by_key(|one| (!last && !liked(one), one.task.id));
         // One after another: each is to know of those before it.
         for one in open {
             let seconds = one.task.sought.seconds;
             let room = self.room_to_draw(one.task.id) && self.has_words(of_words(seconds));
             // None as it opens: nobody believes news that is only written.
             let may = last || !one.task.front && !one.task.opens && room;
-            let own = one.plan.card.clone().filter(|_| may);
             // Sooner than nothing at all, what is said itself.
             let spoken =
                 || Card::lined(one.plan.say.clone()).or_else(|| Card::spoken(&one.task.text));
+            // Words that move were thought of for it and none that stand: it
+            // was passed over for that, and thirteen of them were never drawn.
+            let stands = one.plan.card.clone();
+            let own = (stands.or_else(|| one.plan.moving.as_ref().and_then(|_| spoken())))
+                .filter(|_| may);
             let mut written = self.written.lock().unwrap_or_else(PoisonError::into_inner);
             let mut new = |card: &Card| written.insert(card.told().to_lowercase());
             let card = (own.filter(&mut new))
@@ -2672,22 +2890,35 @@ impl Sieve<'_> {
     fn moved(&self, one: &Open, photos: &[Video], sides: &[Video]) -> Option<Card> {
         /// How many passages are between two of one kind, at the least.
         const NEAR: i32 = 4;
-        let card = one.plan.moving.as_ref()?;
+        let why_not = |why: &str| {
+            log::info!(
+                "footage: passage {}: its words stand still: {why}",
+                one.task.id
+            );
+            None
+        };
+        let Some(card) = one.plan.moving.as_ref() else {
+            return why_not("none that move were thought of");
+        };
         let Card::Moving(moving) = card else {
             return None;
         };
         let each = one.task.sought.seconds / parts(one.task.sought.seconds) as f64;
         let there = if moving.least() > 1 { sides } else { photos };
-        if there.len() < moving.least()
-            || card.fitted(each).is_none()
-            || concat_host::drawn::browser().is_none()
-        {
-            return None;
+        if there.len() < moving.least() {
+            let (had, needs) = (there.len(), moving.least());
+            return why_not(&format!("{had} photographs of the {needs} it needs"));
+        }
+        if card.fitted(each).is_none() {
+            return why_not(&format!("it does not fit in {each:.1} s"));
+        }
+        if concat_host::drawn::browser().is_none() {
+            return why_not("no browser to draw it with");
         }
         let mut kinds = self.kinds.lock().unwrap_or_else(PoisonError::into_inner);
         let (id, kind) = (one.task.id, moving.kind());
         if (kinds.iter()).any(|(at, held)| *held == kind && (at - id).abs() < NEAR) {
-            return None;
+            return why_not("one like it is near");
         }
         kinds.push((id, kind));
         Some(card.clone())
@@ -2904,8 +3135,10 @@ impl Sieve<'_> {
         let waiting: VecDeque<_> = lots(topics).into_iter().map(|lot| (lot, false)).collect();
         let waiting = Mutex::new(waiting);
         let lacking = Mutex::new(Vec::new());
+        let cores = std::thread::available_parallelism().map_or(4, usize::from);
+        let count = lots_at_once(bought(asker), cores);
         let ends: Vec<(Result<(), Failed>, Vec<String>)> = std::thread::scope(|scope| {
-            let hands: Vec<_> = (0..LOTS)
+            let hands: Vec<_> = (0..count)
                 .map(|_| {
                     let mut asker = asker.clone();
                     let (waiting, lacking) = (&waiting, &lacking);
@@ -3276,9 +3509,59 @@ impl Sieve<'_> {
 
     /// Nothing of `video` is to be had for passage `id` any more.
     fn refuse_all(&self, id: i32, video: &str) {
+        self.told_down(id, video, WHOLE, false);
         (self.refused.lock())
             .unwrap_or_else(PoisonError::into_inner)
             .push((id, video.to_owned(), WHOLE));
+    }
+
+    /// What was told of the whole in a run before this one.
+    fn told_of(&self, whole: Whole) {
+        let _ = self.brief.set(whole.brief);
+        let _ = self.main.set((whole.names, whole.looks));
+    }
+
+    /// What a run before this one turned down for passage `id`.
+    fn turned_before(&self, id: i32, begun: &Begun) {
+        for (list, before) in [(&self.refused, &begun.refused), (&self.wrong, &begun.wrong)] {
+            (list.lock())
+                .unwrap_or_else(PoisonError::into_inner)
+                .extend(before.iter().map(|(video, at)| (id, video.clone(), *at)));
+        }
+    }
+
+    /// Each of `open` came through so many stages.
+    fn through(&self, open: &mut [Open], stages: usize) {
+        for one in open.iter_mut() {
+            one.stages = stages;
+        }
+        self.left_at(open);
+    }
+
+    /// Has it kept how far each of `open` is: whoever stops here goes on from
+    /// here.
+    fn left_at(&self, open: &[Open]) {
+        let refused = (self.refused.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let wrong = (self.wrong.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let begun = (open.iter())
+            .map(|one| (one.task.id, Box::new(Begun::of(one, &refused, &wrong))))
+            .collect();
+        (self.tell)(ScriptMsg::Begun(self.run, begun));
+    }
+
+    /// Tells that `video` will not do for passage `id` there.
+    fn told_down(&self, id: i32, video: &str, at: f64, wrong: bool) {
+        (self.tell)(ScriptMsg::TurnedDown(
+            self.run,
+            id,
+            video.to_owned(),
+            at,
+            wrong,
+        ));
     }
 
     /// Gives back the place of a cut that passage `id_of` will not have:
@@ -3287,6 +3570,7 @@ impl Sieve<'_> {
         if chosen.still() {
             // Wrong here it may be right elsewhere.
             let id = &chosen.details.video.id;
+            self.told_down(id_of, id, WHOLE, false);
             (self.refused.lock())
                 .unwrap_or_else(PoisonError::into_inner)
                 .push((id_of, id.clone(), WHOLE));
@@ -3294,6 +3578,7 @@ impl Sieve<'_> {
             return;
         }
         let video = &chosen.details.video.id;
+        self.told_down(id_of, video, chosen.at, false);
         let mut refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
         refused.push((id_of, video.clone(), chosen.at));
         let often = refused.iter().filter(|(_, of, _)| of == video).count();
@@ -4712,6 +4997,7 @@ impl Sieve<'_> {
                                     let mut wrong =
                                         self.wrong.lock().unwrap_or_else(PoisonError::into_inner);
                                     let of = one.open.task.id;
+                                    self.told_down(of, &id, chosen.at, true);
                                     wrong.push((of, id.clone(), chosen.at));
                                     let times = (wrong.iter())
                                         .filter(|(task, video, _)| *task == of && *video == id)
@@ -6585,6 +6871,7 @@ mod tests {
                 en: String::new(),
                 seconds: 5.0,
             },
+            begun: None,
             videos: vec![
                 video("a", "Nhạc trẻ hay nhất"),
                 video("b", "Tàu sân bay Mỹ rời cảng"),
@@ -6631,6 +6918,7 @@ mod tests {
                     seconds: 5.0,
                 },
                 videos: Vec::new(),
+                begun: None,
             },
             near: Near::Same,
             tried: Vec::new(),
@@ -6639,7 +6927,54 @@ mod tests {
             ideas: VecDeque::new(),
             papered: false,
             trued: false,
+            stages: 0,
+            planned: false,
         }
+    }
+
+    #[test]
+    fn more_goes_on_at_once_only_where_there_is_room_for_it() {
+        assert_eq!(lots_at_once(true, 16), MORE_LOTS);
+        // Questions that are free, or a machine that is small: as ever.
+        assert_eq!(lots_at_once(false, 16), LOTS);
+        assert_eq!(lots_at_once(true, 8), LOTS);
+        use super::super::Line;
+        for cores in [1, 2, 4, 8, 16, 64] {
+            assert!(
+                Line::Fetched.abreast(cores) <= 4,
+                "YouTube is asked as ever"
+            );
+            assert!(Line::Drawn.abreast(cores) <= cores.max(3) / 3);
+        }
+        assert_eq!(Line::Drawn.abreast(16), 5);
+    }
+
+    #[test]
+    fn a_passage_goes_on_from_where_it_was_left() {
+        let mut one = open(4, "tàu tuần tra", "Nhật Bản");
+        one.stages = 2;
+        one.task.see = "a patrol ship at sea".into();
+        one.task.any_day = true;
+        one.tried = vec!["tàu tuần tra".into()];
+        one.titles = vec!["Tàu mới".into()];
+        one.plan.paper = "tàu tuần tra Nhật Bản".into();
+        one.papered = true;
+        let refused = [(4, "xyz".to_owned(), 12.5), (5, "abc".to_owned(), 1.0)];
+        let begun = Begun::of(&one, &refused, &[]);
+        // As it is kept in the project.
+        let kept = serde_json::to_string(&begun).expect("written");
+        let mut read: Begun = serde_json::from_str(&kept).expect("read");
+        assert_eq!(read, begun);
+        read.turned_down("xyz".into(), 40.0, true);
+        assert_eq!(read.refused, [("xyz".to_owned(), 12.5)]);
+        assert_eq!(read.wrong, [("xyz".to_owned(), 40.0)]);
+        let again = read.again(open(4, "", "").task);
+        assert!(again.planned && again.papered && again.task.any_day);
+        assert_eq!(again.stages, 2);
+        assert_eq!(again.task.see, one.task.see);
+        assert_eq!(again.task.sought.vi, "tàu tuần tra");
+        assert_eq!((again.tried, again.titles), (one.tried, one.titles));
+        assert_eq!(again.plan, one.plan);
     }
 
     #[test]

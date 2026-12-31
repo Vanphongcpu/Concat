@@ -13,8 +13,10 @@
 /// built it from - "local" for a build from a working tree.
 pub fn build() -> String {
     format!(
-        "Concat {} · {}-{} · commit {}",
+        "Concat {}{} · {}-{} · commit {}",
         env!("CARGO_PKG_VERSION"),
+        // The number the installer goes by.
+        option_env!("CONCAT_BUILD").map_or(String::new(), |build| format!(" · build {build}")),
         std::env::consts::OS,
         std::env::consts::ARCH,
         option_env!("GITHUB_SHA").map_or("local", |sha| &sha[..sha.len().min(12)]),
