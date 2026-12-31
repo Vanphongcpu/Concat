@@ -888,6 +888,7 @@ fn by_sight(
         busy: AtomicUsize::new(0),
         laid: Mutex::default(),
         drawn: Mutex::new(asker.had.drawn.clone()),
+        kept: Mutex::default(),
         photos: Mutex::default(),
         written: Mutex::default(),
         spare: Mutex::default(),
@@ -940,6 +941,8 @@ fn by_sight(
     //
     // Who tells the same story is looked for meanwhile, and what has no name
     // of its own while the events are chosen for: neither waits for the other.
+    // Nor does any of it wait for the papers but the few passages that may
+    // open by one: all stood still for two minutes behind a single headline.
     let begun = Instant::now();
     // And what each stage of it cost, for what is dear to be seen.
     let spent = AtomicU64::new(gemini::spent());
@@ -953,7 +956,11 @@ fn by_sight(
             seconds % 60
         );
     };
+    // The same story, for those who come to it later; none where it was not
+    // to be had.
+    let told: OnceLock<Option<Tales>> = OnceLock::new();
     open = std::thread::scope(|scope| -> Result<Vec<Open>, Failed> {
+        let (told, done) = (&told, &done);
         let events = open.iter().any(|one| one.task.sort == Sort::Event);
         let mut own = asker.clone();
         let sieve = &sieve;
@@ -966,23 +973,35 @@ fn by_sight(
             };
             (found, own.lost)
         }));
-        let first = (|| {
+        let planned = {
             let _stage = clock::stage("lập kế hoạch");
-            sieve.planned(asker, &mut open)?;
-            done("planned");
-            let _stage = clock::stage("trang báo mở đầu");
-            let open = sieve.papered(asker, std::mem::take(&mut open), false)?;
-            done("the papers it opens with");
-            Ok(open)
-        })();
-        let (events, things): (Vec<Open>, Vec<Open>) = match first {
-            Ok(open) => (open.into_iter()).partition(|one| one.task.sort == Sort::Event),
-            Err(why) => {
-                // Nor is the other to go on.
-                let _ = tales.join();
-                return Err(why);
-            }
+            sieve.planned(asker, &mut open)
         };
+        if let Err(why) = planned {
+            // Nor is the other to go on.
+            let _ = tales.join();
+            return Err(why);
+        }
+        done("planned");
+        let (opening, open): (Vec<Open>, Vec<Open>) =
+            std::mem::take(&mut open).into_iter().partition(may_open);
+        // Before any other of them has a picture.
+        let kept = sieve.keep_places(&opening);
+        let mut own = asker.clone();
+        let opening = scope.spawn(clock::carried(move || {
+            let found = (|| {
+                let back = {
+                    let _stage = clock::stage("trang báo mở đầu");
+                    sieve.papered(&mut own, opening, false)?
+                };
+                drop(kept);
+                done("the papers it opens with");
+                sieve.behind_papers(&mut own, back, told)
+            })();
+            (found, own.lost)
+        }));
+        let (events, things): (Vec<Open>, Vec<Open>) =
+            (open.into_iter()).partition(|one| one.task.sort == Sort::Event);
         let mut own = asker.clone();
         let things = scope.spawn(clock::carried(move || {
             let _stage = clock::stage("vật và nơi chốn");
@@ -993,21 +1012,39 @@ fn by_sight(
         let (tales, lost) = tales.join().unwrap_or((Err(None), Vec::new()));
         asker.lose(lost);
         let _stage = clock::stage("tin cùng chuyện");
+        // Whoever waits for them is told however it went.
+        let tales = match tales {
+            Ok(tales) => {
+                sieve.most.store(RETOLD, Ordering::Relaxed);
+                Ok(told.get_or_init(|| Some(tales)))
+            }
+            Err(why) => {
+                told.get_or_init(|| None);
+                Err(why)
+            }
+        };
         let events = tales.and_then(|tales| {
             done("who tells the same story");
-            sieve.most.store(RETOLD, Ordering::Relaxed);
-            let open = sieve.retold(asker, events, &tales)?;
+            let tales = tales.as_ref().ok_or(None)?;
+            let open = sieve.retold(asker, events, tales)?;
             done("the events");
             Ok((open, tales))
         });
         let (things, lost) = things.join().unwrap_or((Err(None), Vec::new()));
         asker.lose(lost);
         done("the things and places");
-        let ((mut open, tales), things) = (events?, things?);
         // What is told there of them too. Those who only talk of it are not
         // asked: fifty passages held against them gave three scenes in ten
         // minutes, and the papers and searches that follow do better.
-        open.extend(sieve.where_told(asker, things, &tales.news)?);
+        let rest = events.and_then(|(mut open, tales)| {
+            open.extend(sieve.where_told(asker, things?, &tales.news)?);
+            Ok(open)
+        });
+        let (opening, lost) = opening.join().unwrap_or((Err(None), Vec::new()));
+        asker.lose(lost);
+        done("what opens it");
+        let mut open = rest?;
+        open.extend(opening?);
         sieve.most.store(OFTEN, Ordering::Relaxed);
         open.sort_by_key(|one| one.task.id);
         Ok(open)
@@ -1329,6 +1366,22 @@ fn all_alike(doubles: &[(i32, String, f64)]) -> HashSet<(String, bool)> {
         .collect()
 }
 
+/// Room kept for the papers it opens with: see [`Sieve::keep_places`].
+struct KeptPlaces<'a> {
+    kept: &'a Mutex<HashSet<i32>>,
+    moving: &'a Mutex<f64>,
+    seconds: f64,
+}
+
+impl Drop for KeptPlaces<'_> {
+    fn drop(&mut self) {
+        (self.kept.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+        *self.moving.lock().unwrap_or_else(PoisonError::into_inner) += self.seconds;
+    }
+}
+
 /// What every lot goes through.
 struct Sieve<'a> {
     reader: &'a Reader<'a>,
@@ -1366,6 +1419,9 @@ struct Sieve<'a> {
     laid: Mutex<Vec<String>>,
     /// The passages shown by something drawn here.
     drawn: Mutex<HashSet<i32>>,
+    /// Those a paper is looked for to open with, till it is known whether
+    /// there is one: as good as drawn to those beside them.
+    kept: Mutex<HashSet<i32>>,
     /// And those shown by nothing but photographs.
     photos: Mutex<HashSet<i32>>,
     /// What is written on them, and the photographs under it: none twice.
@@ -1679,6 +1735,21 @@ fn one_scene((one, other): (&str, &str), near: Near) -> f32 {
     } else {
         eye::ONE_SCENE
     }
+}
+
+/// Whether `one` is among those a paper is looked for as it opens: it waits
+/// for that, and nobody else does.
+fn may_open(one: &Open) -> bool {
+    one.task.front
+        && (PAGES.0..=PAGED).contains(&one.task.sought.seconds)
+        && (!one.plan.paper.trim().is_empty() || !one.task.common)
+}
+
+/// Whether two that do not move are beside passage `id`, for it to be no
+/// third in a row.
+fn two_beside(id: i32, is: impl Fn(i32) -> bool) -> bool {
+    let is = |by: i32| is(id + by);
+    is(-1) && is(-2) || is(-1) && is(1) || is(1) && is(2)
 }
 
 /// Has a passage looked for in the papers by the words it is looked for by
@@ -2149,16 +2220,74 @@ impl Sieve<'_> {
     }
 
     /// Whether another picture that does not move may stand at `id`: not a
-    /// third in a row.
+    /// third in a row, those counted that a paper may yet stand at.
     fn room_to_draw(&self, id: i32) -> bool {
-        let drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut drawn = (self.drawn.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        drawn.extend(self.kept().iter());
         self.room_beside(&drawn, id)
     }
 
     fn room_beside(&self, drawn: &HashSet<i32>, id: i32) -> bool {
         let photos = self.photos.lock().unwrap_or_else(PoisonError::into_inner);
-        let is = |by: i32| drawn.contains(&(id + by)) || photos.contains(&(id + by));
-        !(is(-1) && is(-2) || is(-1) && is(1) || is(1) && is(2))
+        !two_beside(id, |at| drawn.contains(&at) || photos.contains(&at))
+    }
+
+    /// The same for a page of a paper. As it opens the others are chosen for
+    /// meanwhile: what they are shown by takes no page its place, any more
+    /// than when they came after it.
+    fn room_for_a_page(&self, drawn: &HashSet<i32>, id: i32, late: bool) -> bool {
+        if late {
+            self.room_beside(drawn, id)
+        } else {
+            !two_beside(id, |at| drawn.contains(&at))
+        }
+    }
+
+    fn kept(&self) -> MutexGuard<'_, HashSet<i32>> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keeps room for what `opening` may come to: that no photograph beside
+    /// it is laid as if there were none, and that not all of what is to move
+    /// is used up by those who did not wait. Given back once what comes of
+    /// this is dropped, however that is.
+    fn keep_places(&self, opening: &[Open]) -> KeptPlaces<'_> {
+        let first = opening.iter().filter(|one| one.plan.first);
+        *self.kept() = first.map(|one| one.task.id).collect();
+        let seconds: f64 = opening.iter().map(|one| one.task.sought.seconds).sum();
+        *self.moving.lock().unwrap_or_else(PoisonError::into_inner) -= seconds;
+        KeptPlaces {
+            kept: &self.kept,
+            moving: &self.moving,
+            seconds,
+        }
+    }
+
+    /// Those no paper was found for, looked for as all the others are: by now
+    /// they are at it already.
+    fn behind_papers(
+        &self,
+        asker: &mut Asker,
+        open: Vec<Open>,
+        told: &OnceLock<Option<Tales>>,
+    ) -> Result<Vec<Open>, Failed> {
+        if open.is_empty() {
+            return Ok(open);
+        }
+        let _stage = clock::stage("mở đầu, sau trang báo");
+        let (events, things): (Vec<Open>, Vec<Open>) =
+            (open.into_iter()).partition(|one| one.task.sort == Sort::Event);
+        let things = self.symbols(asker, things, false)?;
+        let things = self.pictured(asker, things, Sort::Place)?;
+        // Why there is none is told by whoever looked for it.
+        let Some(tales) = told.wait() else {
+            return Err(None);
+        };
+        let mut open = self.retold(asker, events, tales)?;
+        open.extend(self.where_told(asker, things, &tales.news)?);
+        Ok(open)
     }
 
     /// Whether so many seconds of pages and words are still to be had.
@@ -2167,10 +2296,10 @@ impl Sieve<'_> {
     }
 
     /// Takes the place of `one` for a page of a paper, where there is room.
-    fn take_room(&self, one: &Task) -> bool {
+    fn take_room(&self, one: &Task, late: bool) -> bool {
         let mut drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
         let mut pages = self.pages.lock().unwrap_or_else(PoisonError::into_inner);
-        let room = self.room_beside(&drawn, one.id) && *pages > 0;
+        let room = self.room_for_a_page(&drawn, one.id, late) && *pages > 0;
         if room {
             drawn.insert(one.id);
             *pages -= 1;
@@ -2251,7 +2380,8 @@ impl Sieve<'_> {
                     why_not(one, &format!("{seconds:.1} s is no time for it"));
                     return false;
                 }
-                if !self.room_to_draw(one.task.id) {
+                let drawn = self.drawn.lock().unwrap_or_else(PoisonError::into_inner);
+                if !self.room_for_a_page(&drawn, one.task.id, late) {
                     why_not(one, "two are drawn beside it");
                     return false;
                 }
@@ -2263,9 +2393,12 @@ impl Sieve<'_> {
                 continue;
             }
             scenes.iter_mut().for_each(|one| one.papered = true);
+            if !late {
+                *self.kept() = scenes.iter().map(|one| one.task.id).collect();
+            }
             self.doing(tf("footage.doPapers", &[&scenes.len()]));
             let back = abreast(asker, parted(scenes, PAPERED), |asker, few| {
-                self.papers(asker, few)
+                self.papers(asker, few, late)
             })?;
             open.extend(back.into_iter().flatten());
             open.sort_by_key(|one| one.task.id);
@@ -2275,7 +2408,7 @@ impl Sieve<'_> {
 
     /// Pieces found, read and photographed for `few`; those none bears out
     /// are given back.
-    fn papers(&self, asker: &mut Asker, few: Vec<Open>) -> Result<Vec<Open>, Failed> {
+    fn papers(&self, asker: &mut Asker, few: Vec<Open>, late: bool) -> Result<Vec<Open>, Failed> {
         let _at = clock::passages(few.iter().map(|one| one.task.id));
         let why_not = |one: &Open, why: &str| {
             log::info!("footage: passage {}: no paper: {why}", one.task.id);
@@ -2432,7 +2565,7 @@ impl Sieve<'_> {
                         why_not(&one, "its page would not be photographed");
                         return None;
                     }
-                    if !self.take_room(&one.task) {
+                    if !self.take_room(&one.task, late) {
                         why_not(&one, "two are drawn beside it, or there are pages enough");
                         return None;
                     }
@@ -7191,6 +7324,50 @@ mod tests {
         all[0].task.sought.seconds = 6.0;
         paper_to_open(&mut all);
         assert_eq!(first(&all), [false]);
+    }
+
+    #[test]
+    fn only_what_may_open_by_a_paper_waits_for_one() {
+        let front = |id, seconds: f64, paper: &str, common| {
+            let mut one = open(id, "", "");
+            one.task.front = true;
+            one.task.common = common;
+            one.task.sought.seconds = seconds;
+            one.plan.paper = paper.to_owned();
+            one
+        };
+        assert!(may_open(&front(1, 6.0, "bão Yagi", true)));
+        assert!(may_open(&front(1, 6.0, "", false)), "by its own words");
+        assert!(!may_open(&front(1, 6.0, " ", true)));
+        assert!(!may_open(&front(1, 3.0, "bão Yagi", false)), "no time");
+        let mut later = front(1, 6.0, "bão Yagi", false);
+        later.task.front = false;
+        assert!(!may_open(&later));
+    }
+
+    #[test]
+    fn the_place_of_a_paper_is_kept_until_it_is_known_and_given_back() {
+        // Kept as if it were drawn, for whoever is beside it.
+        let kept = Mutex::new(HashSet::from([4]));
+        let moving = Mutex::new(20.0);
+        let third = |id| two_beside(id, |at| at == 5 || kept.lock().expect("held").contains(&at));
+        assert!(third(6) && third(3), "after two of them, and before");
+        assert!(!third(7) && !third(8));
+        // However it ends, its hands thrown up as well.
+        let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            *moving.lock().expect("held") -= 12.0;
+            let _places = KeptPlaces {
+                kept: &kept,
+                moving: &moving,
+                seconds: 12.0,
+            };
+            panic!("on purpose");
+        }));
+        assert!(ended.is_err());
+        assert!(!third(6) && !third(3));
+        assert_eq!(*moving.lock().expect("held"), 20.0);
+        // One in the middle of two is a third as well.
+        assert!(two_beside(2, |at| at == 1 || at == 3));
     }
 
     #[test]
