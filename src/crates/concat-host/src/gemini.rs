@@ -478,6 +478,17 @@ fn asked_in_turn(weight: Weight, keys: &[Key], films: bool) -> Vec<Group<'_>> {
             (free, &MODELS),
             (paid, &MODELS),
         ],
+        // Google's strong ones for nothing answered one question in ten of a
+        // real narration, and everything stood still while they were waited
+        // for: whoever the user has with a shop goes first, and they stand
+        // in. Where there is no shop it is as it was.
+        (Weight::Heavy | Weight::Chosen, Order::Auto) if !relay.is_empty() => vec![
+            (relay, shops),
+            (free.clone(), strong),
+            (paid.clone(), strong),
+            (free, &MODELS),
+            (paid, &MODELS),
+        ],
         (Weight::Heavy, Order::Auto | Order::Thrift)
         | (Weight::Chosen, Order::Auto)
         | (Weight::Deep, Order::Thrift) => vec![
@@ -5379,6 +5390,10 @@ fn send(server: &str, from: &Key, model: &str, body: &Value) -> Result<String, T
         180
     } else if MODELS.contains(&model) {
         50
+    } else if from.way == Way::Free {
+        // What came of them came in forty seconds at the most; those silent
+        // for longer were silent to the end.
+        60
     } else {
         75
     };
@@ -6858,6 +6873,49 @@ mod tests {
     }
 
     #[test]
+    fn a_shop_is_asked_before_the_strong_ones_for_nothing_who_stand_in() {
+        let good = json!({"choices": [{"message": {"content": "{\"passages\":[]}"}}]}).to_string();
+        let piece = json!({"type": "object"});
+        let ask = |google: &str, shop: &str, secret: &str| {
+            let keys = [
+                Key::free(format!("free-{secret}")),
+                Key::relay(secret, &format!("{shop}/v1"))
+                    .expect("an address")
+                    .named("the-users-own"),
+            ];
+            answered(
+                google,
+                &keys,
+                &told("việc nặng"),
+                &piece,
+                &mut Mind::of(Weight::Heavy),
+                &AtomicBool::new(false),
+                |answer| Some(answer.to_owned()),
+            )
+        };
+        // Nobody else is waited for where the shop answers.
+        let (google, free) = server(vec![says(json!([]))]);
+        let (shop, asked) = server(vec![(200, good)]);
+        assert!(ask(&google, &shop, "shop-first").is_ok());
+        assert!(free.lock().expect("held").is_empty());
+        assert!(asked.lock().expect("held")[0].contains("the-users-own"));
+        // One that turns everybody away stops nothing.
+        let empty = r#"{"error": {"message": "insufficient balance"}}"#.to_owned();
+        let (shop, _) = server(vec![(402, empty)]);
+        assert!(ask(&google, &shop, "shop-empty").is_ok());
+        assert_eq!(free.lock().expect("held").len(), 1);
+        // Nor one busy question after question, all its models left alone.
+        let (google, free) = server(vec![says(json!([])), says(json!([]))]);
+        for model in ["the-users-own", RELAYED[0], RELAYED[1]] {
+            rest("shop-resting", model, 60);
+        }
+        for _ in 0..2 {
+            assert!(ask(&google, "http://127.0.0.1:9", "shop-resting").is_ok());
+        }
+        assert_eq!(free.lock().expect("held").len(), 2);
+    }
+
+    #[test]
     fn one_slow_time_after_time_is_left_alone_for_longer() {
         let key = "shop-slow";
         let now = std::time::Instant::now;
@@ -6917,7 +6975,19 @@ mod tests {
         };
         let is = |key: &str, small| (key.to_owned(), small);
         assert_eq!(first(Weight::Light, Order::Auto), is("f", true));
-        assert_eq!(first(Weight::Heavy, Order::Auto), is("f", false));
+        assert_eq!(first(Weight::Heavy, Order::Auto), is("r", false));
+        assert_eq!(first(Weight::Chosen, Order::Auto), is("r", false));
+        // For nothing first, where that is what the user asks for.
+        assert_eq!(first(Weight::Heavy, Order::Thrift), is("f", false));
+        // And where there is no shop, or it is a film.
+        let keys = [Key::free("f"), Key::paid("p")];
+        for weight in [Weight::Heavy, Weight::Chosen] {
+            assert_eq!(asked_in_turn(weight, &keys, false)[0].0[0].secret, "f");
+            assert_eq!(
+                asked_in_turn(weight, &all(Order::Auto), true)[0].0[0].secret,
+                "f"
+            );
+        }
         assert_eq!(first(Weight::Rather, Order::Auto), is("p", false));
         assert_eq!(first(Weight::Rather, Order::Thrift), is("f", true));
         assert_eq!(first(Weight::Light, Order::Best), is("p", false));
