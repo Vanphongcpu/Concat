@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use concat_doc::Tick;
 use concat_doc::model::{Item as Clip, ItemId, LaneId, Media, Model};
+use concat_host::clock;
 use concat_host::footage::Tongue;
 use concat_host::gemini;
 use concat_host::script::{self, Passage as Written};
@@ -2630,11 +2631,13 @@ impl Asker {
         let this = &*self;
         let (mut press, had) = std::thread::scope(|scope| {
             // One that is silent shuts nobody else out.
-            let home = scope.spawn(|| this.home(vi, nation));
+            let home = scope.spawn(clock::carried(|| this.home(vi, nation)));
             let hands: Vec<_> = (shelves.iter())
                 .map(|(source, keys)| {
                     let mut own = this.clone();
-                    scope.spawn(move || (own.photos_of(*source, keys, words), own.shut))
+                    scope.spawn(clock::carried(move || {
+                        (own.photos_of(*source, keys, words), own.shut)
+                    }))
                 })
                 .collect();
             let had: Vec<_> = (hands.into_iter())
@@ -2982,7 +2985,7 @@ impl Asker {
                             hd: true,
                             count: if channel.is_empty() { 14 } else { 6 },
                         };
-                        scope.spawn(move || footage::search(kit, &search, stop))
+                        scope.spawn(clock::carried(move || footage::search(kit, &search, stop)))
                     })
                     .collect();
                 hands.into_iter().map(|hand| hand.join()).collect()
@@ -3034,7 +3037,9 @@ impl Asker {
         let asked = Arc::clone(&self.asked);
         let search = |channel: &str, words: &str, count: usize| {
             // However many ask, so many go at a time.
+            let line = clock::span(clock::Kind::Queue);
             let _turn = SEARCHES.take();
+            line.over(true);
             if self.stop.load(Ordering::Relaxed) {
                 return Err(footage::Trouble::Cancelled);
             }
@@ -3073,13 +3078,13 @@ impl Asker {
         let mut lost: Vec<String> = Vec::new();
         let (own, all) = std::thread::scope(|scope| {
             let all = (!only).then(|| {
-                scope.spawn(|| {
+                scope.spawn(clock::carried(|| {
                     let all = search("", &two, 14);
                     if matches!(&all, Ok(videos) if videos.is_empty()) && two != first {
                         return search("", first, 14);
                     }
                     all
-                })
+                }))
             });
             let mut own: Vec<Video> = Vec::new();
             let mut end = None;
@@ -3087,7 +3092,7 @@ impl Asker {
             'asked: for few in asked_of.chunks(4) {
                 let answers: Vec<_> = std::thread::scope(|scope| {
                     let asked: Vec<_> = (few.iter())
-                        .map(|channel| scope.spawn(|| search(channel, first, 5)))
+                        .map(|channel| scope.spawn(clock::carried(|| search(channel, first, 5))))
                         .collect();
                     asked.into_iter().map(|one| one.join()).collect()
                 });

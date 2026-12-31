@@ -1258,7 +1258,7 @@ jobs:
           python3 scripts/ci/release-files.py stage "$VERSION" "$GITHUB_RUN_NUMBER" "$tag" "$GITHUB_REPOSITORY"
           gh release create "$tag" stage/*-setup.exe stage/*.msi \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title "HBHStudio ${VERSION} (bản thử ${GITHUB_RUN_NUMBER})" \
+            --title "HBHStudio ${VERSION} (bản 36A - Nhánh riêng, lượt dựng ${GITHUB_RUN_NUMBER})" \
             --notes "Bản thử sớm, chưa qua hết các bài kiểm tra. Bản chính thức sẽ có ở trang này sau."
 
   release:

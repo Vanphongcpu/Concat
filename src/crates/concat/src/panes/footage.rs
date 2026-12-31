@@ -28,6 +28,7 @@ use concat_core::frame::Frame;
 use concat_doc::commands::Command;
 use concat_doc::model::{Media, MediaId};
 use concat_host::AppDirs;
+use concat_host::clock;
 use concat_host::footage::{self, Age, Board, Details, Form, Heat, Order, Search, Video};
 use concat_host::stock::{self, Item, Kind, Query, Shape, Source};
 use slint::SharedString;
@@ -1748,6 +1749,7 @@ fn in_turn<T>(
             ROOM.notify_all();
         }
     }
+    let line = clock::span(clock::Kind::Queue);
     let mut running = RUNNING.lock().unwrap_or_else(|held| held.into_inner());
     running.1 += usize::from(first);
     while running.0 >= abreast() || !first && running.1 > 0 {
@@ -1757,6 +1759,7 @@ fn in_turn<T>(
     running.0 += 1;
     let more = running.1 == 0 && running.0 < abreast();
     drop(running);
+    line.over(true);
     // The last of those to go first is in: the others may.
     if first && more {
         ROOM.notify_all();

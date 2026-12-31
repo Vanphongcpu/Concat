@@ -20,6 +20,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use crate::clock;
 use crate::drawn::Card;
 use crate::exam::Slip;
 use crate::footage::Edge;
@@ -983,7 +984,7 @@ fn read_in_parts(
     let answers: std::sync::Mutex<Vec<(usize, PartRead)>> = std::sync::Mutex::new(Vec::new());
     std::thread::scope(|scope| {
         for _ in 0..lanes.min(parts.len()) {
-            scope.spawn(|| {
+            scope.spawn(clock::carried(|| {
                 let mut model = Mind::of(Weight::Deep);
                 model.last = last;
                 while !failed.load(Ordering::Relaxed) {
@@ -1002,7 +1003,7 @@ fn read_in_parts(
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .push((nth, found));
                 }
-            });
+            }));
         }
     });
     let mut answers = answers
@@ -1352,8 +1353,20 @@ fn answered_by<T>(
                 return Err(Trouble::Cancelled);
             }
             let begun = std::time::Instant::now();
-            let trouble = match ask(server, key, name, question, piece, mind.weight) {
-                Ok(answer) => match read(&answer) {
+            let mut asked = clock::span(clock::Kind::Model).of(format!(
+                "{name}{}, {:?}",
+                key.told(),
+                mind.weight
+            ));
+            let answer = ask(server, key, name, question, piece, mind.weight);
+            if answer.is_ok() {
+                let (read, wrote) = LAST_TOOK.get();
+                asked.took(read + wrote);
+            }
+            let answer = answer.map(|answer| read(&answer));
+            asked.over(matches!(answer, Ok(Some(_))));
+            let trouble = match answer {
+                Ok(answer) => match answer {
                     Some(found) => {
                         mind.last = Some(name);
                         if relayed {
@@ -1468,6 +1481,7 @@ fn answered_by<T>(
             };
             // Google says it is busy for some seconds at a time.
             let pause = if cfg!(test) { 0 } else { worth * 5 };
+            let _held = clock::span(clock::Kind::Paced);
             for _ in 0..pause {
                 if stop.load(Ordering::Relaxed) {
                     return Err(Trouble::Cancelled);
@@ -3844,7 +3858,7 @@ pub fn seen(
     let (one, other) = shown.split_at(half);
     let ask = |shown: &[Shown]| seen_at(&server, keys, about, scenes, shown, stop);
     let (one, other) = std::thread::scope(|scope| {
-        let one = scope.spawn(|| ask(one));
+        let one = scope.spawn(clock::carried(|| ask(one)));
         let other = ask(other);
         (one.join().unwrap_or(Err(Trouble::Wrong)), other)
     });
@@ -4357,7 +4371,7 @@ pub fn checked(
     let (hard, rest): (Vec<usize>, Vec<usize>) = (0..scenes.len()).partition(is_hard);
     // Neither waits for the other.
     let (first, second) = std::thread::scope(|scope| {
-        let first = scope.spawn(|| ask(&hard, Weight::Heavy));
+        let first = scope.spawn(clock::carried(|| ask(&hard, Weight::Heavy)));
         let second = ask(&rest, Weight::Light);
         (first.join().unwrap_or(Err(Trouble::Wrong)), second)
     });
@@ -5349,6 +5363,7 @@ fn paced(key: &Key, model: &'static str, stop: &AtomicBool) {
         turn
     };
     let begun = std::time::Instant::now();
+    let _held = clock::span(clock::Kind::Paced);
     while std::time::Instant::now() < turn && !stop.load(Ordering::Relaxed) {
         std::thread::sleep(Duration::from_millis(100));
     }

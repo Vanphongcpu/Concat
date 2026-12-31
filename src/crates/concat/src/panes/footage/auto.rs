@@ -34,6 +34,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use concat_host::clock;
 use concat_host::drawn::Card;
 use concat_host::eye::{self, Eye, Look};
 use concat_host::footage::{self, Crop, Details, Edge, Tongue, Transcript, Trouble, Video};
@@ -323,6 +324,8 @@ struct Reading {
     read: HashMap<String, Option<Arc<Seen>>>,
     /// Everything asked for, read or not.
     asked: HashSet<String>,
+    /// And what whoever asked first was at.
+    by: HashMap<String, clock::Held>,
     waiting: VecDeque<Hoped>,
     /// Why no more will be read: YouTube turns everything away.
     lost: Option<Trouble>,
@@ -353,6 +356,7 @@ impl Reader<'_> {
         let mut held = self.held();
         for one in hoped {
             if held.asked.insert(one.video.id.clone()) {
+                held.by.insert(one.video.id.clone(), clock::held());
                 held.waiting.push_back(one);
             }
         }
@@ -365,6 +369,7 @@ impl Reader<'_> {
         let mut held = self.held();
         for one in videos.iter().rev() {
             if held.asked.insert(one.video.id.clone()) {
+                held.by.insert(one.video.id.clone(), clock::held());
                 held.waiting.push_front(one.clone());
             } else if let Some(at) =
                 (held.waiting.iter()).position(|held| held.video.id == one.video.id)
@@ -404,8 +409,12 @@ impl Reader<'_> {
                     None => held = self.rest(held),
                 }
             };
+            let by = held.by.remove(&hoped.video.id).unwrap_or_default();
             drop(held);
-            let seen = self.look(&hoped);
+            let seen = {
+                let _at = by.go_on();
+                self.look(&hoped)
+            };
             let video = hoped.video;
             let mut held = self.held();
             match seen {
@@ -830,6 +839,8 @@ fn by_sight(
 ) -> Result<(), Failed> {
     // Nobody is at it for the hour it may take.
     let _awake = concat_host::awake::Awake::hold();
+    // Where the time goes, for what is slow to be seen.
+    let _clock = clock::begin();
     // For this time if it comes soon, and else for the next.
     {
         let (dirs, stop) = (asker.dirs.clone(), Arc::clone(&asker.stop));
@@ -838,6 +849,14 @@ fn by_sight(
                 log::warn!("footage: what tells pictures apart was not fetched: {why}");
             }
         });
+    }
+    if let Some(kit) = asker.kit.clone() {
+        let stop = Arc::clone(&asker.stop);
+        std::thread::spawn(clock::carried(move || {
+            if let Some(seconds) = footage::opens_in(&kit, &stop) {
+                clock::opens(seconds);
+            }
+        }));
     }
     // However it ends.
     let _told = Told;
@@ -938,17 +957,20 @@ fn by_sight(
         let events = open.iter().any(|one| one.task.sort == Sort::Event);
         let mut own = asker.clone();
         let sieve = &sieve;
-        let tales = scope.spawn(move || {
+        let tales = scope.spawn(clock::carried(move || {
+            let _stage = clock::stage("tìm tin cùng chuyện");
             let found = if events {
                 sieve.tales(&mut own)
             } else {
                 Ok(Tales::default())
             };
             (found, own.lost)
-        });
+        }));
         let first = (|| {
+            let _stage = clock::stage("lập kế hoạch");
             sieve.planned(asker, &mut open)?;
             done("planned");
+            let _stage = clock::stage("trang báo mở đầu");
             let open = sieve.papered(asker, std::mem::take(&mut open), false)?;
             done("the papers it opens with");
             Ok(open)
@@ -962,13 +984,15 @@ fn by_sight(
             }
         };
         let mut own = asker.clone();
-        let things = scope.spawn(move || {
+        let things = scope.spawn(clock::carried(move || {
+            let _stage = clock::stage("vật và nơi chốn");
             let found = (sieve.symbols(&mut own, things, false))
                 .and_then(|open| sieve.pictured(&mut own, open, Sort::Place));
             (found, own.lost)
-        });
+        }));
         let (tales, lost) = tales.join().unwrap_or((Err(None), Vec::new()));
         asker.lose(lost);
+        let _stage = clock::stage("tin cùng chuyện");
         let events = tales.and_then(|tales| {
             done("who tells the same story");
             sieve.most.store(RETOLD, Ordering::Relaxed);
@@ -993,6 +1017,11 @@ fn by_sight(
         if open.is_empty() {
             break;
         }
+        let _stage = clock::stage(match near {
+            Near::Same => "Same (đúng điều được nói)",
+            Near::Akin => "Akin (gần giống)",
+            Near::Kind => "Kind (cùng loại)",
+        });
         if near == Near::Kind {
             // A photograph of it past what they are allowed. Words wait until
             // all else was looked for: before it, they were a third of what
@@ -1023,6 +1052,7 @@ fn by_sight(
             open = sieve.borrow(asker, open, SURELY)?;
         }
     }
+    let _stage = clock::stage("lấp chỗ còn trống");
     // Sooner than leave a hole: another picture of the same event, a
     // library's film of the thing. Each is to be right all the same.
     if !open.is_empty() {
@@ -1059,6 +1089,7 @@ fn by_sight(
     if !open.is_empty() {
         open = sieve.carded(asker, open, Cards::Last)?;
     }
+    let _stage = clock::stage("duyệt cả bài");
     sieve.over_all(asker)?;
     done("the whole looked over");
     let left = *sieve.words.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1150,7 +1181,7 @@ fn abreast<T: Send, R: Send>(
             .map(|_| {
                 let mut own = asker.clone();
                 let (left, work) = (&left, &work);
-                scope.spawn(move || {
+                scope.spawn(clock::carried(move || {
                     let mut found = Vec::new();
                     loop {
                         let next = left().pop_front();
@@ -1165,7 +1196,7 @@ fn abreast<T: Send, R: Send>(
                             }
                         }
                     }
-                })
+                }))
             })
             .collect();
         (hands.into_iter())
@@ -1869,6 +1900,9 @@ impl Sieve<'_> {
     fn settle(&self, task: &Task, settled: Settled) {
         let mut now = Came::default();
         now.add(task.sought.seconds, &settled);
+        if !matches!(settled, Settled::Nothing) {
+            clock::shown(task.id);
+        }
         *self.moving.lock().unwrap_or_else(PoisonError::into_inner) -= now.moving;
         self.came().add(task.sought.seconds, &settled);
         (self.placed.lock())
@@ -2048,7 +2082,7 @@ impl Sieve<'_> {
         let keys = asker.gemini.clone();
         let stop = Arc::clone(&asker.stop);
         let (directed, plans) = std::thread::scope(|scope| {
-            let directed = scope.spawn(|| gemini::directed(&keys, &needed, &stop));
+            let directed = scope.spawn(clock::carried(|| gemini::directed(&keys, &needed, &stop)));
             let plans = abreast(asker, parts, |asker, few| {
                 let mut plans = gemini::planned(&asker.gemini, self.about, few, &asker.stop);
                 halted(asker)?;
@@ -2242,6 +2276,7 @@ impl Sieve<'_> {
     /// Pieces found, read and photographed for `few`; those none bears out
     /// are given back.
     fn papers(&self, asker: &mut Asker, few: Vec<Open>) -> Result<Vec<Open>, Failed> {
+        let _at = clock::passages(few.iter().map(|one| one.task.id));
         let why_not = |one: &Open, why: &str| {
             log::info!("footage: passage {}: no paper: {why}", one.task.id);
         };
@@ -2259,7 +2294,9 @@ impl Sieve<'_> {
             for part in few.chunks(3) {
                 let found: Vec<_> = std::thread::scope(|scope| {
                     let hands: Vec<_> = (part.iter())
-                        .map(|one| scope.spawn(|| press::heads(&one.plan.paper, stop)))
+                        .map(|one| {
+                            scope.spawn(clock::carried(|| press::heads(&one.plan.paper, stop)))
+                        })
                         .collect();
                     hands.into_iter().map(|hand| hand.join()).collect()
                 });
@@ -2345,9 +2382,9 @@ impl Sieve<'_> {
                 std::thread::scope(|scope| {
                     for (link, words) in part {
                         let dirs = self.reader.dirs;
-                        scope.spawn(move || {
+                        scope.spawn(clock::carried(move || {
                             concat_host::drawn::can_be_shown(dirs, link, words, stop)
-                        });
+                        }));
                     }
                 });
                 halted(asker)?;
@@ -2909,7 +2946,7 @@ impl Sieve<'_> {
                 .map(|_| {
                     let mut asker = asker.clone();
                     let (waiting, lacking) = (&waiting, &lacking);
-                    scope.spawn(move || {
+                    scope.spawn(clock::carried(move || {
                         let left = || waiting.lock().unwrap_or_else(PoisonError::into_inner);
                         loop {
                             let next = left().pop_front();
@@ -2932,7 +2969,7 @@ impl Sieve<'_> {
                                 }
                             }
                         }
-                    })
+                    }))
                 })
                 .collect();
             (hands.into_iter())
@@ -2976,7 +3013,7 @@ impl Sieve<'_> {
             let _over = Over(&over);
             let own = asker.clone();
             let (words, over) = (&words, &over);
-            scope.spawn(move || self.ahead(own, words, over));
+            scope.spawn(clock::carried(move || self.ahead(own, words, over)));
             self.looked_through(asker, lot, again, over)
         })
     }
@@ -3019,7 +3056,7 @@ impl Sieve<'_> {
                 let mut own = asker.clone();
                 own.papers = papers;
                 let next = &next;
-                scope.spawn(move || {
+                scope.spawn(clock::carried(move || {
                     while !over.load(Ordering::Relaxed) && !own.stop.load(Ordering::Relaxed) {
                         let nth = next.fetch_add(1, Ordering::Relaxed);
                         let Some((english, vi, nation)) = words.get(nth) else {
@@ -3029,13 +3066,13 @@ impl Sieve<'_> {
                         let dirs = self.reader.dirs;
                         std::thread::scope(|scope| {
                             for item in found.iter().take(PHOTOS) {
-                                scope.spawn(move || {
+                                scope.spawn(clock::carried(move || {
                                     let _ = concat_host::stock::picture(dirs, &item.thumb, 480);
-                                });
+                                }));
                             }
                         });
                     }
-                });
+                }));
             }
         });
     }
@@ -3048,6 +3085,12 @@ impl Sieve<'_> {
         over: &AtomicBool,
     ) -> Result<(Vec<Open>, Vec<Topic>), Failed> {
         let begun = Instant::now();
+        let ids = |lot: &[Topic]| -> Vec<i32> {
+            let scenes = lot.iter().flat_map(|topic| &topic.scenes);
+            scenes.map(|one| one.task.id).collect()
+        };
+        let _lot = clock::lot();
+        let _at = clock::passages(ids(&lot));
         let mut later = Vec::new();
         // The channels are asked in one way alone: two go together.
         let wide = 2;
@@ -3071,7 +3114,10 @@ impl Sieve<'_> {
                 let hands: Vec<_> = (few.iter_mut())
                     .map(|topic| {
                         let mut own = asker.clone();
-                        scope.spawn(move || (self.search(&mut own, topic), own.lost))
+                        scope.spawn(clock::carried(move || {
+                            let _at = clock::passages(ids(std::slice::from_ref(topic)));
+                            (self.search(&mut own, topic), own.lost)
+                        }))
                     })
                     .collect();
                 hands.into_iter().map(|hand| hand.join()).collect()
@@ -3126,6 +3172,7 @@ impl Sieve<'_> {
         later: Vec<Arc<Seen>>,
         wide: bool,
     ) -> Result<Vec<Open>, Failed> {
+        let _at = clock::passages(scenes.iter().map(|one| one.task.id));
         let mut offered: Vec<Vec<Offered>> = vec![Vec::new(); scenes.len()];
         let unwatched = self.watch(asker, &scenes, seen, &mut offered)?;
         // More is looked for only for what is not well shown yet.
@@ -3402,7 +3449,7 @@ impl Sieve<'_> {
                             })
                             .collect();
                         let needed = &needed;
-                        scope.spawn(move || {
+                        scope.spawn(clock::carried(move || {
                             let begun = Instant::now();
                             let (keys, stop) = (&asker.gemini, &asker.stop);
                             let found = gemini::watched(keys, self.brief(), needed, &films, stop);
@@ -3417,7 +3464,7 @@ impl Sieve<'_> {
                                 }
                             );
                             found
-                        })
+                        }))
                     })
                     .collect();
                 (asked.into_iter())
@@ -3483,6 +3530,9 @@ impl Sieve<'_> {
         let mut known: Vec<(usize, gemini::Known)> = Vec::new();
         for (nth, one) in seen.iter().enumerate() {
             let held = remembered(self.reader.dirs, &one.details.video.id);
+            if !held.is_empty() {
+                clock::known(&one.details.video.id);
+            }
             known.extend(held.into_iter().map(|one| (nth, one)));
         }
         if known.is_empty() {
@@ -3785,6 +3835,7 @@ impl Sieve<'_> {
         open: &[Open],
         seen: &[Arc<Seen>],
     ) -> Result<Vec<Vec<gemini::Place>>, Failed> {
+        let _at = clock::passages(open.iter().map(|one| one.task.id));
         let needed: Vec<gemini::Needed> = open.iter().map(|one| needed(&one.task)).collect();
         let mut places: Vec<Vec<gemini::Place>> = vec![Vec::new(); open.len()];
         let answers: Vec<_> = std::thread::scope(|scope| {
@@ -3797,7 +3848,9 @@ impl Sieve<'_> {
                         })
                         .collect();
                     let needed = &needed;
-                    scope.spawn(move || gemini::matched(&asker.gemini, needed, &tales, &asker.stop))
+                    scope.spawn(clock::carried(move || {
+                        gemini::matched(&asker.gemini, needed, &tales, &asker.stop)
+                    }))
                 })
                 .collect();
             (asked.into_iter())
@@ -3867,7 +3920,9 @@ impl Sieve<'_> {
                 let asked: Vec<_> = (few.iter())
                     .map(|(scenes, told)| {
                         let asker = &*asker;
-                        scope.spawn(move || self.at_places(asker, scenes, seen, told, LOOKS))
+                        scope.spawn(clock::carried(move || {
+                            self.at_places(asker, scenes, seen, told, LOOKS)
+                        }))
                     })
                     .collect();
                 (asked.into_iter())
@@ -3899,6 +3954,7 @@ impl Sieve<'_> {
         told: &[&[gemini::Place]],
         looks: usize,
     ) -> Result<Vec<Vec<Offered>>, Failed> {
+        let _at = clock::passages(scenes.iter().map(|one| one.task.id));
         let mut shown: Vec<gemini::Shown> = Vec::new();
         let mut sources: Vec<Source> = Vec::new();
         for (nth, one) in seen.iter().enumerate() {
@@ -4182,6 +4238,7 @@ impl Sieve<'_> {
         photographs: bool,
         least: u32,
     ) -> Result<Vec<Open>, Failed> {
+        let _at = clock::passages(few.iter().map(|one| one.task.id));
         let poor: Vec<&Open> = few.iter().collect();
         let (shown, sources) = self.sheets(asker, &poor, true, photographs, false)?;
         if shown.is_empty() {
@@ -4371,7 +4428,12 @@ impl Sieve<'_> {
             same: Option<String>,
             /// Looked at and passed, or not to be looked at.
             done: bool,
+            /// Which it was of those tried for it, the first being one.
+            nth: HashMap<usize, usize>,
+            /// How many gave way to another.
+            others: usize,
         }
+        let _lot = clock::lot();
         let mut lacking = Vec::new();
         let eye = eye::open(self.reader.dirs);
         let mut all: VecDeque<Cutting> = (scenes.into_iter().zip(offered).zip(dealt))
@@ -4388,6 +4450,8 @@ impl Sieve<'_> {
             .map(|(open, offered, taken)| Cutting {
                 open,
                 offered,
+                nth: taken.iter().map(|at| (*at, 1)).collect(),
+                others: 0,
                 tried: taken.iter().copied().collect(),
                 taken,
                 passed: HashMap::new(),
@@ -4402,10 +4466,13 @@ impl Sieve<'_> {
             let mut few: Vec<Cutting> = all.drain(..all.len().min(CUT)).collect();
             // Those whose words were seen to, by their places among these.
             let mut bands: HashSet<(i32, usize)> = HashSet::new();
+            // Cut at least once.
+            let mut once: HashSet<(i32, usize)> = HashSet::new();
             self.doing(tf("footage.doCut", &[&few.len()]));
             for turn in 0..TRIES {
                 // No other turn after this one.
                 let mut last = turn + 1 == TRIES;
+                let _turn = clock::turn(turn + 1);
                 // Of a library's film a small one does to look at: it is
                 // fetched as it is to be when it is laid.
                 let mut work: Vec<(usize, usize, Shot, (f64, f64))> = (few.iter().enumerate())
@@ -4431,23 +4498,44 @@ impl Sieve<'_> {
                             .is_some_and(|held| within(held, span))
                     })
                     .collect();
-                let cut: Vec<Result<(PathBuf, bool, f64), Failed>> = std::thread::scope(|scope| {
-                    let hands: Vec<_> = (work.iter())
-                        .map(|(_, _, shot, span)| {
+                let ids: Vec<i32> = (work.iter())
+                    .map(|(nth, ..)| few[*nth].open.task.id)
+                    .collect();
+                for (id, (_, at, ..)) in ids.iter().zip(&work) {
+                    if !once.insert((*id, *at)) {
+                        clock::again();
+                    }
+                }
+                clock::cut(ids.iter().copied());
+                type Cut = Result<(PathBuf, bool, f64), Failed>;
+                let (cut, took): (Vec<Cut>, Vec<f64>) = std::thread::scope(|scope| {
+                    let hands: Vec<_> = (work.iter().zip(&ids))
+                        .map(|((_, _, shot, span), id)| {
                             let asker = &*asker;
-                            scope.spawn(move || match shot {
-                                Shot::Tube(chosen) => cut_clean(asker, chosen, *span),
-                                Shot::Film(item, _) => {
-                                    glimpsed(asker, item).map(|path| (path, false, 0.0))
-                                }
-                            })
+                            scope.spawn(clock::carried(move || {
+                                let _at = clock::passages([*id]);
+                                let begun = Instant::now();
+                                let cut = match shot {
+                                    Shot::Tube(chosen) => cut_clean(asker, chosen, *span),
+                                    Shot::Film(item, _) => {
+                                        glimpsed(asker, item).map(|path| (path, false, 0.0))
+                                    }
+                                };
+                                (cut, begun.elapsed().as_secs_f64())
+                            }))
                         })
                         .collect();
                     (hands.into_iter())
-                        .map(|hand| hand.join().unwrap_or(Err(None)))
-                        .collect()
+                        .map(|hand| hand.join().unwrap_or((Err(None), 0.0)))
+                        .unzip()
                 });
+                clock::together(&took);
+                let took: HashMap<(usize, usize), f64> = (work.iter().zip(took))
+                    .map(|((nth, at, ..), took)| ((*nth, *at), took))
+                    .collect();
                 halted(asker)?;
+                // Why each was turned down, where it is not for what it shows.
+                let mut reasons: HashMap<(usize, usize), clock::Why> = HashMap::new();
                 let mut turned: HashSet<(usize, usize)> = HashSet::new();
                 let mut looked = Vec::new();
                 let mut looks: HashMap<(usize, usize), Look> = HashMap::new();
@@ -4475,6 +4563,7 @@ impl Sieve<'_> {
                                 if fresh {
                                     super::forget_cut(&path);
                                 }
+                                reasons.insert((*nth, *at), clock::Why::Spoilt);
                                 turned.insert((*nth, *at));
                                 continue;
                             }
@@ -4505,6 +4594,7 @@ impl Sieve<'_> {
                                         task.id,
                                         place.0
                                     );
+                                    reasons.insert((*nth, *at), clock::Why::Double);
                                     self.double(task.id, &one.offered[*at].shot, place);
                                     if fresh {
                                         super::forget_cut(&path);
@@ -4528,6 +4618,7 @@ impl Sieve<'_> {
                                 looked.push(((*nth, *at), path, fresh, scene, plain));
                             } else {
                                 log::info!("footage: passage {}: no picture to look at", task.id);
+                                reasons.insert((*nth, *at), clock::Why::Spoilt);
                                 turned.insert((*nth, *at));
                             }
                         }
@@ -4537,9 +4628,11 @@ impl Sieve<'_> {
                                 few[*nth].open.task.id,
                                 few[*nth].offered[*at].place().0
                             );
+                            reasons.insert((*nth, *at), clock::Why::Spoilt);
                             turned.insert((*nth, *at));
                         }
                         Err(None) => {
+                            reasons.insert((*nth, *at), clock::Why::Spoilt);
                             turned.insert((*nth, *at));
                         }
                     }
@@ -4553,7 +4646,14 @@ impl Sieve<'_> {
                         places.push((place, path, fresh));
                     }
                     let since = Instant::now();
-                    let said = self.judged(asker, &scenes, &plain)?;
+                    let ids: Vec<i32> = (places.iter())
+                        .map(|(place, ..)| few[place.0].open.task.id)
+                        .collect();
+                    clock::judged(ids.iter().copied());
+                    let said = {
+                        let _at = clock::passages(ids);
+                        self.judged(asker, &scenes, &plain)?
+                    };
                     last |= since.elapsed().as_secs() >= SLOWLY;
                     // Videos of another time that it happened.
                     // And whether one of it
@@ -4636,6 +4736,7 @@ impl Sieve<'_> {
                                     said.ok = false;
                                     said.nearly = true;
                                     one.same = Some(id);
+                                    reasons.insert(*place, clock::Why::Spoilt);
                                     said.seen.push_str(", its words cannot be cut away");
                                 }
                             }
@@ -4649,6 +4750,7 @@ impl Sieve<'_> {
                         {
                             said.ok = false;
                             said.nearly = false;
+                            reasons.insert(*place, clock::Why::Double);
                             said.seen
                                 .push_str(&format!(", passage {up} is shown by the like of it"));
                         }
@@ -4688,6 +4790,9 @@ impl Sieve<'_> {
                         }
                         if !said.ok {
                             let mut held = false;
+                            if said.spoilt {
+                                reasons.insert(*place, clock::Why::Spoilt);
+                            }
                             turned.insert(*place);
                             if let Shot::Tube(chosen) = &one.offered[place.1].shot {
                                 self.refuse(one.open.task.id, chosen);
@@ -4759,6 +4864,14 @@ impl Sieve<'_> {
                     turned.len(),
                     turn + 1
                 );
+                for place in &turned {
+                    let why = reasons.get(place).copied().unwrap_or(clock::Why::Wrong);
+                    clock::tried(
+                        few[place.0].nth.get(&place.1).copied().unwrap_or(1),
+                        Some(why),
+                        took.get(place).copied().unwrap_or(0.0),
+                    );
+                }
                 for (nth, one) in few.iter_mut().enumerate() {
                     if one.done {
                         continue;
@@ -4813,6 +4926,8 @@ impl Sieve<'_> {
                                 }
                                 one.taken.push(next);
                                 one.tried.insert(next);
+                                one.others += 1;
+                                one.nth.insert(next, one.others + 1);
                             }
                             // What is left is up for longer, cut anew.
                             None => one.done = one.taken.is_empty(),
@@ -4832,6 +4947,9 @@ impl Sieve<'_> {
                     few.into_iter().partition(|one| one.done);
                 few = rest;
                 for mut one in over {
+                    for at in &one.taken {
+                        clock::tried(one.nth.get(at).copied().unwrap_or(1), None, 0.0);
+                    }
                     // Right for a part of the time, and turned down for all of
                     // it: that is better than words, and to be looked at.
                     if one.taken.is_empty()
@@ -5041,7 +5159,7 @@ impl Sieve<'_> {
                 .map(|(nth, query)| {
                     let own = asker.clone();
                     let ask = &ask;
-                    scope.spawn(move || ask(query, own, nth == 0))
+                    scope.spawn(clock::carried(move || ask(query, own, nth == 0)))
                 })
                 .collect();
             asked.into_iter().map(|one| one.join()).collect()
@@ -5132,7 +5250,7 @@ impl Sieve<'_> {
                 let hands: Vec<_> = (few.iter())
                     .map(|item| {
                         let eye = eye.as_ref();
-                        scope.spawn(move || {
+                        scope.spawn(clock::carried(move || {
                             let small = concat_host::stock::picture(dirs, &item.thumb, 480).ok()?;
                             let size = if item.width > 0 {
                                 (item.width, item.height)
@@ -5141,7 +5259,7 @@ impl Sieve<'_> {
                             };
                             (size.0 >= WIDTHS.0 && !unlike(eye, &small, words))
                                 .then(|| (item.clone(), size, small))
-                        })
+                        }))
                     })
                     .collect();
                 (hands.into_iter())
@@ -5219,7 +5337,7 @@ impl Sieve<'_> {
                     .map(|(sign, seconds)| {
                         let mut asker = asker.clone();
                         let eye = eye.as_ref();
-                        scope.spawn(move || {
+                        scope.spawn(clock::carried(move || {
                             let dirs = asker.dirs.clone();
                             (asker.films(sign, seconds * SLOWEST).into_iter().take(7))
                                 .filter_map(|item| {
@@ -5236,7 +5354,7 @@ impl Sieve<'_> {
                                     Some((item, frame))
                                 })
                                 .collect()
-                        })
+                        }))
                     })
                     .collect();
                 (asked.into_iter())
@@ -6221,12 +6339,12 @@ fn by_words(
                 let asked: Vec<_> = (few.iter())
                     .map(|task| {
                         let mut own = asker.clone();
-                        scope.spawn(move || {
+                        scope.spawn(clock::carried(move || {
                             if !task.videos.is_empty() {
                                 return (Ok(task.videos.clone()), Vec::new());
                             }
                             (or_none(own.tubes(&task.sought)), own.lost)
-                        })
+                        }))
                     })
                     .collect();
                 asked.into_iter().map(|one| one.join()).collect()
