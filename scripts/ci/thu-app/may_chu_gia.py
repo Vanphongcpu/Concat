@@ -111,6 +111,11 @@ def files(folder, port):
             """A Vietnamese paper: what its search finds, and a piece of it."""
             at = f"http://127.0.0.1:{port}"
             asked = urllib.parse.unquote(self.path.rsplit("/", 1)[-1]).removesuffix(".htm")
+            if SLOW_PRESS["left"] > 0:
+                SLOW_PRESS["left"] -= 1
+                SLOW_PRESS["now"] += 1
+                time.sleep(SLOW_PRESS["seconds"])
+                SLOW_PRESS["now"] -= 1
             with open(os.path.join(folder, "..", "bao.log"), "a", encoding="utf-8") as file:
                 file.write(f"{self.path.split('/')[1]} {asked}\n")
             if self.path.startswith("/tim-kiem/"):
@@ -425,6 +430,10 @@ def gemini(port, log):
 
 # How many more times it says it is busy when asked who tells the same story.
 BUSY = {"left": 0}
+# How many more times the papers take how long over what they are asked, and how
+# many wait for them now: whoever does not wait for a page of one is not to
+# stand still for it.
+SLOW_PRESS = {"left": 0, "seconds": 12, "now": 0}
 # What is wrong in the test the app brings for the models of a shop.
 WRONG = "Su-35|cảnh quay thật|phụt lửa|Hàn Quốc|Bộ trưởng Quốc phòng Nga lên tiếng|tàu sân bay Hornet|nhìn không rời|honors teachers|tàu cá|Nuclear submarine"
 # Two are of the same words, and what is over one of them tells.

@@ -5,6 +5,21 @@
 - [ ] Chạy đủ bài thử trên mã GPT, kiểm tra cài và gỡ cạnh HBHStudio 31 trước khi phát hành.
 - [ ] Chỉ bật lại cập nhật khi có cách tải bản riêng an toàn.
 
+## Bản 36A - Nhánh riêng (tăng tốc, từ mã bản 36)
+
+- [x] 1a. Bảng giờ từng khâu cuối nhật ký (36A).
+- [x] 1b. Tự động: hỏi model của khóa trung gian trước, Gemini miễn phí dự phòng, chờ tối đa 60 giây (36A).
+- [x] 1c. Trang báo mở đầu không chặn việc chọn video (36A).
+- [x] 1d. yt-dlp giải nén sẵn trên Windows (36A).
+- [ ] BƯỚC 2: người dùng chạy lại bài 5 phút, so bảng giờ với bản 36; kết quả phải không kém về chất lượng, dưới 30 phút, dưới 900 nghìn token.
+- [ ] Ghép với bản 37 của nhánh khác, nếu người dùng muốn.
+
+**BƯỚC 3, chưa duyệt, đừng làm** cho tới khi có số đo của BƯỚC 2:
+
+- [ ] Soát hai bước: loại nhanh cái sai rõ, chỉ hỏi kỹ cái lưng chừng.
+- [ ] Cắt sẵn hai ứng viên cho đoạn khó.
+- [ ] Giữ tiến trình yt-dlp thường trực; gộp việc hỏi đường dẫn của cùng một video.
+
 ## Bản 34
 
 - [x] Câu tìm riêng từng cảnh, không gộp hai hình, giữ ý gốc, tư liệu đúng người, tấm chữ có ảnh, hạn thời gian, tìm thêm sau duyệt cả bài (bản 34, chờ đo thật).

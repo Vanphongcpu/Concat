@@ -273,6 +273,12 @@ Thêm nhiều luật chặt một lúc mà không đo riêng từng luật thì 
 - Câu đầu tiên gửi shop bị chậm thì app tưởng sai kiểu gọi và thử sang kiểu khác. Quá giờ nghĩa là có người nhận: hỏi lại đúng kiểu đó.
 - "Thử khóa" từng tự lùi về Flash khi model đã điền không chạy, nên tưởng model đó dùng được. Thử model nào thì chỉ hỏi đúng model đó.
 
+- Cả bài đứng 84 rồi 124 giây chờ trang báo của vài đoạn mở đầu (bản 36, máy thật): lượt trang báo chạy trước rồi mới tìm video cho mọi đoạn. Bản 36A - Nhánh riêng: chỉ đoạn có thể
+  mở bằng trang báo mới đợi, chỗ của nó được giữ trước (`only_what_may_open_by_a_paper_waits_for_one`, `the_place_of_a_paper_is_kept_until_it_is_known_and_given_back`; bài khó của `thu_app.py` có báo chậm 12 giây).
+- Gemini miễn phí loại mạnh trả lời 1 trong 10 lần, ba lần chờ đủ 75 giây rồi mới sang shop (bản 36). Bản 36A: Tự động mà có khóa trung gian thì hỏi khóa đó trước
+  (`a_shop_is_asked_before_the_strong_ones_for_nothing_who_stand_in`). Không viết cứng tên model nào: dùng model người dùng đã chọn.
+- Không biết khâu nào lâu, phải ngồi dò nhật ký: từ bản 36A cuối nhật ký có "TỔNG KẾT GIỜ". Tối ưu gì cũng xem bảng này trước, đừng đoán.
+
 ## Chia câu
 
 - Cắt theo số chữ làm đoạn bắt đầu giữa câu. Chỉ cắt ở dấu câu.
@@ -371,4 +377,6 @@ Thêm nhiều luật chặt một lúc mà không đo riêng từng luật thì 
 - Bài thử đặt `CONCAT_PRESS_TEST_SERVER` thì mọi nguồn mới (báo, AI trên máy) phải nghe theo, không gọi ra mạng.
 - Bài thử ở máy cần FFmpeg có `libopenh264` đứng đầu PATH và có `xclip`, nếu không sẽ báo hỏng nhầm.
 - `cargo fmt` hay đụng tệp không liên quan: trả lại trước khi ghi.
-- Máy dựng 15 GB: dựng crate `concat` với `-j2`, một lệnh một lúc; nhiều hơn thì hết bộ nhớ và rustc bị ngắt (SIGKILL).
+- yt-dlp một tệp phải tự bung mỗi lần gọi, cả bài gọi chừng 200 lần. Bản 36A dùng gói giải nén sẵn trên Windows: chạy thử được mới đổi, đang có người dùng bản cũ thì chưa xóa. Chưa thử trên Windows thật.
+- `thu_app.py` với bản dựng không tối ưu (`dev`): phần nghe TinyASR quá 5 phút và báo hỏng nhầm. Bản cài thật không bị.
+- Máy dựng 15 GB: dựng crate `concat` với `-j1` và `--config 'profile.dev.package.concat.debug=false'`, một lệnh một lúc; nhiều hơn thì hết bộ nhớ và rustc bị ngắt (SIGKILL). `-j2` cũng từng bị ngắt (36A).

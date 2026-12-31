@@ -31,6 +31,7 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 33 | Model việc khó tách kịch bản; "Tốt nhất" thì khóa miễn phí tự đứng dự phòng; dán cả danh sách kênh cần tránh một lần; có dòng báo đang chờ duyệt cả bài; bài thử không còn hỏi kho ảnh thật | Không phát hành riêng, gộp vào bản 34 |
 | 34 | Đổi cách chọn cảnh theo yêu cầu của người dùng (xem dưới): mỗi cảnh một hình và câu tìm riêng, giữ ý gốc qua mọi vòng, tấm chữ luôn đứng trên ảnh, tư liệu đúng người, nối cảnh bên cạnh trước khi dùng chữ, hạn thời gian, tìm thêm sau lượt duyệt cả bài | 38 đoạn, khoảng 42 phút, 1,378 triệu token: 17 đoạn dùng được ngay (45 %). **Kém bản 28**, không phát hành chính thức |
 | 35 | Chọn cảnh quay về cách của bản 28; model việc khó quyết các cảnh lưng chừng (50 đến 84 điểm) theo cả hai chiều; ảnh dưới chữ không còn viền đen; thêm 5 kiểu tấm chữ động; nghe giọng Việt bằng TinyASR (Whisper dự phòng, mỗi ngày quét bản mới và hỏi trước); cảnh chắc chắn được xếp xuống ngay (xem dưới) | Chờ đo trên bài thật |
+| 36A - Nhánh riêng | Từ mã bản 36, chỉ để làm nhanh hơn, không đổi cách chọn cảnh: bảng giờ từng khâu, hỏi model của khóa trung gian trước, trang báo mở đầu không chặn việc khác, yt-dlp giải nén sẵn (xem dưới) | Chờ đo trên bài thật |
 
 ## Dựng file cài nhanh hơn (dùng từ bản 27)
 
@@ -40,6 +41,24 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 - Lượt đầu tiên trên `main` chưa có gì lưu sẵn nên vẫn chừng 31 phút. Đổi `src/patches` hay `Cargo.lock` cũng vậy.
 
 Việc chưa làm của mọi bản: xem `CAN-LAM.md`.
+
+## Bản 36A - Nhánh riêng
+
+Làm ngày 31/12/2026 trên nhánh `claude/bold-cray-mihiv2`, từ đúng mã bản 36 (`76b4275`), không đụng `main` và không có gì của bản 37. Mỗi việc một commit để bỏ riêng được.
+Bài thật 5 phút của bản 36 là mốc so: Gemini miễn phí loại mạnh chỉ trả lời 1 trong 10 lần, trang báo mở đầu làm mọi việc khác đứng 84 rồi 124 giây.
+
+- **1a. Bảng giờ** (`concat-host/src/clock.rs`): cuối mỗi bài, nhật ký có đoạn "TỔNG KẾT GIỜ (bản 36A - Nhánh riêng)": từng khâu mất bao lâu, bao nhiêu là xếp hàng, lô nào giữ chân cả bài, ứng viên 1, 2, 3
+  đạt bao nhiêu, vì sao bị loại, cắt lại mấy lần, token từng model. Chỉ đo, không đổi kết quả.
+- **1b. Model**: chế độ Tự động mà có khóa trung gian thì việc nặng và việc chọn hình hỏi khóa đó trước (dùng đúng model người dùng đã chọn trong cài đặt), Gemini miễn phí dự phòng. Tiết kiệm và Tốt nhất giữ như cũ.
+  Model Gemini mạnh bằng khóa miễn phí im quá 60 giây thì thôi chờ (trước là 75). **Tốn thêm token khóa trung gian** ở phần trước đây Gemini miễn phí làm được: xem trong bảng giờ.
+- **1c. Trang báo mở đầu**: chỉ các đoạn trong 45 giây đầu có thể dùng trang báo mới đợi. Chỗ của trang báo được giữ trước, để không có ba hình tĩnh liền nhau; xong hay lỗi thì trả lại.
+- **1d. yt-dlp**: trên Windows dùng gói đã giải nén sẵn, khỏi tự bung mỗi lần gọi. Kiểm SHA-256 và chạy thử được rồi mới đổi; hỏng thì dùng bản một tệp như trước.
+
+Đã thử trên Linux với AI, YouTube và báo **giả**: 392 bài của `concat-host`, 346 bài của `concat`, 44 bài của `concat-speech` đạt; bốn bài dựng phim và phần đổi model của `thu_app.py` đạt; bài khó 80 đoạn (shop im, YouTube
+chặn, báo chậm) đạt hết, 80/80 đoạn có cảnh. Riêng mục nghe TinyASR trong app chưa đạt được ở đây: bản dựng không tối ưu nghe quá 5 phút; mã phần này không đổi.
+Gói `yt-dlp_win.zip` thật giải nén đúng từng tệp, nhưng chưa chạy trên Windows.
+
+Chưa thử với AI, YouTube thật và Windows thật. BƯỚC 3 (xem `CAN-LAM.md`) chưa được duyệt nên chưa làm.
 
 ## Bản 35
 

@@ -801,6 +801,7 @@ def bad_day(screen, exe, work, out, logs, config, minutes):
     project(where)
     may_chu_gia.MUTE.update({"gemini-3.8-flash": 999, "gpt-6-luna": 2})
     may_chu_gia.CUT["left"] = 1
+    may_chu_gia.SLOW_PRESS["left"] = 8
     os.environ["CONCAT_THU_ROBOT"] = str(work / "robot.txt")
     say("bài dài, shop chậm liên tục, YouTube chặn từ trang thứ 9")
     run(screen, exe, where, out, logs, minutes, "-bai-dai", script)
@@ -822,6 +823,12 @@ def bad_day(screen, exe, work, out, logs, config, minutes):
     check(re.search(r"gave nothing in (?:4[6-9]|[5-9]\d) s, Heavy: Offline", text), "bài thử có đúng kiểu rớt dây giữa chừng ở câu lập kế hoạch")
     check("nothing is to be drawn" not in text, "rớt dây thì hỏi model sau, kế hoạch trang báo và thẻ chữ không mất")
     check(re.search(r"passage \d+: a paper, ", text), "bài dài vẫn có trang báo")
+    # Those that may open by a paper wait for the papers, and nobody else does.
+    timed = re.findall(r" from ([\d.]+) to ([\d.]+) s, .* s, (?:nothing, )?(\D+?) turn \d+ lot \d+ passages \[(.*?)\]", text)
+    paper = max((float(end) for _, end, stage, _ in timed if stage == "trang báo mở đầu"), default=0)
+    others = [at for at, _, stage, of in timed if of and stage in ("vật và nơi chốn", "tin cùng chuyện") and float(at) < paper]
+    check(paper and others, f"báo chậm, trang báo mở đầu xong ở giây {paper:.0f}: trước đó các đoạn khác đã làm {len(others)} việc")
+    check("TỔNG KẾT GIỜ" in text, "cuối nhật ký có bảng giờ từng khâu")
     shares(text, 3, photographed=False)
     check("nothing will do" not in text, "không đoạn nào bị bỏ trống")
     check(placed >= count * 0.8, f"{placed}/{count} đoạn có cảnh, không dừng giữa chừng")
@@ -850,7 +857,7 @@ def follow(screen, child, out, logs, begun, minutes):
         text = read(newest(logs))
         now = (len(text), len(read(out / "gemini-gia.log")))
         # Whoever is asked is slow on purpose: the app is waiting, not done.
-        if now != before or may_chu_gia.SLOW["now"] or may_chu_gia.MUTE["now"]:
+        if now != before or may_chu_gia.SLOW["now"] or may_chu_gia.MUTE["now"] or may_chu_gia.SLOW_PRESS["now"]:
             quiet, before = time.time(), now
         settled = len(set(re.findall(r"passage (\d+): (?:\S+ at |a library's film|drawn here|a photograph alone|a paper,)", text)))
         if nth == 12:
