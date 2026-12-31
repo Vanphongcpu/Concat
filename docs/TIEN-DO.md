@@ -36,7 +36,7 @@ Mỗi lần dựng phải có một dòng mới. Dòng trước còn "Chờ đo"
 | 36 | Sửa nhỏ của bản 35: chữ hai tầng dấu không bị cắt phần trên | 32 đoạn: 19 dùng được ngay (59 %), 10 nên sửa, 3 nên thay; 22,4 + 19,5 phút; 898 + 813 nghìn token. Ngang bản 28, chưa hơn |
 | 37 | Nút Tiếp tục, tách hàng tải và hàng vẽ, chữ động, bản sao dự án mỗi 10 phút | Không đo: gộp vào bản 39 |
 | 38 | "36A - Nhánh riêng", bản đo tốc độ của chat khác, mã bản 36 (nhánh `claude/bold-cray-mihiv2`) | Không đo ở đây: chỉ để đo tốc độ, chat đó giữ kết quả |
-| 39 | Chia bài theo chuyện, mỗi khối ba mức hình A/B/C, có công tắc về cách cũ; Claude soát bài và app tự sửa; bảng tổng kết giờ; báo khi chưa bật Gemini (xem dưới) | Chờ đo trên bài thật |
+| 39 | Chia bài theo chuyện, mỗi khối ba mức hình A/B/C, có công tắc về cách cũ; Claude soát bài và app tự sửa; bảng tổng kết giờ; báo khi chưa bật Gemini (xem dưới) | 19 đoạn, khoảng 26 phút, 1,25 triệu token: 6 dùng được ngay (32 %), 10 nên sửa, 3 nên thay. **Kém nhất từ trước tới nay, không dùng làm bản chính**. Khối dài tới 28 giây mà chỉ có một hình |
 
 ## Dựng file cài nhanh hơn (dùng từ bản 27)
 
@@ -89,6 +89,8 @@ Bản 34 đo được 45 %, kém bản 28 (61 %). Người dùng chốt ngày 30
 | 28 | 22/36 (61 %) | 10 | 4 | 32,1 | 809 nghìn |
 | 34 | 17/38 (45 %) | 15 | 6 | khoảng 42 | 1.378 nghìn |
 | 35 (bản cài 36) | 19/32 (59 %) | 10 | 3 | 22,4 + 19,5 | 898 + 813 nghìn |
+| 38 (36A, chat khác) | 13/29 (45 %) | 13 | 3 | khoảng 34,5 | 1.020 nghìn |
+| 39 | 6/19 (32 %) | 10 | 3 | khoảng 26 | 1.250 nghìn |
 
 - Bài chạy **hai lượt** (dừng giữa chừng) nên phút và token không so ngang được. Riêng lượt 1, còn 17 đoạn chưa có hình, đã vượt cả bài của bản 28.
 - Hình: video 51,9 %, ảnh 32,7 %, trang báo 4,2 %, chữ 11,2 %, trống 0.
