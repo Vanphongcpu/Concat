@@ -94,6 +94,159 @@ impl Level {
     }
 }
 
+/// What a story of the narration does, which is how far its picture may be
+/// from the very thing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Kind {
+    /// Something that happened.
+    #[default]
+    Event,
+    /// Someone says something.
+    Speech,
+    /// Their own words are read.
+    Quote,
+    /// One thing that can be seen.
+    Object,
+    /// A place with a name.
+    Place,
+    /// People, their work and their days.
+    Life,
+    /// What happened long before.
+    Past,
+    /// A number is what it is about.
+    Figures,
+    /// How something works or comes to be.
+    Working,
+    /// What is thought of it all.
+    Remark,
+    /// A greeting, or what leads on.
+    Lead,
+    /// The end.
+    End,
+}
+
+/// How far what is seen may be from what is said, as far as one [`Kind`] goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Air {
+    /// From the first.
+    Always,
+    /// Only where a first search found nothing nearer.
+    Late,
+    /// Not at all.
+    Never,
+}
+
+impl Kind {
+    /// All of them, by the word each goes by in a question.
+    pub(crate) const NAMED: [(&str, Kind); 12] = [
+        ("su_kien", Kind::Event),
+        ("phat_bieu", Kind::Speech),
+        ("trich_dan", Kind::Quote),
+        ("vat_cu_the", Kind::Object),
+        ("noi_chon", Kind::Place),
+        ("doi_song", Kind::Life),
+        ("chuyen_cu", Kind::Past),
+        ("so_lieu", Kind::Figures),
+        ("giai_thich", Kind::Working),
+        ("binh_luan", Kind::Remark),
+        ("loi_dan", Kind::Lead),
+        ("ket", Kind::End),
+    ];
+
+    pub(crate) fn named(word: &str) -> Option<Kind> {
+        let found = Kind::NAMED.iter().find(|(name, _)| *name == word.trim());
+        found.map(|(_, kind)| *kind)
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        let found = Kind::NAMED.iter().find(|(_, kind)| *kind == self);
+        found.map_or("", |(name, _)| *name)
+    }
+
+    /// Whether what is only around it will do: settled by what it is, before
+    /// any picture of it was looked at.
+    pub fn air(self) -> Air {
+        match self {
+            Kind::Speech | Kind::Quote | Kind::Object => Air::Never,
+            Kind::Event | Kind::Past | Kind::Life | Kind::Working => Air::Late,
+            Kind::Place | Kind::Figures | Kind::Remark | Kind::Lead | Kind::End => Air::Always,
+        }
+    }
+}
+
+/// How the narration says a thing: what is not told as true is not to be shown
+/// as if it had been.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Claim {
+    /// As it was.
+    #[default]
+    True,
+    /// One side says so of another.
+    Alleged,
+    /// It may be, or might.
+    Supposed,
+    /// It is said not to be.
+    Denied,
+}
+
+impl Claim {
+    pub(crate) const NAMED: [(&str, Claim); 4] = [
+        ("that", Claim::True),
+        ("cao_buoc", Claim::Alleged),
+        ("gia_dinh", Claim::Supposed),
+        ("phu_dinh", Claim::Denied),
+    ];
+
+    pub(crate) fn named(word: &str) -> Option<Claim> {
+        let found = Claim::NAMED.iter().find(|(name, _)| *name == word.trim());
+        found.map(|(_, claim)| *claim)
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        let found = Claim::NAMED.iter().find(|(_, claim)| *claim == self);
+        found.map_or("", |(name, _)| *name)
+    }
+}
+
+/// What is known of a passage that was cut where the picture is to change: how
+/// near its picture is to be, told in three steps. The first of them, the very
+/// thing, is [`Passage::see`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Block {
+    /// What it does.
+    pub kind: Kind,
+    /// And how sure of it the narration is.
+    pub claim: Claim,
+    /// Whom or what it is of, in a few words: the same for all of the same.
+    pub subject: String,
+    /// The same event or matter, seen otherwise.
+    pub near: String,
+    /// What is only around it; to be had by [`Block::around`].
+    pub air: String,
+    /// Which time of it, where that matters.
+    pub when: String,
+    /// Which of the narration's events it is of.
+    pub event: String,
+    /// A wider way to look for that.
+    pub wide: String,
+    /// The picture before it goes on.
+    pub keep: bool,
+    /// A first search found nothing.
+    pub late: bool,
+}
+
+impl Block {
+    /// What is only around it, where that will do by now.
+    pub fn around(&self) -> &str {
+        match self.kind.air() {
+            Air::Always => &self.air,
+            Air::Late if self.late => &self.air,
+            _ => "",
+        }
+    }
+}
+
 /// A piece of the narration.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Passage {
@@ -134,6 +287,10 @@ pub struct Passage {
     pub level: Level,
     /// About how long it is said for.
     pub seconds: f64,
+    /// What it does and how near its picture is to be, where it was cut by
+    /// what is to be seen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block: Option<Block>,
 }
 
 /// A sentence of the narration, or a part of a long one: what passages are
@@ -408,6 +565,114 @@ pub(crate) fn passage(text: &str, vi: &str, en: &str) -> Passage {
         never: String::new(),
         level: Level::Middle,
         seconds: seconds(text),
+        block: None,
+    }
+}
+
+/// How few words a piece has and how many: some three seconds of it.
+const PIECE: (usize, usize) = (5, 16);
+
+/// The narration in pieces so small that wherever its picture is to change
+/// there is most often an end of one: at every mark, and the long ones before a
+/// word that leads on. Each with its line, and not a word lost.
+pub(crate) fn pieces(script: &str) -> Vec<(usize, String)> {
+    let mut found: Vec<(usize, String)> = Vec::new();
+    let lines = script.lines().map(plain).filter(|line| !line.is_empty());
+    for (line, text) in lines.enumerate() {
+        let from = found.len();
+        for text in at_marks(text).iter().flat_map(|text| at_words(text)) {
+            let ended = |text: &str| {
+                let text = text.trim_end_matches(['"', '”', '’']);
+                text.ends_with(['.', '!', '?', '…'])
+            };
+            match found[from..].last_mut() {
+                Some((_, last))
+                    if !ended(last) && (count(last) < PIECE.0 || count(&text) < PIECE.0) =>
+                {
+                    last.push(' ');
+                    last.push_str(&text);
+                }
+                _ => found.push((line, text)),
+            }
+        }
+    }
+    found
+}
+
+/// `line` after each mark a space follows, one that closes what was said going
+/// with it, and before a dash that stands by itself.
+fn at_marks(line: &str) -> Vec<String> {
+    let mut parts: Vec<Vec<&str>> = vec![Vec::new()];
+    for word in line.split_whitespace() {
+        let dash = matches!(word, "–" | "—");
+        let ended = parts
+            .last()
+            .and_then(|part| part.last())
+            .is_some_and(|last| {
+                let last = last.strip_suffix(['"', '”', '’']).unwrap_or(last);
+                last.ends_with([',', ';', ':', '.', '!', '?', '…'])
+            });
+        if ended || dash {
+            parts.push(Vec::new());
+        }
+        if let Some(part) = parts.last_mut() {
+            part.push(word);
+        }
+    }
+    (parts.iter())
+        .filter(|part| !part.is_empty())
+        .map(|part| part.join(" "))
+        .collect()
+}
+
+/// `text` before the words that lead on, nearest the middle first, while it is
+/// longer than a [`PIECE`].
+fn at_words(text: &str) -> Vec<String> {
+    const LEADS: [&str; 19] = [
+        "trong khi",
+        "đồng thời",
+        "thế nhưng",
+        "tuy nhiên",
+        "ngược lại",
+        "qua đó",
+        "nhờ thế",
+        "bởi vậy",
+        "chẳng khác nào",
+        "rồi",
+        "nhưng",
+        "còn",
+        "mà",
+        "khi",
+        "để",
+        "cho tới",
+        "thì",
+        "vì",
+        "cũng",
+    ];
+    /// Where there is none of those.
+    const LESS: [&str; 8] = ["đang", "lại", "với", "do", "bằng", "tại", "như", "và"];
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if words.len() <= PIECE.1 {
+        return vec![text.to_owned()];
+    }
+    let near = |leads: &[&str]| {
+        (PIECE.0..=words.len() - PIECE.0)
+            .filter(|at| {
+                let next = words[*at..words.len().min(at + 3)].join(" ").to_lowercase();
+                (leads.iter()).any(|lead| {
+                    next.strip_prefix(lead)
+                        .is_some_and(|rest| rest.starts_with(' '))
+                })
+            })
+            .min_by_key(|at| (at * 2).abs_diff(words.len()))
+    };
+    match near(&LEADS).or_else(|| near(&LESS)) {
+        Some(at) => {
+            let mut parts = at_words(&words[..at].join(" "));
+            parts.extend(at_words(&words[at..].join(" ")));
+            parts
+        }
+        None => vec![text.to_owned()],
     }
 }
 
@@ -690,13 +955,13 @@ fn plain(line: &str) -> &str {
     }
 }
 
-fn count(text: &str) -> usize {
+pub(crate) fn count(text: &str) -> usize {
     text.split_whitespace().count()
 }
 
 /// How long `text` is said for: a Vietnamese word is one syllable, an
 /// English one two or so.
-fn seconds(text: &str) -> f64 {
+pub(crate) fn seconds(text: &str) -> f64 {
     let pace = if text.is_ascii() { 2.6 } else { 3.6 };
     (count(text) as f64 / pace).max(1.5)
 }
@@ -1490,6 +1755,31 @@ mod tests {
         ] {
             assert_eq!(looked_for(text), words, "{text}");
         }
+    }
+
+    #[test]
+    fn pieces_are_small_and_lose_no_word() {
+        let text = "Càng cố ngủ, đầu óc lại càng tỉnh. Vì sao vậy? Giá tăng 3.5 phần trăm.\n\
+            Nhưng ánh sáng từ màn hình điện thoại có thể làm tín hiệu ấy đến muộn hơn khi ta nằm đọc tin tức mãi.\n\
+            Ông nói: \"Chúng tôi không lùi.\" Rồi ông đi – không ai kịp hỏi thêm câu nào nữa cả.";
+        let pieces = pieces(text);
+        let told: Vec<&str> = pieces.iter().map(|(_, text)| text.as_str()).collect();
+        assert_eq!(
+            told,
+            [
+                "Càng cố ngủ, đầu óc lại càng tỉnh.",
+                "Vì sao vậy?",
+                "Giá tăng 3.5 phần trăm.",
+                "Nhưng ánh sáng từ màn hình điện thoại có thể làm tín hiệu ấy đến muộn hơn",
+                "khi ta nằm đọc tin tức mãi.",
+                "Ông nói: \"Chúng tôi không lùi.\"",
+                "Rồi ông đi – không ai kịp hỏi thêm câu nào nữa cả.",
+            ]
+        );
+        assert_eq!(pieces[3].0, 1);
+        let words =
+            |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_owned).collect() };
+        assert_eq!(words(&told.join(" ")), words(text));
     }
 
     #[test]

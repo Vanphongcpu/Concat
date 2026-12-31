@@ -6,7 +6,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-const USAGE: &str = "usage: concat [--project <PROJECT_DIRECTORY> | --software | --mcp [auto|window|headless] | --schema | --version | --smoke | --smoke-export <CLIP> | --whisper-cpu]";
+const USAGE: &str = "usage: concat [--project <PROJECT_DIRECTORY> | --software | --mcp [auto|window|headless|review [<PROJECT_DIRECTORY>]] | --schema | --version | --smoke | --smoke-export <CLIP> | --whisper-cpu]";
 
 /// The flag the window starts its encoder helper with.
 pub const PROBE_ENCODERS: &str = concat_media::encode::apart::FLAG;
@@ -31,6 +31,9 @@ pub enum Launch {
     /// server, on its own, or whichever is there; `CONCAT_MCP_MODE`
     /// otherwise, and `auto` without that.
     Mcp(Option<concat_mcp::Mode>),
+    /// Serve an agent the three tools a finished narration is looked over
+    /// with, of the project in the folder named, or of the one last opened.
+    Review(Option<PathBuf>),
     /// Print the Concat API's whole contract as JSON Schema and exit:
     /// every method, its reply, every edit command, event and error. What
     /// a developer generates a client from, and what the docs are built
@@ -100,10 +103,17 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Launch, String>
     } else if option == "--mcp" {
         match args.next() {
             None => Launch::Mcp(None),
+            Some(word) if word == "review" => Launch::Review(
+                args.next()
+                    .filter(|path| !path.is_empty())
+                    .map(PathBuf::from),
+            ),
             Some(word) => Launch::Mcp(Some(
                 word.to_str()
                     .and_then(concat_mcp::Mode::parse)
-                    .ok_or_else(|| format!("--mcp takes auto, window or headless\n{USAGE}"))?,
+                    .ok_or_else(|| {
+                        format!("--mcp takes auto, window, headless or review\n{USAGE}")
+                    })?,
             )),
         }
     } else if option == "--smoke-export" {
@@ -201,6 +211,7 @@ mod tests {
         for args in [
             vec!["--mcp", "sometimes"],
             vec!["--mcp", "headless", "extra"],
+            vec!["--mcp", "review", "a project", "extra"],
             vec!["--mcp", "--project"],
         ] {
             assert!(parse_strs(&args).is_err(), "{args:?}");

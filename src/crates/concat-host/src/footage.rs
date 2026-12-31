@@ -811,6 +811,44 @@ fn ask_now(kit: &Kit, args: &[String], cancel: &AtomicBool) -> Result<Value, Tro
     }
 }
 
+/// How many seconds yt-dlp takes to begin here: to say which it is, and no
+/// more. None where it does not.
+pub fn opens_in(kit: &Kit, cancel: &AtomicBool) -> Option<f64> {
+    let begun = Instant::now();
+    runs(&kit.finder, cancel).then(|| begun.elapsed().as_secs_f64())
+}
+
+/// Whether the program at `finder` says which it is.
+fn runs(finder: &Path, cancel: &AtomicBool) -> bool {
+    /// The first time what guards a machine looks through all of it.
+    const LONG: Duration = Duration::from_secs(60);
+    let mut program = command(finder);
+    if let Some(folder) = finder.parent() {
+        program.current_dir(folder);
+    }
+    let child = program
+        .args(["--ignore-config", "--version"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    let Ok(mut child) = child else {
+        return false;
+    };
+    let begun = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if begun.elapsed() < LONG && !cancel.load(Ordering::Relaxed) => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            _ => {
+                stop(&mut child);
+                return false;
+            }
+        }
+    }
+}
+
 /// What yt-dlp's complaint comes to.
 fn understood(said: &str) -> Trouble {
     let line = (said.lines().rev())
@@ -1047,7 +1085,10 @@ pub fn search(kit: &Kit, search: &Search, cancel: &AtomicBool) -> Result<Vec<Vid
         format!("1:{}", count + 6),
         address(search),
     ];
-    let answer = ask(kit, &args, cancel)?;
+    let asked = crate::clock::span(crate::clock::Kind::Search);
+    let answer = ask(kit, &args, cancel);
+    asked.over(answer.is_ok());
+    let answer = answer?;
     let mut videos = found(&answer);
     if !search.channel.trim().is_empty() {
         // A channel's own search takes no filters.
@@ -1120,7 +1161,10 @@ pub fn inspect(kit: &Kit, id: &str, cancel: &AtomicBool) -> Result<Details, Trou
         "--no-playlist".to_owned(),
         format!("https://www.youtube.com/watch?v={id}"),
     ];
-    let details = details(&ask(kit, &args, cancel)?);
+    let asked = crate::clock::span(crate::clock::Kind::Page);
+    let answer = ask(kit, &args, cancel);
+    asked.over(answer.is_ok());
+    let details = details(&answer?);
     if details.streams.is_empty() {
         return Err(Trouble::Unavailable);
     }
@@ -1965,13 +2009,16 @@ fn encoded_to(
     let mut why = String::new();
     let mut keep = first;
     for (at, encoder) in ENCODERS.iter().enumerate().skip(first) {
-        match run_cutter(
+        let encoding = crate::clock::span(crate::clock::Kind::Encode);
+        let ended = run_cutter(
             cutter,
             &args(encoder, &partial),
             (0.0, length),
             cancel,
             progress,
-        ) {
+        );
+        encoding.over(ended.is_ok());
+        match ended {
             Ok(()) => {
                 if at == first {
                     BALKED.store(0, Ordering::Relaxed);
@@ -2160,8 +2207,8 @@ fn drawn(
         })
         .collect();
     // A frame more is drawn than is taken.
-    let film = crate::drawn::film(dirs, card, &photos, length + 0.1, lines, cancel)
-        .map_err(|why| {
+    let film =
+        crate::drawn::film(dirs, card, &photos, length + 0.1, lines, cancel).map_err(|why| {
             if cancel.load(Ordering::Relaxed) {
                 Trouble::Cancelled
             } else {
@@ -2279,9 +2326,12 @@ pub fn cut_within(
             break;
         }
         let args = fetch_args(picture, (from, until), &piece.0);
-        match run_cutter(&cutter, &args, span, cancel, &mut |done| {
+        let fetching = crate::clock::span(crate::clock::Kind::Fetch);
+        let ended = run_cutter(&cutter, &args, span, cancel, &mut |done| {
             progress(done * 0.8)
-        }) {
+        });
+        fetching.over(ended.is_ok());
+        match ended {
             Ok(()) => {
                 fetched = Some(*picture);
                 break;
@@ -2330,7 +2380,9 @@ pub fn cut_within(
     };
     let (picture, at) = match fetched {
         Some(picture) => {
+            let looking = crate::clock::span(crate::clock::Kind::Changes);
             let cuts = changes(&cutter, &piece.0, cancel);
+            looking.over(true);
             let at = settled(
                 start,
                 length,

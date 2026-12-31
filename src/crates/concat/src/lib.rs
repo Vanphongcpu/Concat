@@ -49,6 +49,12 @@ mod platform;
 /// frame, or the person used it. On a desktop `DropHandler` says it. See
 /// `start_watch`.
 pub use start_watch::{window_drew, window_touched};
+/// Serves the tools a finished narration is looked over with, of the project in
+/// that folder or the one last opened, until whoever asked closes its end.
+pub fn serve_review(project: Option<std::path::PathBuf>) -> Result<(), String> {
+    concat_mcp::run_tools(Box::new(panes::footage::ReviewTools::of(project)?));
+    Ok(())
+}
 #[cfg(test)]
 mod close_gate_tests;
 mod panes;
@@ -1919,7 +1925,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     {
         use concat_host::footage::Tongue;
 
-        use crate::panes::footage::{FootageMsg, KeysMsg, ModelsMsg, ScriptMsg, ShareMsg};
+        use crate::panes::footage::{FootageMsg, KeysMsg, ModelsMsg, ReviewMsg, ScriptMsg};
+        use crate::panes::footage::ShareMsg;
         let page = app.global::<ui::Footage>();
         page.on_script_edited(on_window!(|state, text: SharedString| {
             let msg = ScriptMsg::TextEdited(text.to_string());
@@ -1970,6 +1977,66 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         }));
         page.on_one_lane(on_window!(|state| {
             let msg = ScriptMsg::OneLane;
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_review_try(on_window!(|state, on: bool| {
+            let msg = ScriptMsg::Review(ReviewMsg::Try(on));
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_review_agree(on_window!(|state, on: bool| {
+            let msg = ScriptMsg::Review(ReviewMsg::Agree(on));
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_review_leave(on_window!(|state| {
+            let msg = ScriptMsg::Review(ReviewMsg::Leave);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_review_page(on_window!(|state| {
+            let msg = ScriptMsg::Review(ReviewMsg::Page);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_review_now(on_window!(|state| {
+            let msg = ScriptMsg::Review(ReviewMsg::Now);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_review_itself(on_window!(|state, on: bool| {
+            let msg = ScriptMsg::Review(ReviewMsg::ByItself(on));
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_review_mending(on_window!(|state, on: bool| {
+            let msg = ScriptMsg::Review(ReviewMsg::Mends(on));
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_review_level_picked(on_window!(|state, nth: i32| {
+            let msg = ScriptMsg::Review(ReviewMsg::Level(nth));
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_review_model_picked(on_window!(|state, nth: i32| {
+            let msg = ScriptMsg::Review(ReviewMsg::Model(nth));
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_review_tick(on_window!(|state, nth: i32, on: bool| {
+            let msg = ScriptMsg::Review(ReviewMsg::Tick(nth, on));
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_review_mend(on_window!(|state| {
+            let msg = ScriptMsg::Review(ReviewMsg::Mend);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_review_back(on_window!(|state, nth: i32| {
+            let msg = ScriptMsg::Review(ReviewMsg::Back(nth));
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_review_go(on_window!(|state, nth: i32| {
+            let msg = ScriptMsg::Review(ReviewMsg::GoTo(nth));
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_copies_show(on_window!(|state, on: bool| {
+            let msg = ScriptMsg::Review(ReviewMsg::Copies(on));
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_copy_back(on_window!(|state, nth: i32| {
+            let msg = ScriptMsg::Review(ReviewMsg::Copy(nth));
             state.handle(Msg::Footage(FootageMsg::Script(msg)));
         }));
         page.on_tube_picked(on_window!(|state, on: bool| {
@@ -2029,6 +2096,14 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         }));
         page.on_slows_picked(on_window!(|state, on: bool| {
             let msg = ScriptMsg::Slow(on);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_by_story_picked(on_window!(|state, on: bool| {
+            let msg = ScriptMsg::Story(on);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_keeps_looks_picked(on_window!(|state, on: bool| {
+            let msg = ScriptMsg::KeepLooks(on);
             state.handle(Msg::Footage(FootageMsg::Script(msg)));
         }));
         page.on_stills_picked(on_window!(|state, nth: i32| {

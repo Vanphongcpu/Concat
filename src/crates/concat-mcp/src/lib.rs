@@ -24,6 +24,7 @@ pub mod summary;
 pub mod tools;
 
 pub use backend::{Backend, Headless, Mode, Window};
+pub use tools::{Context, Outcome, Tools};
 
 /// Serves MCP on standard input and output until the client closes its
 /// end, through the backend `mode` picks. Logs to standard error, which
@@ -38,4 +39,28 @@ pub fn run(mode: Mode) -> Result<(), String> {
         backend,
     );
     Ok(())
+}
+
+/// Serves `tools` and nothing else on standard input and output, with no
+/// project opened behind them: they are what they do.
+pub fn run_tools(tools: Box<dyn Tools>) {
+    struct None;
+    impl Backend for None {
+        fn call(
+            &mut self,
+            _request: concat_api::Request,
+        ) -> Result<serde_json::Value, concat_api::ApiError> {
+            unreachable!("these tools ask nothing of the API")
+        }
+
+        fn describe(&self) -> serde_json::Value {
+            serde_json::json!({ "mode": "none" })
+        }
+    }
+    protocol::serve_tools(
+        std::io::BufReader::new(std::io::stdin()),
+        std::io::stdout(),
+        Box::new(None),
+        tools,
+    );
 }

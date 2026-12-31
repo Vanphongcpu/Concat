@@ -3,7 +3,7 @@
 ## Cách làm việc (chốt 31/12/2026)
 
 - [x] GitHub chạy kiểm tra mã và soát sổ ở mọi lần dựng, hỏng thì không ra file cài (`kiem-tra.yml`, `soat_so.py`).
-- [ ] Ghi kết quả đo bài thật của bản 35, 36, 37 vào `TIEN-DO.md`; ghi kết quả soát bản 37 vào `LOI-DA-GAP.md`.
+- [x] Ghi kết quả đo bài thật của bản 35, 36, 37 vào `TIEN-DO.md`; ghi kết quả soát bản 37 vào `LOI-DA-GAP.md` (làm lúc soạn bản 39).
 - [ ] Bộ cảnh chuẩn: khoảng 100 cảnh thật kèm lời đọc, người dùng chấm đúng hay sai. Sửa luật chấm cảnh thì chấm lại bộ này và so. Cảnh có bản quyền thì không đưa vào kho công khai này.
 - [ ] Đưa `CLAUDE.md` mới lên `main`, để chat mở từ `main` cũng biết nhánh mới nhất.
 
@@ -15,7 +15,112 @@
 - Xếp tạm từng cảnh ngay khi có: người dùng chốt làm ở bản 35, mục C.
 - [ ] Đo trên bài thật của người dùng và năm chủ đề khác nhau.
 
+## Bản 39 (người dùng chốt 31/12/2026)
+
+Một thay đổi chính về cách chọn hình: **chia bài theo chuyện, mỗi khối có ba mức hình A/B/C** (bước 0 đến 3 của bản bàn giao thuật toán tìm cảnh; gói bàn giao để riêng, không đưa lên kho). Mong: đoạn dùng được ngay từ 59 % (bản 36) lên từ 70 %.
+
+- [x] AI gom lời đọc thành khối theo "thứ cần thấy", máy kiểm lại, sai thì hỏi lại một lần, vẫn sai thì máy vá; AI không trả lời thì chia như cũ.
+- [x] Mỗi khối có loại, kiểu nói (việc thật, cáo buộc, giả định, phủ định) và ba mức hình: A đúng chuyện, B cùng sự kiện hay đề tài, C không khí đúng nước. Loại nào được dùng mức nào định trước.
+- [x] Câu tìm theo sự kiện, có câu tiếng Anh kiểu tên tin ngay vòng đầu, câu rộng hơn ở vòng hai.
+- [x] Khâu soát chấm theo mức của khối. Không bỏ qua "sai vật, sai việc, sai ý"; lời cáo buộc, giả định, phủ định không được chiếu như việc có thật.
+- [x] Công tắc cách mới / cách cũ, để so hai cách trong cùng một bản cài.
+- [x] Lưu hình đã soát (mặc định tắt) để chấm lại hai cách trên cùng dữ liệu.
+- [x] Báo khi chưa bật khóa Google Gemini: app không xem thẳng được video.
+- [x] Có sẵn từ sau bản 37: Claude soát bài, app tự sửa, lấy lại cảnh cũ, lấy lại bản sao dự án.
+- [ ] Trước khi gửi: bài dài "ngày xấu" (đạt, 40 khối), soát lỗi cũ (đạt), ba sổ (xong); còn thử trên Windows.
+- [ ] Người dùng đọc bảng chia khối của vài kịch bản khác kiểu: đạt khi từ 90 % khối đúng ý.
+- [x] 1a: bảng tổng kết giờ cuối nhật ký (`clock.rs`, lấy từ nhánh 36A), chỉ đo, không đổi cách làm.
+
+**Để bản 40 trở đi, đo xong 39 mới làm:** quét hết ảnh thu nhỏ trên máy và lập kho cảnh của bài; chia cảnh một lượt cho cả bài, bỏ trần cứng số lần dùng một video; dời ảnh và tấm chữ xuống cuối thang; hộp trích dẫn đè lên hình.
+**Chưa hỏi xong người dùng:** có cho dùng khung dọc với sự kiện chính không; bài lịch sử trước khi có máy quay có cho dùng tranh, bản đồ cổ không. Tới lúc đó giữ như cũ: loại.
+**Không đưa vào 39:** các việc tăng tốc 1c, 1d của 36A. Người dùng chỉ đồng ý lấy 1a.
+
+## Đang chờ đo: 36A trước, rồi 37 (người dùng dặn 31/12/2026)
+
+"36A - Nhánh riêng" là bản đo tốc độ do **chat khác** dựng: mã bản 36 (`76b4275`), nhánh `claude/bold-cray-mihiv2` của kho Concat, lượt dựng số 38. Số 38 này không phải "Bản 38" ở mục dưới; file cài sau của ta mang số khác.
+
+- **Không** hủy lượt dựng 38, không sửa, không ghép nhánh `claude/bold-cray-mihiv2`.
+- **Chưa** đưa vào bản 37: 1a bảng "TỔNG KẾT GIỜ" (`clock.rs`), 1c trang báo mở đầu không bắt cả bài chờ, 1d yt-dlp giải nén sẵn trên Windows. Người dùng đo xong 36A và 37 rồi quyết.
+- 1b (việc nặng, việc chọn hình hỏi khóa trung gian trước) bản 37 đã có. 36A còn giảm chờ Gemini mạnh bằng khóa miễn phí từ 75 xuống 60 giây; 37 chưa có, cũng để chờ.
+- Tạm **không làm thêm việc tăng tốc nào** cho tới lúc đó.
+- Khi ghép: lấy bản 37 làm gốc, ghép tay 6 tệp vướng: `build-app.yml`, `LOI-DA-GAP.md`, `TIEN-DO.md`, `gemini.rs`, `footage.rs`, `auto.rs`.
+- Hai bản cài đè lên nhau: đo từng bản một, cùng bài đọc của test 36, cùng cài đặt và model. Video đã xem được nhớ trên máy, nên bản đo sau có thể được lợi: xem nhật ký trước khi so.
+- Bản thử 37 (lượt dựng 37) cài và chạy thử trên Windows đạt hết, nhưng bước đăng Releases bị GitHub trả 403, chạy lại vẫn thế, chưa rõ vì sao.
+
+## Đợt tăng tốc sau (trước gọi là "bản 38"; số file cài do GitHub đếm, sẽ khác)
+
+### Bản 38 (người dùng dặn 31/12/2026: để sau, làm khi xong bản 37)
+
+Tăng tốc Kho cảnh theo tệp hướng dẫn tăng tốc (để riêng, không đưa lên kho công khai). Lời dặn khi bắt đầu:
+
+1. Đọc hết tệp hướng dẫn trước. **Chỉ làm BƯỚC 1**, đúng thứ tự, mỗi việc một commit riêng, trên nhánh riêng.
+2. Trước khi sửa, nói lại ngắn gọn phải làm gì và chỗ nào không khớp với mã lúc đó.
+3. Xong bước 1 thì báo cáo theo mục 8 của tệp rồi **dừng**, chờ người dùng chạy bài thật.
+
+- [x] 1a. Ghi giờ từng khâu, bảng tổng ngắn bằng tiếng Việt. Chỉ đo, không đổi gì (bản 39).
+- [ ] 1b. Không đứng đợi model hay hỏng: chế độ Auto hỏi khóa trung gian trước.
+- [ ] 1c. Trang báo mở đầu không chặn việc chọn video; phải giữ chỗ cho trang báo.
+- [ ] 1d. Đổi `yt-dlp` sang bản giải nén sẵn (Windows).
+- [ ] Kiểm tra cuối bước 1.
+
+**Chưa duyệt, đừng làm** (BƯỚC 3, chọn theo số đo của bước 2): A. AI tả hình trước khi biết lời đọc, ở khâu chọn khung; B. như A ở khâu soát;
+C. cắt sẵn 2 ứng viên cho đoạn khó; D. soát ngay từng cảnh vừa cắt; E. gộp vài video một lần gọi `yt-dlp`; F. worker `yt-dlp` chạy sẵn;
+G. dừng sớm vòng `Kind`; H. giảm khung mỗi giây khi xem video; I. cảnh xếp sớm chỉ là tạm.
+
+**Chỗ bản 37 đã đụng tới, phải xem lại trước khi làm:** thứ tự hỏi model của 1b làm ở bản 37 rồi (còn thiếu các bài thử model im, bận, bị từ chối mà 1b đòi);
+bản 37 tách hàng chờ của việc tải và việc vẽ, và tăng số nhóm từ 2 lên 4 trên máy từ 12 luồng có khóa trả tiền, nên số đo bản 36 trong tệp không còn là mốc so thẳng.
+Số dòng trong tệp là của commit `76b4275`, tìm theo tên hàm.
+
+## Bản 37 (người dùng chốt 31/12/2026: MCP soát bài)
+
+**Đã làm đến đâu (31/12/2026, chưa dựng file cài):**
+
+- [x] Nút "Tiếp tục (còn n đoạn)": lưu giờ giọng đọc, kế hoạch AI từng đoạn, vòng đang tìm, cảnh đã loại, cảnh trên dòng thời gian. Tắt ngang app cũng làm tiếp được. Cảnh sửa tay được nhớ qua lần mở sau.
+- [x] Tăng tốc, phần đầu: vẽ ảnh và tấm chữ không còn đứng chung hàng với tải YouTube (YouTube vẫn tối đa 4 việc một lúc); 4 nhóm thay vì 2 khi máy từ 12 luồng và có khóa trả tiền; việc khó hỏi khóa trung gian trước. **Chưa đo trên bài thật.**
+- [x] Chữ động: đoạn chỉ có kế hoạch chữ động không còn bị bỏ qua; không dùng được thì nhật ký ghi lý do; trần tấm chữ 15 % thời lượng.
+- [x] Bản sao dự án: 10 phút một bản khi có thay đổi, giữ 10, thêm một bản trước "Làm lại từ đầu" (`concat-host/src/copies.rs`). Nút lấy lại ở cuối trang "Theo kịch bản" (có từ bản sau 37).
+- [x] Tên model thật thay cho chữ "Gemini" ở dòng báo chia đoạn; nhật ký tính token theo hệ số thật của shop và ghi số bản cài.
+- [x] Claude soát bài, app tự sửa, cài đặt (B3 đến B6), nút lấy lại bản sao: mã xong, **không nằm trong bản cài 37**, vào bản cài kế tiếp (từ 39). Chưa chạy với Claude thật.
+- [ ] Người dùng chạy Claude thật một bài: đạt khi tìm ra từ 7/10 cảnh sai, chê oan tối đa 2/10 cảnh đúng, dưới 5 phút; ghi token. Phải hỏi trước khi chạy.
+- [ ] Làm rõ điều khoản với Anthropic trước khi phát hành phần này cho nhiều người.
+- [ ] Bài 80 đoạn "ngày xấu", bài thử trên Windows, dựng file cài.
+
+**Ai làm** (người dùng chốt 31/12/2026): chỉ một phiên sửa mã bản 37, là phiên đã đo "test 36" và ghi mục E của Bản 35. Phiên khác không sửa mã trên nhánh này, có ý gì thì ghi vào tệp này. Người dùng còn đang trao đổi: **chưa bắt đầu sửa mã**.
+
+**Người dùng chốt thêm** (31/12/2026): kết quả bản 36 (59 %) đăng được, thuật toán chọn cảnh coi như ổn; Claude soát bài làm luôn trong 37; giữ bản sao dự án làm trong 37; tấm chữ không đếm theo số tấm mà theo tỷ lệ, tối đa 10 đến 15 % cả bài, chỉ khi hình yếu; lưu kế hoạch, kết quả đã chấm, vòng đang đứng và giờ đọc để làm tiếp.
+
+**Thấy khi soi mã, phải làm trong 37:**
+
+- [ ] `Passage::items` (cảnh như lúc xếp) không được lưu. Tắt app mở lại thì `lies_as_laid` nhận danh sách rỗng và coi là chưa ai sửa: không biết cảnh nào người dùng sửa tay, cảnh mới dễ xếp chồng cảnh cũ. Phải lưu trước khi làm "Tiếp tục" và tự sửa.
+- [ ] Đoạn 10 của "test 36": duyệt cuối (`over_all`) chỉ đổi sang cảnh dự phòng, không cái nào đạt thì giữ cảnh cũ và ghi chú, không tìm mới. Bước tự sửa sau khi Claude soát chính là chỗ chữa.
+- [ ] Trần chữ `WORDS` đang là 10 % thời lượng cho mọi kiểu chữ, lượt cuối cùng không theo trần.
+- [ ] **Tốc độ** (người dùng cần nhanh hơn hẳn, giữ kimi và gpt, giữ cách chọn cảnh; làm ngay sau nút "Tiếp tục"). Đo "test 36", giây cộng dồn các dòng "a lot of": chọn và cắt 599 + 544, trang video 266 + 155, tìm 74 + 90, tên 9 + 17. Lượt 1 cắt 91 lần cho 15 đoạn có cảnh. kimi và gpt không bận lần nào; chỉ đợi model hỏng khoảng 1,5 phút. Chỗ nghẽn là xếp hàng, không phải AI. Các bước, đo riêng từng bước:
+  - Ghi nhật ký số giây tải, cắt, vẽ (nay không có) để biết trước và sau.
+  - Nâng số nhóm chọn và cắt cùng lúc (`LOTS` 2, `lanes` 3) khi có khóa shop; mức cũ đặt theo hạn của Gemini miễn phí. Lệnh tới YouTube đi qua một cửa chung, tổng không vượt mức hiện nay.
+  - Gối đầu: nhóm này đang cắt thì nhóm sau đã tìm và mở trang. Đoạn đã trượt vòng `Same` thì sang `Akin` ngay, không đợi cả vòng.
+  - Trong `cut_lot`: cảnh nào cắt xong thì chấm ngay, không đợi cảnh chậm nhất của nhóm.
+  - Thử lấy vài khung để chấm trước, đạt mới cắt đủ. Phải chấm đúng những khung như nay để kết quả không đổi.
+  - Nghe giọng đọc song song với lúc lên kế hoạch, nếu kế hoạch không cần giờ đọc.
+  - Canh: không trùng hình thêm, YouTube không chặn, máy yếu không treo. Số giây mục tiêu là ước tính, chưa đo.
+- [ ] Người dùng tích kimi và gpt cho việc khó thì việc khó phải hỏi hai model đó trước. Nay thứ tự "Tự động" (`asked_in_turn`, `Heavy`, `Chosen`) hỏi `gemini-3.8-flash` miễn phí trước: 1 lần được trên 10, có lần chờ 75 giây. Gemini miễn phí giữ cho xem video và việc dễ. Màn hình nói rõ model nào làm việc gì.
+- [ ] Nhật ký tính token shop bằng hệ số viết cứng ×2 ("where each counts twice", `gemini.rs`). Hệ số thật app đã đọc được từ trang shop (`shop.rs`, `Sold::times`): dùng số đó. Lúc xem 31/12/2026: `kimi-k3.2-flash` ×0,19, `gpt-6-sol` ×1,5; "test 36" vì vậy tốn khoảng 300 nghìn sau hệ số, không phải 1,55 triệu.
+- [ ] Đề xuất, chờ người dùng trả lời: tìm đủ các cảnh thay rồi mới xếp một lần (để hoàn tác đúng một bước); sai người, sai nước, sai việc thì sửa cả khi bài trên mức; việc dừng sớm để bớt token dời sang 38, sau khi có một bài chạy liền mạch.
+
+Bản cài 37 gồm hai phần, làm theo thứ tự: **nút "Tiếp tục"** (ở mục Bản 35 bên dưới, người dùng gặp thật) rồi tới **MCP soát bài** (mục này). Phần đầu phải chạy trọn vẹn dù phần MCP chưa xong.
+
+Cách làm đầy đủ: tệp hướng dẫn của người dùng (để riêng). Đọc kết quả bản 36 trước, kém bản 28 thì hỏi người dùng làm gì trước.
+
+- [ ] 1. Bộ lệnh gọn `--mcp review` (bộ 50 lệnh hiện nặng 150 nghìn ký tự).
+- [ ] 2. `review_read` và `review_sheet`: đọc cả bài và bảng ảnh gộp, không cần đóng dự án.
+- [ ] 3. `review_write`: chỉ ghi góp ý vào `footage/soat.json`.
+- [ ] 4. App tự tìm lại và tự thay khi bài đúng dưới mức đặt (mặc định 70 %, chỉnh trong app), có rào: không đụng cảnh sửa tay, không tìm được thì giữ cảnh cũ, mỗi bài một lượt, hoàn tác được.
+- [ ] 5. Xếp xong là app **tự gọi Claude Code chạy ngầm** để soát, không mở chat, không hỏi phép từng lần, chọn được model. Hỏi Anthropic về điều khoản trước khi phát hành rộng.
+- [ ] 6. Hiện đúng tên model thay chữ "Gemini" viết cứng (ghi ở mục Bản 35, D).
+- [ ] 7. Đo trên bài thật: thấy được bao nhiêu cảnh sai, chê oan bao nhiêu, tốn bao nhiêu.
+
 ## Bản 35 (làm ngày 30/12/2026, người dùng chốt gộp hết: chọn cảnh bản 28, giao diện bản 34, AI mạnh, chữ mới, TinyASR, xếp ngay)
+
+**Cách gọi số** (người dùng chốt 31/12/2026): nói với người dùng thì gọi theo số file cài. Đang thử là 36, lần dựng tới là **37**; cả hai đều thuộc đợt "Bản 35" này. Việc còn `[ ]` ở mục này xét làm trong 37.
 
 Bắt đầu từ mã bản 34 mới nhất (nhánh `claude/ban-21` của kho HBHStudio), không phải `main`. Đọc xong nói ngắn cách làm rồi mới làm. Chưa thử đạt trên Windows và người dùng chưa đồng ý thì không phát hành, không đẩy `main`.
 
@@ -46,6 +151,13 @@ Bắt đầu từ mã bản 34 mới nhất (nhánh `claude/ban-21` của kho HB
 
 **D. Thêm ngày 30/12/2026:**
 
+- [ ] Dòng "Gemini đã chia đoạn và viết từ khóa" (`footage.geminiDid`), "Gemini đang đọc kịch bản", "Gemini đang xem…" là chữ viết cứng: model nào làm cũng hiện "Gemini". Đổi thành tên model thật đã trả lời (người dùng hỏi khi chạy thử bản 36).
+- [ ] **Nút "Tiếp tục"** (người dùng chốt 31/12/2026, bản cài số 37 phải có). Nay bấm Dừng rồi thì nút hiện lại chữ "Tự tìm và cắt" (`footage.auto`, `footage-page.slint`), không ai biết bấm vào là làm tiếp. Cần:
+  - Còn đoạn chưa có cảnh sau khi dừng, tạm dừng hay tắt app mở lại thì nút ghi "Tiếp tục", kèm số đoạn còn lại. Bài mới tinh vẫn ghi "Tự tìm và cắt". Sửa cả câu `footage.autoPaused`, `footage.anewDone` cho khớp, đủ mọi tệp ngôn ngữ.
+  - Làm tiếp chỉ tìm đoạn còn thiếu: giữ đoạn đã chia, cảnh đã chọn, cảnh đã xếp. Xem có giữ được kế hoạch của AI để khỏi tốn token hỏi lại không.
+  - Lưu giờ đọc của từng đoạn (`script.voice`) vào tệp dự án. Nay `save_script` không lưu, nên tắt app mở lại là nghe giọng đọc lại từ đầu; bấm Dừng lúc đang nghe cũng mất phần đang nghe (người dùng gặp thật 31/12/2026). Giọng đọc và lời không đổi thì dùng lại, đổi thì mới nghe lại. Lúc làm tiếp phải hiện "Đã xong x/y đoạn, đang làm tiếp".
+  - Làm tiếp không tốn token làm lại (người dùng hỏi 31/12/2026). Đo thật "test 36": lên lại kế hoạch chỉ 27 nghìn token; đáng kể hơn là lượt 2 chạy lại vòng `Same` từ đầu cho 17 đoạn đã qua vòng đó, tốn 255 nghìn (có lấp thêm 8 đoạn). Lưu vào dự án cho từng đoạn còn thiếu: `Open` (kế hoạch `plan`, `ideas`, vòng đang đứng `near`, câu đã tìm `tried`, `titles`) và những video, ảnh đã chấm kèm kết quả. Tiếp tục thì vào đúng vòng đang dở, không hỏi lại thứ đã chấm. Lời của đoạn đổi thì bỏ phần đã lưu của đoạn đó.
+  - Thử thật: dừng ở từng bước (chia đoạn, tìm, cắt, duyệt cuối, đang xếp cảnh) rồi tiếp tục; tắt app mở lại rồi tiếp tục. Không mất cảnh, không xếp trùng, không đụng cảnh người dùng đã sửa.
 - [x] TinyASR làm theo bảng gói (`PACKS` trong `concat-speech/src/tinyasr.rs`): thêm tiếng khác chỉ là thêm một dòng, một đoạn mẫu có lời đúng và tên gói trong các tệp ngôn ngữ. Bản 35 chỉ bật gói tiếng Việt, tên "Tiếng Việt nhanh (TinyASR)", đứng đầu danh sách.
 - [ ] Gói tiếng khác (kho có riêng tiếng Trung, Hàn, Nhật; tiếng Anh đi chung với Tây Ban Nha, Ý, Bồ Đào Nha): làm khi người dùng cần. Phải đo trước khi bật.
 
@@ -55,6 +167,19 @@ Mọi việc đã trao đổi mà chưa làm nằm ở đây, kể cả lỗi ch
 Trước khi bắt đầu một bản và trước khi đẩy lên `main` đều đọc lại tệp này. Lỗi đã gặp và cách sửa: `LOI-DA-GAP.md`. Kết quả đo từng bản: `TIEN-DO.md`.
 
 `[x]` là đã có trong mã và qua kiểm tra tự động. Việc cần bài thật mới biết thì ghi thêm "chờ đo thật".
+
+**E. Sau khi đo bài thật "test 36"** (người dùng đồng ý 31/12/2026, làm trong bản cài 37; số đo ở `TIEN-DO.md`):
+
+- [ ] Cảnh đã xếp ngay mà duyệt cuối chê thì phải đổi. Đo thật: đoạn 10 xếp sớm, sau app tự ghi là không liên quan mà vẫn giữ; cả bài không cảnh nào được đổi. Tìm nguyên nhân trước (nhánh `ScriptMsg::Reviewed` trong `script.rs`, hay duyệt cuối không có cảnh thay).
+- [ ] Vòng cuối dừng sớm khi tìm mãi không ra, không đặt lại trần token cứng. Đo thật lượt 2: `Akin` và `Kind` tốn 298 nghìn token, chỉ lấp thêm 3 đoạn. Đoạn còn lại dùng chữ động trên ảnh đúng nội dung.
+- [ ] Chữ động không lên: 3 đoạn phải dùng chữ (20, 25, 32) đều ra kiểu cũ dù có ảnh nền. Ghi nhật ký vì sao `moved` không dùng (AI không soạn, thiếu ảnh, chữ quá dài, thiếu trình duyệt, đoạn gần cùng kiểu), rồi sửa. Tối đa 2 đến 3 tấm động một bài, chỉ cho đoạn hình yếu.
+- [ ] Ba đoạn nên thay để làm bài thử: 10 (dự tiệc thay cho tuyên bố tập kích), 12 (người câu cá thay cho thiết bị không người lái), 13 (thành phố yên bình, dùng lại ảnh đoạn 1, thay cho kho vũ khí bị phá). Sửa bằng luật chung, không viết cứng chủ đề.
+- [ ] Cuối lượt xếp nhiều cảnh cùng lúc: 8 dòng "a piece would not open: Busy". Xem có mất cảnh không.
+- [ ] Nhật ký ghi số bản cài: nay chỉ có mã commit, không biết chắc là bản nào.
+- [ ] (Đề xuất, người dùng chưa chốt) Giữ bản sao dự án: 10 phút một bản khi có thay đổi, 10 bản gần nhất, thêm một bản trước "Làm lại từ đầu".
+- [ ] Dựng xong chạy một bài liền mạch, không dừng, để có số phút và token so được.
+
+**F. Bản cài 38** (đề xuất, người dùng chưa chốt): tách thuật toán chọn cảnh thành bộ luật rời, thêm và đổi ở thẻ Tiện ích, luôn có bộ gốc không xóa được. Lần đầu chỉ dời chỗ, không đổi luật, chạy lại cùng một bài để so.
 
 ## Luật dựng hình người dùng đã dặn (bản nào cũng phải giữ)
 

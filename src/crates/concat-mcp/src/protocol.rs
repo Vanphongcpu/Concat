@@ -30,7 +30,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Map, Value, json};
 
 use crate::backend::Backend;
-use crate::tools::{Context, Toolbox};
+use crate::tools::{Context, Toolbox, Tools};
 
 /// The newest protocol, served without a handshake.
 pub const MODERN: &str = "2026-07-28";
@@ -56,7 +56,7 @@ mod code {
 }
 
 /// What the agent is told about this server, once, when it connects.
-const INSTRUCTIONS: &str = "Concat is a video editor; these tools edit its projects. A project is a folder: open one (project_open) or make one (project_create), then pass its folder as `path` to every other tool. Read timeline_read for the ids of lanes (tracks), clips and media. Times and durations are seconds on the timeline; positions within a clip (keyframes) are fractions from 0 to 1; sizes and offsets of titles and pictures are fractions of the frame. Every edit is one undoable step (edit_undo); edit_apply with a batch command makes several into one. Edits live in memory until project_save. To render, export_start then export_wait. preview_frame shows the frame at a time. A refused edit says why in the window's words and changes nothing.";
+pub(crate) const INSTRUCTIONS: &str = "Concat is a video editor; these tools edit its projects. A project is a folder: open one (project_open) or make one (project_create), then pass its folder as `path` to every other tool. Read timeline_read for the ids of lanes (tracks), clips and media. Times and durations are seconds on the timeline; positions within a clip (keyframes) are fractions from 0 to 1; sizes and offsets of titles and pictures are fractions of the frame. Every edit is one undoable step (edit_undo); edit_apply with a batch command makes several into one. Edits live in memory until project_save. To render, export_start then export_wait. preview_frame shows the frame at a time. A refused edit says why in the window's words and changes nothing.";
 
 /// The server's name and version, as `serverInfo`.
 fn server_info() -> Value {
@@ -114,7 +114,17 @@ struct Incoming {
 pub fn serve(
     input: impl BufRead + Send + 'static,
     output: impl Write + Send + 'static,
+    backend: Box<dyn Backend>,
+) {
+    serve_tools(input, output, backend, Box::new(Toolbox::new()));
+}
+
+/// The same with a set of `tools` of the caller's own.
+pub fn serve_tools(
+    input: impl BufRead + Send + 'static,
+    output: impl Write + Send + 'static,
     mut backend: Box<dyn Backend>,
+    toolbox: Box<dyn Tools>,
 ) {
     let output = Output(Arc::new(Mutex::new(Box::new(output))));
     let cancels: Arc<Mutex<Cancels>> = Arc::default();
@@ -130,7 +140,6 @@ pub fn serve(
         eprintln!("concat mcp: could not start the reader");
         return;
     }
-    let toolbox = Toolbox::new();
     let mut server = Server {
         toolbox,
         output: output.clone(),
@@ -291,7 +300,7 @@ fn modern_version(params: &Value) -> Option<&str> {
 }
 
 struct Server {
-    toolbox: Toolbox,
+    toolbox: Box<dyn Tools>,
     output: Output,
     cancels: Arc<Mutex<Cancels>>,
 }
@@ -368,7 +377,7 @@ impl Server {
                         "protocolVersion": version,
                         "capabilities": capabilities(),
                         "serverInfo": server_info(),
-                        "instructions": INSTRUCTIONS,
+                        "instructions": self.toolbox.instructions(),
                     }),
                     params,
                 )
@@ -377,7 +386,7 @@ impl Server {
                 let mut result = json!({
                     "supportedVersions": supported(),
                     "capabilities": capabilities(),
-                    "instructions": INSTRUCTIONS,
+                    "instructions": self.toolbox.instructions(),
                 });
                 let mut meta = Map::new();
                 meta.insert(META_SERVER.to_owned(), server_info());

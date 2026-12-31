@@ -64,6 +64,7 @@ SETTINGS = {
     "geminiRelayKey": "khoa-trung-gian-gia",
     "geminiRelayBase": "http://127.0.0.1:8765/v1",
     "geminiRelayHard": "model-viec-kho",
+    "footageLooksKept": True,
     "layout": {"width": 1400.0, "height": 900.0, "maximized": False},
 }
 wrong = []
@@ -180,6 +181,14 @@ class WindowsScreen:
     def save(self):
         self.keys(0x11, 0x53)
 
+    def undo(self):
+        self.keys(0x11, 0x5A)
+
+    def wheel(self, x, y):
+        self.user.SetCursorPos(int(self.at[0] + x), int(self.at[1] + y))
+        self.user.mouse_event(0x0800, 0, 0, -120, 0)
+        time.sleep(0.2)
+
     def picture(self, to):
         from PIL import ImageGrab
 
@@ -223,6 +232,15 @@ class LinuxScreen:
     def save(self):
         self.run("key", "ctrl+s")
         time.sleep(1)
+
+    def undo(self):
+        self.run("key", "ctrl+z")
+        time.sleep(1)
+
+    def wheel(self, x, y):
+        self.run("mousemove", x, y)
+        self.run("click", 5)
+        time.sleep(0.2)
 
     def picture(self, to):
         from PIL import Image
@@ -367,6 +385,29 @@ def stand_in(tools):
     (tools / "yt-dlp.sha256").write_text("0" * 64)
 
 
+def claude(folder):
+    """Claude Code's stand-in, in a folder with marks in its name."""
+    home = folder / "Máy của tôi"
+    home.mkdir(parents=True, exist_ok=True)
+    script = HERE / "claude_gia.py"
+    if WINDOWS:
+        program, code = home / "claude.exe", home / "gia.cs"
+        code.write_text(
+            "using System; using System.Diagnostics; class Gia { static int Main(string[] all) {\n"
+            f'var line = "\\"{str(script).replace(chr(92), "/")}\\""; foreach (var one in all) line += " \\"" + one + "\\"";\n'
+            f'var start = new ProcessStartInfo(@"{sys.executable}", line);\n'
+            "start.UseShellExecute = false; var it = Process.Start(start); it.WaitForExit(); return it.ExitCode; } }\n",
+            encoding="utf-8",
+        )
+        maker = r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+        subprocess.run([maker, "/nologo", f"/out:{program}", str(code)], check=True)
+    else:
+        program = home / "claude"
+        program.write_text(f"#!/bin/sh\nexec {sys.executable} {script} \"$@\"\n")
+        program.chmod(0o755)
+    return program
+
+
 def project(folder):
     folder.mkdir(parents=True)
     frame = {"width": 1920, "height": 1080, "rate": {"num": 30, "den": 1}}
@@ -463,6 +504,7 @@ def main():
     said.add_argument("--minutes", type=float, default=12)
     said.add_argument("--bad-day", action="store_true", help="only a long narration, with a shop that is slow again and again")
     said.add_argument("--go-on", action="store_true", help="only a run that is stopped and gone on with, again and again")
+    said.add_argument("--review", action="store_true", help="only a narration that is looked over by Claude's stand-in and mended")
     said = said.parse_args()
     # On Windows the app keeps what it has where the user's own is: this
     # writes settings over it, and is for GitHub's throwaway machines alone.
@@ -519,6 +561,9 @@ def main():
         if said.go_on:
             goes_on(screen, exe, work, out, logs, said.minutes)
             return
+        if said.review:
+            reviewed(screen, exe, work, out, logs, config, said.minutes)
+            return
         if not said.bad_day:
             hears(exe, work, out)
         if said.bad_day:
@@ -535,17 +580,21 @@ def main():
         results(where, cutter)
         text = read(newest(logs))
         journal(text)
+        by_story(text, read(out / "gemini-gia.log"), data)
         check("words bottom 14 %" in text, "đọc ra dải chữ người khác chèn lên hình để cắt đi")
         check(re.search(r"tell the same story", text), "tìm được video của kênh khác kể cùng chuyện")
         told = re.search(r"(\d+) of (\d+) passages are told in (\d+) videos too", text)
         check(told and int(told[1]) > 0, f"so ý với phụ đề của họ: {told[0] if told else 'không có'}")
 
-        say("làm bài thứ hai cùng chủ đề: video đã xem thì không xem lại")
+        say("làm bài thứ hai cùng chủ đề, chia bài theo cách cũ: video đã xem thì không xem lại")
+        kept = json.loads(read(config / "settings.json"))
+        (config / "settings.json").write_text(json.dumps({**kept, "footageOldWay": True}), encoding="utf-8")
         before = read(out / "gemini-gia.log").count("WATCH")
         again = work / "bai-hai"
         project(again)
-        if run(screen, exe, again, out, logs, said.minutes, "-bai-hai"):
+        if run(screen, exe, again, out, logs, said.minutes, "-bai-hai", first="TOPICS"):
             text = read(newest(logs))
+            check("block 1 (" not in text, "bỏ tích cách mới thì chia bài như cũ")
             known = re.findall(r"(\d+) of \d+ videos known from before", text)
             more = read(out / "gemini-gia.log").count("WATCH") - before
             # Nothing is known where nothing had to be watched: the libraries
@@ -553,6 +602,8 @@ def main():
             had = len(re.findall(r"WATCH$", read(out / "gemini-gia.log"), re.M)) - more
             check(any(int(one) for one in known) or had <= 0, f"nhớ video đã xem {known}, xem thêm {more} lượt")
             journal(text)
+
+        (config / "settings.json").write_text(json.dumps(kept), encoding="utf-8")
 
         say("bài thứ ba: dán bảng đã tách sẵn, có cột loại hình")
         table = work / "bai-ba"
@@ -614,9 +665,23 @@ def main():
 
         goes_on(screen, exe, work, out, logs, said.minutes)
         shop_days(screen, exe, work / "bai-ba", out, logs, config)
+        reviewed(screen, exe, work, out, logs, config, said.minutes)
     finally:
         for log in glob.glob(str(logs / "*.log")):
             shutil.copy(log, out)
+
+
+def by_story(text, asked, data):
+    """It was cut where what is to be seen changes, and judged by that."""
+    blocks = len(re.findall(r"block \d+ \(", text))
+    check(blocks >= 3, f"chia bài theo chuyện: {blocks} khối")
+    check("it was cut wrong" in text and len(re.findall(r"\bCUT\b", asked)) >= 2, "AI chia thiếu đoạn cuối thì hỏi lại một lần")
+    check("cut at its sentences, as before" not in text, "không phải quay về cách chia cũ")
+    check(re.search(r"step [AB]\b", text), "cảnh được soát theo mức hình")
+    kept = sorted((data / "soat-hinh").glob("*/soat.jsonl"))
+    lines = [json.loads(line) for line in read(kept[-1]).splitlines()] if kept else []
+    check(lines and all((kept[-1].parent / one["picture"]).is_file() for one in lines), f"lưu {len(lines)} hình đã soát, kèm lời chấm")
+    check(any(one["block"] for one in lines), "hình đã soát có ghi mức A/B/C để chấm lại")
 
 
 def hears(exe, work, out):
@@ -690,7 +755,7 @@ def hears(exe, work, out):
         check(all(line["words"] for line in done[0]), "từng từ có giờ riêng")
 
 
-def run(screen, exe, where, out, logs, minutes, name, script=SCRIPT, first="TOPICS"):
+def run(screen, exe, where, out, logs, minutes, name, script=SCRIPT, first="CUT"):
     """Opens the project at `where` and has the script shown in it."""
     env = {"CONCAT_GEMINI_TEST_SERVER": "http://127.0.0.1:8765", "CONCAT_PRESS_TEST_SERVER": "http://127.0.0.1:8770"}
     asked = len(read(out / "gemini-gia.log"))
@@ -799,6 +864,183 @@ def goes_on(screen, exe, work, out, logs, minutes):
     say(f"    kế hoạch hỏi {asked()[begun:].count('PLAN')} lần, tách bài {asked()[begun:].count('SCENES')} lần")
 
 
+def reviewed(screen, exe, work, out, logs, config, minutes):
+    """Laid, looked over by itself, and what is condemned replaced in one step;
+    then the plan is spent, and then it is stopped while it hangs."""
+    say("Claude giả soát bài: chê hai đoạn, app tự tìm cảnh khác")
+    where = work / "Bài soát"
+    project(where)
+    (config / "settings.json").write_text(json.dumps({**SETTINGS, "claudeJoined": True}), encoding="utf-8")
+    env = {"CONCAT_GEMINI_TEST_SERVER": "http://127.0.0.1:8765", "CONCAT_PRESS_TEST_SERVER": "http://127.0.0.1:8770",
+           "CONCAT_CLAUDE_TEST_PROGRAM": str(claude(work)), "CLAUDE_GIA": str(out)}
+    does = lambda **what: (out / "claude-cham.json").write_text(json.dumps(what), encoding="utf-8")
+    script = lambda: json.loads(read(where / "footage" / "script.json") or "{}")
+    timeline = lambda: json.loads(read(where / "project.concat")).get("items", {})
+    places = lambda: sorted((one["lane"], one["start"], one["len"], one["name"]) for one in timeline().values())
+    # 4 of 7 are good: 57 %. The fifth is wrong too, but only the gravest are
+    # done something about where it is not under the level.
+    does(replace={"2": 3, "6": 1}, look={"5": 1})
+    child, there = opened(screen, exe, ["--project", str(where)], env)
+    if not there:
+        child.poll() is None and child.kill()
+        return
+    try:
+        time.sleep(5)
+        screen.click(119, 66)
+        screen.click(60, 160)
+        screen.click(60, 160)
+        screen.click(230, 250)
+        screen.paste(TABLE, out)
+        screen.click(230, 378)
+        log = lambda: read(newest(logs))
+        if not check(until(lambda: "passages are looked over by sonnet" in log(), minutes * 60), "xếp xong thì tự gọi Claude soát"):
+            return
+        before, was = places(), script()
+        screen.picture(out / "9-dang-soat.png")
+        if not check(until(lambda: re.search(r"\d+ % right", log()), 90), "Claude giả soát xong"):
+            return
+        asked, seen = json.loads(read(out / "claude-hoi.json")), json.loads(read(out / "claude-thay.json"))
+        told = asked["args"]
+        check(told[told.index("--tools") + 1] == "" and "dontAsk" in told and "--strict-mcp-config" in told, "không cho công cụ sẵn có, việc lạ thì từ chối")
+        check(asked["beside"] == [] and str(where) not in asked["cwd"], "chạy trong một thư mục trống của app")
+        check([one["name"] for one in seen["tools"]] == ["review_read", "review_sheet", "review_write"], "Claude chỉ thấy đúng 3 lệnh")
+        check(len(json.dumps(seen["tools"])) < 6000, f"danh sách lệnh {len(json.dumps(seen['tools']))} chữ")
+        everything = json.dumps(seen, ensure_ascii=False)
+        check(str(work) not in everything and "khoa-thu" not in everything, "không lộ đường dẫn hay khóa")
+        check(len(seen["read"].splitlines()) == 8 and "No picture" not in seen["sheet1"], "đủ 7 đoạn, đoạn nào cũng có hình")
+        check(seen["lacking"]["isError"] and "1" in seen["lacking"]["content"][0]["text"], "nhận xét thiếu một đoạn thì không nhận")
+        check("57 % right" in log(), "app tự tính ra 57 %")
+        if not check(until(lambda: re.search(r"\d+ of 2 have another scene", log()), minutes * 60), "tìm lại đúng 2 cảnh"):
+            return
+        until(lambda: script().get("review", {}).get("changes"), 90)
+        time.sleep(4)
+        screen.picture(out / "9-soat-xong.png")
+        changed = {one["n"] for one in script()["review"]["changes"]}
+        after, now = places(), script()
+        say(f"    đã thay các đoạn {sorted(changed)}")
+        check(changed and changed <= {2, 6}, "chỉ thay cảnh trong số bị chê")
+        for nth, (old, new) in enumerate(zip(was["passages"], now["passages"]), 1):
+            same = old["items"] == new["items"]
+            if not check(same != (nth in changed), f"đoạn {nth}: {'giữ nguyên' if same else 'đã thay'}"):
+                continue
+            names = lambda one: {scene["video"]["id"] for scene in one["scenes"]}
+            if not same and new["scenes"]:
+                check(not names(old) & names(new), f"đoạn {nth}: không lấy lại video vừa bị chê")
+        spans = lambda all_of: {one[1] for one in all_of}, max(one[1] + one[2] for one in after)
+        check(spans[0](before) <= spans[0](after) and spans[1] == max(one[1] + one[2] for one in before), "không hở, không dài ra")
+        check(any((where / "copies").rglob("project.concat")), "cất bản sao dự án trước khi thay")
+        # The timeline has the keys: not whatever was typed in last.
+        screen.click(900, 860)
+        screen.undo()
+        time.sleep(4)
+        check(places() == before, "hoàn tác một lần là về đủ cảnh cũ")
+        check([one["items"] for one in script()["passages"]] == [one["items"] for one in was["passages"]], "kịch bản cũng nhớ lại cảnh cũ")
+        screen.picture(out / "9-hoan-tac.png")
+        journal(log(), whole=False)
+    finally:
+        ended(screen, child)
+
+    review_ends(screen, exe, where, out, logs, env)
+
+
+def lives(pid):
+    if WINDOWS:
+        return str(pid) in subprocess.run(["tasklist", "/fi", f"pid eq {pid}"], capture_output=True, text=True, errors="replace").stdout
+    return pathlib.Path(f"/proc/{pid}").exists() and ") Z " not in read(pathlib.Path(f"/proc/{pid}/stat"))
+
+
+def review_ends(screen, exe, where, out, logs, env):
+    """What else may come of it, with the project `reviewed` left: every scene
+    is the one that was condemned, and the page has nothing above its buttons."""
+    does = lambda **what: (out / "claude-cham.json").write_text(json.dumps(what), encoding="utf-8")
+    script = lambda: json.loads(read(where / "footage" / "script.json") or "{}")
+    timeline = lambda: json.loads(read(where / "project.concat")).get("items", {})
+    places = lambda: sorted((one["lane"], one["start"], one["len"], one["name"]) for one in timeline().values())
+    log = lambda: read(newest(logs))
+    look, stop, mend = (231, 186), (290, 114), (231, 222)
+
+    def page():
+        child, there = opened(screen, exe, ["--project", str(where)], env)
+        time.sleep(4)
+        for at in ((119, 66), (60, 160), (60, 160)):
+            screen.click(*at)
+        return child, there
+
+    say("hết hạn mức; treo rồi bấm Dừng; treo rồi tắt ngang app")
+    marks, held = read(where / "footage" / "soat.json"), places()
+    does(spent=True)
+    child, there = page()
+    if not there:
+        return
+    screen.click(*look)
+    check(until(lambda: "did not look it over: Spent" in log(), 20), "hết hạn mức thì báo")
+    screen.picture(out / "9-het-han-muc.png")
+    ended(screen, child)
+    pid = lambda: int(read(out / "claude-pid") or 0)
+    for how in ("bấm Dừng", "tắt ngang app"):
+        (out / "claude-pid").unlink(missing_ok=True)
+        does(hangs=True)
+        child, there = page()
+        if not there:
+            return
+        screen.click(*look)
+        if check(until(pid, 20) and lives(pid()), "Claude giả đang treo"):
+            if how == "bấm Dừng":
+                screen.click(*stop)
+                check(until(lambda: "Claude is no longer waited for" in log(), 10), "bấm Dừng thì dừng")
+            else:
+                child.kill()
+            check(until(lambda: not lives(pid()), 10), f"{how} thì Claude giả tắt theo")
+        child.poll() is None and ended(screen, child)
+    check(places() == held and read(where / "footage" / "soat.json") == marks, "bài và nhận xét cũ còn nguyên")
+
+    say("sửa tay đoạn 2 rồi bấm Vẫn sửa; lấy lại cảnh cũ; lấy lại bản sao")
+    (theirs, _), = script()["passages"][1]["items"]
+    made = json.loads(read(where / "project.concat"))
+    made["items"][theirs]["len"] = int(made["items"][theirs]["len"] * 0.8)
+    (where / "project.concat").write_text(json.dumps(made), encoding="utf-8")
+    old = places()
+    child, there = page()
+    if not there:
+        return
+    try:
+        screen.click(*mend)
+        check(until(lambda: re.search(r"\d+ of 1 have another scene", log()), 240), "chỉ tìm lại đoạn chưa ai sửa")
+        check(until(lambda: "passage 6: another scene" in log(), 60), "đoạn 6 được thay")
+        time.sleep(4)
+        check(timeline().get(theirs) == made["items"][theirs], "cảnh người dùng sửa tay còn đúng như họ sửa")
+        new = places()
+        check(len(set(old) - set(new)) == 1, "chỉ một cảnh đổi")
+        screen.picture(out / "9-thay-tay.png")
+    finally:
+        ended(screen, child)
+    child, there = page()
+    if not there:
+        return
+    try:
+        screen.click(231, 222)
+        screen.wheel(230, 400)
+        screen.picture(out / "9-ket-qua.png")
+        screen.click(290, 405)
+        time.sleep(4)
+        check(places() == old, "bấm Lấy lại cảnh cũ thì đúng cảnh ấy về")
+        kept = len(list((where / "copies").iterdir()))
+        for _ in range(70):
+            screen.wheel(230, 400)
+        screen.click(231, 412)
+        for _ in range(10):
+            screen.wheel(230, 400)
+        screen.click(231, 344)
+        screen.picture(out / "9-ban-sao.png")
+        screen.click(231, 344)
+        check(until(lambda: "a copy of it was made" in log(), 20), "lấy lại bản sao thì cất bản hiện tại trước")
+        time.sleep(4)
+        check(places() == old and len(list((where / "copies").iterdir())) == kept + 1, "dự án về đúng như lúc cất")
+        journal(log(), whole=False)
+    finally:
+        ended(screen, child)
+
+
 def shop_days(screen, exe, where, out, logs, config):
     """The shop has a new model on one day, and on the next no longer has one
     that is in use."""
@@ -883,8 +1125,11 @@ def bad_day(screen, exe, work, out, logs, config, minutes):
     )
     where = work / "bai-dai"
     project(where)
-    may_chu_gia.MUTE.update({"gemini-3.8-flash": 999, "gpt-6-luna": 2})
+    may_chu_gia.MUTE.update({"gemini-3.8-flash": 999, "gpt-6-luna": 1})
     may_chu_gia.CUT["left"] = 1
+    # Both photographs for the first page are of no use: it is given up, and
+    # what was marked for it is to be there for the passage after.
+    may_chu_gia.WORDED["left"] = 2
     os.environ["CONCAT_THU_ROBOT"] = str(work / "robot.txt")
     say("bài dài, shop chậm liên tục, YouTube chặn từ trang thứ 9")
     run(screen, exe, where, out, logs, minutes, "-bai-dai", script)
@@ -893,6 +1138,10 @@ def bad_day(screen, exe, work, out, logs, config, minutes):
     placed = len(set(re.findall(r"passage (\d+): (?:\S+ at |a library's film|drawn here|a photograph alone|a paper,)", text)))
     mute = len(re.findall(r"gave nothing in \d{2,3} s", text))
     check(count > 30, f"bài có {count} đoạn")
+    # Mute once more, and it would be cut the old way: then this told nothing
+    # of the new one. That it goes back to that is a test of its own.
+    blocks = len(set(re.findall(r"block (\d+) \(", text)))
+    check(blocks > 30 and "cut at its sentences, as before" not in text, f"bài dài vẫn chia theo chuyện: {blocks} khối")
     check(mute >= 3, f"shop im {mute} lần")
     refused = text.count("not a bot")
     # The trial's own: a day on which nobody is turned away proves nothing.

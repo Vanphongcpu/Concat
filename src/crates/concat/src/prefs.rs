@@ -586,9 +586,24 @@ pub struct Preferences {
     /// Those of nothing but scenery and machines go as fast as they were
     /// filmed; else a little slower.
     pub footage_unslowed: bool,
+    /// A script is cut at its sentences and each shown by one picture told of
+    /// before, as it was up to version 38; else where what is to be seen
+    /// changes, and by one of three steps.
+    pub footage_old_way: bool,
+    /// The pictures that are looked over are kept, with what was said of them.
+    pub footage_looks_kept: bool,
     /// How much of a script photographs may show, a place in the page's
     /// list; none for what it is at first.
     pub footage_stills: Option<u8>,
+    /// The user joined their Claude Code and agreed to what is sent to it.
+    /// Then: a finished narration waits to be told to be looked over; what is
+    /// turned down is not replaced unasked; below how much of it being right
+    /// it is, a place in the page's list; and which model looks.
+    pub claude_joined: bool,
+    pub claude_waits: bool,
+    pub claude_unmending: bool,
+    pub claude_level: Option<u8>,
+    pub claude_model: u8,
     /// The Concat API on a socket while the window is open.
     #[serde(default)]
     pub server: ServerPrefs,

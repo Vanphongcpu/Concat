@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use concat_doc::Tick;
 use concat_doc::model::{Item as Clip, ItemId, LaneId, Media, Model};
+use concat_host::clock;
 use concat_host::footage::Tongue;
 use concat_host::gemini;
 use concat_host::script::{self, Passage as Written};
@@ -25,6 +26,11 @@ use crate::doc_view;
 use crate::ui::PassageData;
 
 use super::auto::{self, Settled};
+
+pub(crate) mod mend;
+pub(crate) mod review;
+
+use mend::ReviewMsg;
 
 /// Everything that can happen to the shelf.
 #[derive(Clone, Debug)]
@@ -50,6 +56,10 @@ pub enum ScriptMsg {
     Reframe(bool),
     /// Whether calm scenes go a little slower.
     Slow(bool),
+    /// Whether a script is cut by what is to be seen; and whether what is
+    /// looked over is kept.
+    Story(bool),
+    KeepLooks(bool),
     /// How much photographs may show: a place in [`STILLS`].
     Stills(i32),
     /// Another picture for a passage, of those held for it.
@@ -108,6 +118,8 @@ pub enum ScriptMsg {
     Lay,
     /// Those scenes that lie over several lanes, on one.
     OneLane,
+    /// Of the whole being looked over once it is done.
+    Review(ReviewMsg),
 }
 
 /// The settings' names for what YouTube is searched in, as the page lists
@@ -169,6 +181,8 @@ struct Passage {
     never: String,
     level: script::Level,
     seconds: f64,
+    /// How near its picture is to be, where it was cut by what is to be seen.
+    block: Option<script::Block>,
     /// None until it has been looked for.
     finds: Option<Vec<Find>>,
     /// Being looked for, or its video being read.
@@ -212,6 +226,7 @@ struct Passage {
 }
 
 /// A scene of a video.
+#[derive(Clone)]
 struct Shot {
     details: Arc<Details>,
     at: f64,
@@ -486,6 +501,8 @@ pub struct Script {
     later: bool,
     /// The project all this is of.
     home: Option<String>,
+    /// What was said of the scenes, and what came of that.
+    review: mend::Review,
 }
 
 /// Scenes being fetched and laid as each comes, one step to undo for all
@@ -546,6 +563,8 @@ struct Saved {
     whole: serde_json::Value,
     /// The lane they were laid on.
     laid_on: Option<LaneId>,
+    /// What came of its being looked over.
+    review: serde_json::Value,
 }
 
 /// Of what was laid for a passage, by `marks`, what is still there as it was;
@@ -620,9 +639,11 @@ impl FootagePane {
     pub(super) fn come_home(&mut self, studio: &Studio) {
         let project = project_of(studio);
         if project == self.script.home {
+            self.follow_changes(studio);
             return;
         }
         self.stop_cutting();
+        self.stop_review();
         self.stop_looking();
         self.stop_laying();
         self.script = Script {
@@ -707,6 +728,9 @@ impl FootagePane {
             }
             passage.more = scenes.collect();
         }
+        if let Some(project) = self.script.home.clone() {
+            self.open_review(saved.review, &project, studio);
+        }
         self.save_script();
     }
 
@@ -722,6 +746,7 @@ impl FootagePane {
             voice: (self.script.voice.clone()).filter(|(_, starts)| !starts.is_empty()),
             whole: serde_json::to_value(&self.script.whole).unwrap_or_default(),
             laid_on: self.script.laid_on,
+            review: self.saved_review(),
             passages: (self.script.passages.iter())
                 .map(|passage| {
                     let first = match (&passage.picked, &passage.details) {
@@ -742,6 +767,7 @@ impl FootagePane {
                             never: passage.never.clone(),
                             level: passage.level,
                             seconds: passage.seconds,
+                            block: passage.block.clone(),
                         },
                         scenes: (first.into_iter())
                             .chain(passage.more.iter().map(|shot| (&shot.details, shot.at)))
@@ -799,6 +825,9 @@ impl FootagePane {
         self.script.laid_from = None;
         self.script.voice = None;
         self.script.whole = None;
+        self.stop_review();
+        // Of other passages.
+        self.script.review = mend::Review::default();
         for written in passages {
             self.script.next += 1;
             self.script.passages.push(Passage {
@@ -815,6 +844,7 @@ impl FootagePane {
                 never: written.never,
                 level: written.level,
                 seconds: written.seconds,
+                block: written.block,
                 finds: None,
                 busy: false,
                 note: String::new(),
@@ -841,7 +871,7 @@ impl FootagePane {
 
     /// Whether scenes are being looked for, or laid.
     pub(crate) fn is_looking(&self) -> bool {
-        self.script.running.is_some() || self.script.laying.is_some()
+        self.script.running.is_some() || self.script.laying.is_some() || self.script.review_waits()
     }
 
     fn stop_looking(&mut self) {
@@ -849,6 +879,7 @@ impl FootagePane {
             stop.store(true, Ordering::Relaxed);
         }
         self.script.run += 1;
+        self.stop_mending();
         self.script.auto = None;
         self.script.before = None;
         self.script.doing.clear();
@@ -1128,6 +1159,14 @@ impl FootagePane {
                 studio.prefs.footage_unslowed = !on;
                 studio.prefs.save(&studio.host.dirs);
             }
+            ScriptMsg::Story(on) => {
+                studio.prefs.footage_old_way = !on;
+                studio.prefs.save(&studio.host.dirs);
+            }
+            ScriptMsg::KeepLooks(on) => {
+                studio.prefs.footage_looks_kept = on;
+                studio.prefs.save(&studio.host.dirs);
+            }
             ScriptMsg::Commons(on) => {
                 studio.prefs.footage_commons = on;
                 studio.prefs.save(&studio.host.dirs);
@@ -1187,6 +1226,7 @@ impl FootagePane {
                 // While scenes are chosen this ends the choosing, and what was
                 // chosen is laid; once more, and that ends as well.
                 let chosen = self.script.auto.is_some() && !self.script.look_first;
+                self.stop_review();
                 self.stop_looking();
                 self.stop_laying();
                 self.save_script();
@@ -1265,6 +1305,7 @@ impl FootagePane {
                 self.save_script();
             }
             ScriptMsg::Lay => self.lay(studio),
+            ScriptMsg::Review(msg) => self.update_review(msg, studio),
             ScriptMsg::OneLane => {
                 let say = studio.one_lane();
                 studio.notify(&say, false);
@@ -1297,8 +1338,9 @@ impl FootagePane {
         let stop = Arc::new(AtomicBool::new(false));
         self.script.cutting = Some(Arc::clone(&stop));
         let cut = self.script.cut;
+        let story = !studio.prefs.footage_old_way;
         apart(
-            move || gemini::split(&keys, &text, &stop),
+            move || gemini::split(&keys, &text, story, &stop),
             move |studio, split| {
                 let msg = ScriptMsg::Cut(cut, split);
                 studio.handle(Msg::Footage(FootageMsg::Script(msg)));
@@ -1383,26 +1425,8 @@ impl FootagePane {
                 })
                 .collect();
             tasks.push(auto::Task {
-                id: passage.id,
-                text: passage.text.clone(),
-                see: passage.see.clone(),
-                common: passage.common,
-                sort: passage.sort,
-                who: passage.who.clone(),
-                nation: passage.nation.clone(),
-                signs: passage.signs.clone(),
-                never: passage.never.clone(),
-                level: passage.level,
-                early: nth < EARLY,
-                opens: begins < OPENS,
-                front: nth < EARLY && begins < FRONT,
-                steered: false,
-                stands: None,
-                any_day: false,
-                shots: shots(passage.seconds),
-                sought,
                 videos,
-                begun: passage.begun.clone(),
+                ..task_of(passage, nth, begins)
             });
         }
         if tasks.is_empty() {
@@ -1425,60 +1449,25 @@ impl FootagePane {
             asker.told += passage.seconds;
             passage.count(&mut asker.had);
         }
-        // What the whole is about: enough of its opening to say.
+        let about = self.about();
+        self.script.review.fresh = true;
+        let tell = |msg: ScriptMsg| {
+            crate::host::on_ui(move |studio, _, _| {
+                studio.handle(Msg::Footage(FootageMsg::Script(msg)));
+            });
+        };
+        at_work(asker, about, tasks, used, run, tell, move |studio, why| {
+            let msg = ScriptMsg::AutoEnded(run, why);
+            studio.handle(Msg::Footage(FootageMsg::Script(msg)));
+        });
+    }
+
+    /// What the whole is about: enough of its opening to say.
+    fn about(&self) -> String {
         let whole: Vec<&str> = (self.script.passages.iter())
             .map(|passage| passage.text.as_str())
             .collect();
-        let about: String = whole.join(" ").chars().take(5000).collect();
-        apart(
-            move || {
-                let tell = move |msg: ScriptMsg| {
-                    crate::host::on_ui(move |studio, _, _| {
-                        studio.handle(Msg::Footage(FootageMsg::Script(msg)));
-                    });
-                };
-                // What takes long says for how long it has been at it: a line
-                // that stood for a minute and a half was taken for a fault.
-                let now: Mutex<Option<(String, Instant)>> = Mutex::new(None);
-                let held = || now.lock().unwrap_or_else(PoisonError::into_inner);
-                let over = AtomicBool::new(false);
-                let told = |msg: ScriptMsg| {
-                    if let ScriptMsg::Doing(_, what) = &msg {
-                        *held() = Some((what.clone(), Instant::now()));
-                    }
-                    tell(msg);
-                };
-                let why = std::thread::scope(|scope| {
-                    scope.spawn(|| {
-                        let mut beat = 0_u64;
-                        while !over.load(Ordering::Relaxed) {
-                            std::thread::sleep(Duration::from_millis(500));
-                            beat += 1;
-                            let long = (held().as_ref())
-                                .map(|(what, since)| (what.clone(), since.elapsed().as_secs()))
-                                .filter(|(_, seconds)| beat % 10 == 0 && *seconds >= 15);
-                            if let Some((what, seconds)) = long {
-                                let what = tf("footage.doLong", &[&what, &seconds]);
-                                tell(ScriptMsg::Doing(run, what));
-                            }
-                        }
-                    });
-                    let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        auto::run(&mut asker, &about, tasks, used, run, &told).err()
-                    }));
-                    over.store(true, Ordering::Relaxed);
-                    end.unwrap_or_else(|fell| std::panic::resume_unwind(fell))
-                });
-                (why.flatten(), asker.lost)
-            },
-            move |studio, (why, lost)| {
-                if !lost.is_empty() {
-                    studio.notify(&tf("footage.channelsLost", &[&lost.join(", ")]), true);
-                }
-                let msg = ScriptMsg::AutoEnded(run, why);
-                studio.handle(Msg::Footage(FootageMsg::Script(msg)));
-            },
-        );
+        whole.join(" ").chars().take(5000).collect()
     }
 
     /// How many passages are without a scene, or have one that never came to
@@ -1774,6 +1763,9 @@ impl FootagePane {
                 laying.missed > 0,
             );
         }
+        if self.script.auto.is_none() && self.script.laying.is_none() {
+            self.all_laid(studio);
+        }
     }
 
     /// Nothing more is laid; what is on the timeline stays.
@@ -1928,6 +1920,7 @@ impl FootagePane {
             asked: Arc::default(),
             reframe: !studio.prefs.footage_whole,
             slowly: !studio.prefs.footage_unslowed,
+            looks: (studio.prefs.footage_looks_kept).then(|| looks_in(&studio.host.dirs)),
             tube: !self.script.without_tube,
             tongue: tongue_of(studio),
             channels: studio.prefs.footage_channels.clone(),
@@ -1936,6 +1929,7 @@ impl FootagePane {
             stills: STILLS[stills_of(studio)],
             told: 0.0,
             whole: self.script.whole.clone(),
+            better: false,
             times: (self.shops.values())
                 .flat_map(|shop| &shop.sold)
                 .filter_map(|sold| Some((sold.name.clone(), sold.times?)))
@@ -2106,6 +2100,7 @@ impl FootagePane {
                     see: passage.see.clone(),
                     who: passage.who.clone(),
                     nation: passage.nation.clone(),
+                    block: passage.block.clone(),
                     ..auto::AskedBy::default()
                 });
                 let needed = gemini::Needed {
@@ -2117,6 +2112,7 @@ impl FootagePane {
                     steered: by.steered,
                     stands: by.stands,
                     any_day: by.any_day,
+                    block: by.block,
                     seconds: passage.seconds,
                     from: auto::called(details),
                     event: passage.sort == script::Sort::Event,
@@ -2146,6 +2142,9 @@ impl FootagePane {
 
     /// The scene a picked video is cut to.
     pub(super) fn script_cut(&self, card: &str) -> Option<(Scene, Arc<Details>)> {
+        if let Some(card) = card.strip_prefix("mend-") {
+            return self.better_cut(card);
+        }
         // `cut-7` is passage 7's scene, `cut-7-1` the one after it.
         let mut parts = card.strip_prefix("cut-")?.splitn(2, '-');
         let id: i32 = parts.next()?.parse().ok()?;
@@ -2173,6 +2172,7 @@ impl FootagePane {
     pub(super) fn script_item(&self, id: &str) -> Option<&Item> {
         (self.script.passages.iter())
             .flat_map(|passage| passage.finds.iter().flatten().chain(&passage.picked))
+            .chain(self.script.review.better())
             .find_map(|find| match find {
                 Find::Stock(item) if item.id == id => Some(item),
                 _ => None,
@@ -2309,7 +2309,7 @@ impl FootagePane {
         if script.hearing {
             return t("footage.voiceHearing");
         }
-        let mut stages = Vec::new();
+        let mut stages: Vec<String> = self.review_stage().into_iter().collect();
         if let Some((done, total)) = script.auto {
             stages.push(match script.before {
                 Some(before) => tf(
@@ -2497,11 +2497,14 @@ impl FootagePane {
         page.set_only_channels(studio.prefs.keeps_to_channels());
         page.set_reframes(!studio.prefs.footage_whole);
         page.set_slows(!studio.prefs.footage_unslowed);
+        page.set_by_story(!studio.prefs.footage_old_way);
+        page.set_keeps_looks(studio.prefs.footage_looks_kept);
         page.set_stills(stills_of(studio) as i32);
         page.set_credits(self.credits().into());
         page.set_tube_wanted(!script.without_tube);
         page.set_photos_wanted(script.photos);
-        page.set_looking(script.running.is_some() || script.laying.is_some());
+        page.set_looking(self.is_looking());
+        self.publish_review(page, studio);
         let picked = script
             .passages
             .iter()
@@ -2518,6 +2521,99 @@ impl FootagePane {
         page.set_stage(self.stage().into());
         page.set_auto_lays(!script.look_first);
     }
+}
+
+/// A folder of its own for what is looked over in a run begun now.
+fn looks_in(dirs: &AppDirs) -> PathBuf {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    let now = now.map_or(0, |now| now.as_secs());
+    dirs.data.join("soat-hinh").join(now.to_string())
+}
+
+/// What there is to choose for `passage`, the `nth` from 0, said when so many
+/// seconds of it all were.
+fn task_of(passage: &Passage, nth: usize, begins: f64) -> auto::Task {
+    auto::Task {
+        id: passage.id,
+        text: passage.text.clone(),
+        see: passage.see.clone(),
+        common: passage.common,
+        sort: passage.sort,
+        who: passage.who.clone(),
+        nation: passage.nation.clone(),
+        signs: passage.signs.clone(),
+        never: passage.never.clone(),
+        level: passage.level,
+        early: nth < EARLY,
+        opens: begins < OPENS,
+        front: nth < EARLY && begins < FRONT,
+        steered: false,
+        stands: None,
+        any_day: false,
+        shots: shots(passage.seconds),
+        sought: passage.sought(),
+        videos: Vec::new(),
+        block: passage.block.clone(),
+        begun: passage.begun.clone(),
+        not: Vec::new(),
+    }
+}
+
+/// Chooses for `tasks` on a thread of its own, says to `tell` what comes of
+/// each and how it goes, and to `then` that it is over, with why where it
+/// could not go on.
+fn at_work(
+    mut asker: Asker,
+    about: String,
+    tasks: Vec<auto::Task>,
+    used: HashMap<String, Vec<(f64, f64)>>,
+    run: u64,
+    tell: impl Fn(ScriptMsg) + Send + Sync + 'static,
+    then: impl FnOnce(&mut Studio, Failed) + Send + 'static,
+) {
+    apart(
+        move || {
+            // What takes long says for how long it has been at it: a line
+            // that stood for a minute and a half was taken for a fault.
+            let now: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+            let held = || now.lock().unwrap_or_else(PoisonError::into_inner);
+            let over = AtomicBool::new(false);
+            let told = |msg: ScriptMsg| {
+                if let ScriptMsg::Doing(_, what) = &msg {
+                    *held() = Some((what.clone(), Instant::now()));
+                }
+                tell(msg);
+            };
+            let why = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    let mut beat = 0_u64;
+                    while !over.load(Ordering::Relaxed) {
+                        std::thread::sleep(Duration::from_millis(500));
+                        beat += 1;
+                        let long = (held().as_ref())
+                            .map(|(what, since)| (what.clone(), since.elapsed().as_secs()))
+                            .filter(|(_, seconds)| beat % 10 == 0 && *seconds >= 15);
+                        if let Some((what, seconds)) = long {
+                            let what = tf("footage.doLong", &[&what, &seconds]);
+                            tell(ScriptMsg::Doing(run, what));
+                        }
+                    }
+                });
+                let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    auto::run(&mut asker, &about, tasks, used, run, &told).err()
+                }));
+                over.store(true, Ordering::Relaxed);
+                end.unwrap_or_else(|fell| std::panic::resume_unwind(fell))
+            });
+            (why.flatten(), asker.lost)
+        },
+        move |studio, (why, lost)| {
+            if !lost.is_empty() {
+                studio.notify(&tf("footage.channelsLost", &[&lost.join(", ")]), true);
+            }
+            then(studio, why);
+        },
+    );
 }
 
 /// The same of one asked by way of a shop, whose fault is mended elsewhere.
@@ -2589,6 +2685,8 @@ pub(super) struct Asker {
     pub(super) reframe: bool,
     /// What only is there to be looked at goes a little slower.
     pub(super) slowly: bool,
+    /// Where what is looked over is kept, for who asked for that.
+    pub(super) looks: Option<PathBuf>,
     pub(super) tube: bool,
     /// What YouTube is searched in: a place in [`TONGUES`].
     pub(super) tongue: usize,
@@ -2603,6 +2701,9 @@ pub(super) struct Asker {
     pub(super) told: f64,
     /// What all that is said is of, where that was told before.
     pub(super) whole: Option<auto::Whole>,
+    /// There are scenes already, and only what is better than those will do:
+    /// nothing that is there for want of anything else.
+    pub(super) better: bool,
     /// How many tokens one of each model counts as with its shop.
     pub(super) times: HashMap<String, f64>,
     pub(super) had: Had,
@@ -2800,11 +2901,13 @@ impl Asker {
         let this = &*self;
         let (mut press, had) = std::thread::scope(|scope| {
             // One that is silent shuts nobody else out.
-            let home = scope.spawn(|| this.home(vi, nation));
+            let home = scope.spawn(clock::carried(|| this.home(vi, nation)));
             let hands: Vec<_> = (shelves.iter())
                 .map(|(source, keys)| {
                     let mut own = this.clone();
-                    scope.spawn(move || (own.photos_of(*source, keys, words), own.shut))
+                    scope.spawn(clock::carried(move || {
+                        (own.photos_of(*source, keys, words), own.shut)
+                    }))
                 })
                 .collect();
             let had: Vec<_> = (hands.into_iter())
@@ -3152,7 +3255,7 @@ impl Asker {
                             hd: true,
                             count: if channel.is_empty() { 14 } else { 6 },
                         };
-                        scope.spawn(move || footage::search(kit, &search, stop))
+                        scope.spawn(clock::carried(move || footage::search(kit, &search, stop)))
                     })
                     .collect();
                 hands.into_iter().map(|hand| hand.join()).collect()
@@ -3204,7 +3307,9 @@ impl Asker {
         let asked = Arc::clone(&self.asked);
         let search = |channel: &str, words: &str, count: usize| {
             // However many ask, so many go at a time.
+            let line = clock::span(clock::Kind::Queue);
             let _turn = SEARCHES.take();
+            line.over(true);
             if self.stop.load(Ordering::Relaxed) {
                 return Err(footage::Trouble::Cancelled);
             }
@@ -3243,13 +3348,13 @@ impl Asker {
         let mut lost: Vec<String> = Vec::new();
         let (own, all) = std::thread::scope(|scope| {
             let all = (!only).then(|| {
-                scope.spawn(|| {
+                scope.spawn(clock::carried(|| {
                     let all = search("", &two, 14);
                     if matches!(&all, Ok(videos) if videos.is_empty()) && two != first {
                         return search("", first, 14);
                     }
                     all
-                })
+                }))
             });
             let mut own: Vec<Video> = Vec::new();
             let mut end = None;
@@ -3257,7 +3362,7 @@ impl Asker {
             'asked: for few in asked_of.chunks(4) {
                 let answers: Vec<_> = std::thread::scope(|scope| {
                     let asked: Vec<_> = (few.iter())
-                        .map(|channel| scope.spawn(|| search(channel, first, 5)))
+                        .map(|channel| scope.spawn(clock::carried(|| search(channel, first, 5))))
                         .collect();
                     asked.into_iter().map(|one| one.join()).collect()
                 });

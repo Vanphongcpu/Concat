@@ -368,6 +368,29 @@ impl Studio {
         })
     }
 
+    /// The open project as it was in `copy`: closed, changed and opened again.
+    /// How it is now is a copy itself by then.
+    pub(crate) fn back_to_copy(&mut self, copy: &concat_host::copies::Copy) {
+        let Some(path) = (self.session.as_ref()).map(|session| session.path().to_owned()) else {
+            return;
+        };
+        if self.close_project().is_err() {
+            return;
+        }
+        // The page lets go of what it has of it, or it would hold on to that.
+        self.handle(crate::panes::Msg::Footage(
+            crate::panes::footage::FootageMsg::Script(crate::panes::footage::ScriptMsg::Home),
+        ));
+        let back = concat_host::copies::restore(std::path::Path::new(&path), copy);
+        match self.open_project_at(&path) {
+            Ok(()) => match back {
+                Ok(()) => self.notify(&t("review.copyBack"), false),
+                Err(why) => self.notify(&why, true),
+            },
+            Err(why) => self.notify(&why, true),
+        }
+    }
+
     /// Out of the open project to the launch screen, as the window's X goes:
     /// asked about first where its scenes are being looked for.
     pub fn leave_project(&mut self) {

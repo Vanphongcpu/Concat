@@ -11,7 +11,12 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 Áp dụng cho **mọi lần dựng**, kể cả bản thử dựng từ nhánh. Chưa đủ các ô này thì chưa dựng và chưa đẩy lên `main`.
 Soát xong thì ghi một đoạn "Bản N (ngày/tháng/năm): ..." ngay dưới đây: đạt gì, chưa thử gì. Thiếu đoạn này GitHub không cho ra file cài (`scripts/ci/soat_so.py`).
 
-Bản 37 chưa có kết quả soát trong kho: chat làm bản 37 cần bổ sung.
+Bản 39 (31/12/2026): kiểm tra mã đạt hết (403 phần lõi, 356 phần app). Bài thử thường đạt 176 mục, có cả chia bài cách mới, cách cũ, dừng rồi làm tiếp và Claude giả soát bài;
+hỏng 1 mục nghe TinyASR vì bản gỡ lỗi quá chậm cho hạn 300 giây, chờ bài thử trên Windows xác nhận. Bài dài với shop im, rớt dây và YouTube chặn đạt hết ở cả hai cách:
+cách mới 40/40 đoạn có cảnh, 18,7 phút; cách cũ 62/62 đoạn, 28,4 phút. Bài thử thường chạy trước khi sửa lỗi trả dấu trang báo; bài thử trên Windows chạy lại nó với đúng mã.
+Người dùng đã đồng ý không đo bản 37 mà gộp vào bản này. **Chưa thử**: AI thật với hai câu hỏi chia khối, YouTube thật, Claude thật, giọng đọc thật trên bài dài.
+
+Bản 37 (31/12/2026): soát bù. Lượt dựng 37 cài và chạy thử trên Windows đạt hết; bước đăng Releases bị GitHub trả 403, chưa rõ vì sao. Không đo bài thật: gộp vào bản 39.
 
 Bản 35 (30/12/2026): kiểm tra mã 386 + 84 + 344 + 119 (nghe giọng) đạt; bài thử thường đạt hết (85 mục, có nghe TinyASR trong thư mục có dấu, cả khi giả làm máy không có AVX-512);
 bài 80 đoạn với shop im, rớt dây và YouTube chặn đạt hết, 80/80 đoạn có cảnh, 28,4 phút (76 % tấm chữ vì kho giả ít hình). 13 bài kiểm của các phần bản 34 đã bỏ thì bỏ hoặc thay theo.
@@ -43,6 +48,15 @@ Bản 28 (29/12/2026): đủ các ô. Kiểm tra mã 313 + 84 + 354 đạt; bài
 - [ ] Bản trước đã đo trên bài thật, hoặc ghi rõ "Không đo: lý do". Kém mốc bản 28 (61 % đoạn dùng được ngay) thì đã bàn với người dùng việc quay lại.
 - [ ] `CAN-LAM.md`: việc đã làm được đánh dấu `[x]` kèm số bản, việc vừa bàn mà chưa làm đã có dòng, không việc nào mất.
 - [ ] TIEN-DO.md có dòng cho bản mới và kết quả đo thật của bản trước.
+
+## Dừng giữa chừng rồi làm tiếp (sửa ở bản 37)
+
+| Thấy gì | Vì sao | Cách làm đúng |
+|---|---|---|
+| Mở lại app thì nghe giọng và lập kế hoạch lại từ đầu | Giờ giọng đọc và kế hoạch chỉ nằm trong bộ nhớ | Lưu vào `footage/script.json` sau mỗi chặng (`Begun`, `Whole`, `voice`); `a_passage_goes_on_from_where_it_was_left` |
+| Cảnh có thể bị xếp đôi, cảnh sửa tay có thể bị thay sau khi mở lại | Không lưu cảnh nào trên dòng thời gian là của đoạn nào | Lưu mã cảnh kèm dấu lúc xếp, lệch dấu là của người dùng; `what_was_laid_is_known_again_and_what_the_user_changed_is_theirs`; cả app: `thu_app.py --go-on` |
+| Tắt ngang app thì cảnh vừa xếp có thể mất | Tự lưu đợi 1,5 giây yên, mà cảnh xếp liên tục | Lưu ngay sau mỗi cảnh xếp xuống |
+| 13 chữ động được lập kế hoạch, không cái nào hiện | Đoạn không có tấm chữ thường thì bị bỏ trước khi xét chữ động | Lấy chữ của chính câu làm dự phòng; không vẽ được thì ghi lý do ("its words stand still") |
 
 ## Chọn sai hình
 
@@ -371,6 +385,8 @@ Thêm nhiều luật chặt một lúc mà không đo riêng từng luật thì 
 - Không chạy `thu_app.py` trên máy người dùng: nó ghi đè cài đặt và khóa của họ.
 - Bài thử đặt `CONCAT_PRESS_TEST_SERVER` thì mọi nguồn mới (báo, AI trên máy) phải nghe theo, không gọi ra mạng.
 - Bài thử ở máy cần FFmpeg có `libopenh264` đứng đầu PATH và có `xclip`, nếu không sẽ báo hỏng nhầm.
+- Bài thử đặt tên một mục theo điều chưa thật sự làm ("hết hạn mức" mà chưa bấm nút soát) thì đạt vẫn là chưa thử. Mỗi mục phải có dấu vết riêng trong nhật ký hay tệp.
+- Nhật ký tách chữ trước dấu hai chấm thành một cột: dò `review: 57 %` không bao giờ thấy, phải dò `57 % right`.
 - `cargo fmt` hay đụng tệp không liên quan: trả lại trước khi ghi.
 - Máy dựng 15 GB: dựng crate `concat` với `-j2`, một lệnh một lúc; nhiều hơn thì hết bộ nhớ và rustc bị ngắt (SIGKILL).
 
@@ -380,3 +396,15 @@ Thêm nhiều luật chặt một lúc mà không đo riêng từng luật thì 
   `main`, mà bản thử dựng từ nhánh; GitHub cũng không chạy kiểm tra mã. Nay `kiem-tra.yml` chạy ở mọi lần dựng, hỏng thì không có file cài. Kiểm tra: `scripts/ci/test_soat_so.py`.
 - Chat mới mở từ `main` tưởng bản mới nhất là 31, trong khi nhánh `claude/ban-21` đã tới 36. Phải xem nhánh mới nhất trước khi nói đang ở bản nào.
 - Phần ghi chú của một kho khác lẫn vào sổ, nói kho này riêng tư trong khi nó công khai. Chép sổ giữa hai kho thì đọc lại từng dòng.
+
+## Chia bài theo chuyện (bản 39)
+
+| Thấy gì | Vì sao | Cách làm đúng |
+|---|---|---|
+| Cắt lời đọc ở dấu câu, mỗi câu chỉ có một hình phải đúng y: bản 36 chỉ 59 % đoạn dùng được | Một sự kiện bị xé thành nhiều câu, câu nào cũng tìm riêng; hình cùng sự kiện nhưng không đúng y câu thì bị loại | Chia khi thứ cần thấy đổi, cho ba mức hình, chấm theo mức (`gemini/story.rs`; bài kiểm `a_story_is_cut_where_its_picture_changes`, `a_picture_is_judged_by_the_step_it_is_of`) |
+| Lúc soạn: ở vòng hai, AI đặt câu tìm khác thì khối mất luôn ba mức hình | Gỡ mức ở mọi vòng, thay vì chỉ vòng "cùng loại" | Chỉ gỡ ở vòng cuối (`put_otherwise`, bài kiểm `a_wider_way_to_look_is_taken_once_and_nobody_is_asked`) |
+| Lúc soạn: khối dài không được tách | Điều kiện tách đòi phần đầu vừa đủ cả hai phía của một mốc | Bài kiểm `a_long_block_is_parted_at_a_sentence_and_goes_on` |
+| Không ai biết app không xem thẳng video khi chưa bật khóa Google Gemini | Chỉ khóa của Google xem được cả video; khóa shop chỉ xem ảnh nhỏ, app không báo | Dòng đỏ trên trang "Theo kịch bản" và trang khóa. Không có kiểm tra tự động: chỉ là một dòng chữ, soát bằng ảnh chụp |
+
+| Lúc soạn: bài dài chia theo chuyện không còn trang báo nào ở mở đầu | Khối dài trên 12 giây cần thêm một ảnh đi kèm trang báo; không có ảnh thì bỏ trang báo, nhưng câu đã đánh dấu vẫn bị coi là đang chiếu, nên đoạn sau không được dùng | Bỏ thì trả dấu lại (`given_back`, `unmarked`; bài kiểm nối vào bài của `marked`, và bài thử dài đòi có trang báo) |
+| Bài thử dài báo đạt mà cách mới chưa hề chạy | Bài thử cho shop im lâu tới mức app quay về cách cũ; không mục nào kiểm việc đó | Bài thử đếm số khối và đòi không có dòng "quay về cách cũ"; đường lui có bài kiểm riêng (`where_nobody_cuts_a_story_it_is_cut_as_it_always_was`) |

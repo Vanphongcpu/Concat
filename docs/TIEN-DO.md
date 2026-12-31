@@ -32,9 +32,11 @@ Mỗi lần dựng phải có một dòng mới. Dòng trước còn "Chờ đo"
 | 32 | Ba kiểu tấm chữ mới, bỏ hẳn nền trắng bôi vàng; 45 giây đầu không dùng tấm chữ; câu có tên người thì tìm ảnh người đó trước khi dùng chữ; soát chữ với lời đọc; loại hình ngược ý; bỏ khúc dính chuyển cảnh; tích nhiều model liền; nút X về trang chủ. Theo phân tích của ChatGPT: khóa người và nước bắt buộc, thiếu chủ thể thì loại, model việc khó soát lại, dò chuyển cảnh, duyệt cả bài trước khi đặt, báo cáo chọn cảnh | 35 đoạn, 43,5 phút, 1.272 nghìn token: 19 đoạn dùng được ngay (54 %), 14 nên sửa, 2 nên thay; video 28,9 %, ảnh 24,1 %, trang báo 7,3 %, tấm chữ 39,7 %. **Kém bản 31** về thời gian, token và tấm chữ |
 | 33 | Model việc khó tách kịch bản; "Tốt nhất" thì khóa miễn phí tự đứng dự phòng; dán cả danh sách kênh cần tránh một lần; có dòng báo đang chờ duyệt cả bài; bài thử không còn hỏi kho ảnh thật | Không phát hành riêng, gộp vào bản 34 |
 | 34 | Đổi cách chọn cảnh theo yêu cầu của người dùng (xem dưới): mỗi cảnh một hình và câu tìm riêng, giữ ý gốc qua mọi vòng, tấm chữ luôn đứng trên ảnh, tư liệu đúng người, nối cảnh bên cạnh trước khi dùng chữ, hạn thời gian, tìm thêm sau lượt duyệt cả bài | 38 đoạn, khoảng 42 phút, 1,378 triệu token: 17 đoạn dùng được ngay (45 %). **Kém bản 28**, không phát hành chính thức |
-| 35 | Chọn cảnh quay về cách của bản 28; model việc khó quyết các cảnh lưng chừng (50 đến 84 điểm) theo cả hai chiều; ảnh dưới chữ không còn viền đen; thêm 5 kiểu tấm chữ động; nghe giọng Việt bằng TinyASR (Whisper dự phòng, mỗi ngày quét bản mới và hỏi trước); cảnh chắc chắn được xếp xuống ngay (xem dưới) | Chờ đo trên bài thật |
-| 36 | Sửa nhỏ của bản 35: chữ hai tầng dấu không bị cắt phần trên | Chờ đo trên bài thật |
-| 37 | Nút Tiếp tục, tách hàng tải và hàng vẽ, chữ động, bản sao dự án mỗi 10 phút (ghi theo mã và tên lần đẩy; chat làm bản 37 bổ sung chi tiết) | Chờ đo trên bài thật |
+| 35 | Chọn cảnh quay về cách của bản 28; model việc khó quyết các cảnh lưng chừng (50 đến 84 điểm) theo cả hai chiều; ảnh dưới chữ không còn viền đen; thêm 5 kiểu tấm chữ động; nghe giọng Việt bằng TinyASR (Whisper dự phòng, mỗi ngày quét bản mới và hỏi trước); cảnh chắc chắn được xếp xuống ngay (xem dưới) | Không đo riêng: bản 36 là cùng mã, chỉ sửa cách vẽ chữ |
+| 36 | Sửa nhỏ của bản 35: chữ hai tầng dấu không bị cắt phần trên | 32 đoạn: 19 dùng được ngay (59 %), 10 nên sửa, 3 nên thay; 22,4 + 19,5 phút; 898 + 813 nghìn token. Ngang bản 28, chưa hơn |
+| 37 | Nút Tiếp tục, tách hàng tải và hàng vẽ, chữ động, bản sao dự án mỗi 10 phút | Không đo: gộp vào bản 39 |
+| 38 | "36A - Nhánh riêng", bản đo tốc độ của chat khác, mã bản 36 (nhánh `claude/bold-cray-mihiv2`) | Không đo ở đây: chỉ để đo tốc độ, chat đó giữ kết quả |
+| 39 | Chia bài theo chuyện, mỗi khối ba mức hình A/B/C, có công tắc về cách cũ; Claude soát bài và app tự sửa; bảng tổng kết giờ; báo khi chưa bật Gemini (xem dưới) | Chờ đo trên bài thật |
 
 ## Dựng file cài nhanh hơn (dùng từ bản 27)
 
@@ -44,6 +46,29 @@ Mỗi lần dựng phải có một dòng mới. Dòng trước còn "Chờ đo"
 - Lượt đầu tiên trên `main` chưa có gì lưu sẵn nên vẫn chừng 31 phút. Đổi `src/patches` hay `Cargo.lock` cũng vậy.
 
 Việc chưa làm của mọi bản: xem `CAN-LAM.md`.
+
+## Bản 39: chia bài theo chuyện
+
+- Một thay đổi chính về cách chọn hình. Mong: đoạn dùng được ngay từ 59 % (bản 36) lên từ 70 %.
+- Lời đọc được máy cắt thành mẩu nhỏ, AI chỉ trả số mẩu nên không thể sai chữ. Khối đổi khi **thứ cần thấy** đổi. Máy kiểm bảng của AI, sai thì hỏi lại một lần, vẫn sai thì vá; không ai trả lời thì chia như cũ (`concat-host/src/gemini/story.rs`, `script.rs`: `pieces`, `Block`).
+- Khối dài trên 145 chữ được tách ở cuối câu. Mỗi khối có A (đúng chuyện), B (cùng sự kiện), C (không khí). C chỉ được dùng ngay với cảnh nền; với sự kiện, nhân vật đã qua thì từ vòng hai; với lời phát biểu, trích dẫn, vật cụ thể thì không bao giờ.
+- Tìm tiếng Anh kiểu tên tin ngay vòng đầu; vòng hai dùng câu rộng hơn có sẵn của sự kiện, không hỏi AI thêm.
+- Khâu soát trả lời hình thuộc mức nào và có làm người xem hiểu sai không. Sai vật, sai việc, hoặc cáo buộc bị chiếu như việc thật thì loại.
+- Công tắc "Chia bài theo chuyện, ba mức hình (cách mới)", mặc định bật. Bài đã chia đoạn thì giữ cách đã chia: muốn so hai cách phải làm hai dự án.
+- "Lưu các hình đã soát", mặc định tắt: hình và lời chấm vào thư mục `soat-hinh` trong thư mục dữ liệu của app.
+- Cuối nhật ký có bảng tổng kết giờ (1a của 36A).
+- **Chưa thử:** hai câu hỏi mới với AI thật; YouTube thật; tỷ lệ chia khối đúng ý (người dùng đọc bảng, đạt khi từ 90 %).
+
+## Sau bản 37: Claude soát bài, app tự sửa (vào bản cài kế tiếp, từ 39)
+
+- Xếp xong thì app tự gọi Claude Code của người dùng chạy ngầm. Claude chỉ có 3 lệnh: đọc bài, xem bảng ảnh, ghi nhận xét (`concat --mcp review`, `panes/footage/script/review.rs`). Không có công cụ nào khác, không hỏi quyền, không cửa sổ đen. Dừng hay tắt app thì Claude tắt theo (`concat-host/src/claude.rs`).
+- App tự tính phần trăm đúng. Dưới mức (mặc định 70 %) thì tìm lại và thay các cảnh "nên thay", sai nặng trước. Từ mức trở lên chỉ sửa cảnh sai người, sai nước, sai việc (`mend.rs`).
+- Tìm đủ rồi mới thay một lần: hoàn tác một bước là về hết. Cảnh sửa tay không bị đụng. Không tìm được cảnh chắc chắn đúng thì giữ cảnh cũ, không thay bằng tấm chữ. Mỗi bài tự sửa một lượt, lượt sau phải bấm.
+- Trang "Theo kịch bản" có: kết quả soát, tới chỗ đó, lấy lại cảnh cũ, nối và gỡ Claude, mức phần trăm, model, lấy lại bản sao dự án.
+- Đã thử: Claude giả trong bài thử tự động (`thu_app.py --review`); chương trình Claude Code thật 2.1.358 với máy chủ giả, nhận đúng tham số và chỉ thấy 3 lệnh.
+- Kết quả (31/12/2026, Linux): concat 353, concat-host 390 (hỏng 1: `crash::tests::a_crash_says_what_it_was_and_where`, hỏng từ trước ở máy ảo này, chưa rõ vì sao), concat-mcp 14; bài thử thường chỉ hỏng mục TinyASR vì bản dựng gỡ lỗi quá chậm cho hạn 300 giây.
+- Tự soát chỉ chạy khi mọi đoạn đều có cảnh. Còn đoạn thiếu cảnh thì bấm "Soát ngay".
+- **Chưa thử:** Claude thật soát bài thật, Windows, AI và YouTube thật khi tìm cảnh thay, bài 80 đoạn.
 
 ## Bản 35
 
@@ -56,6 +81,22 @@ Bản 34 đo được 45 %, kém bản 28 (61 %). Người dùng chốt ngày 30
 - **TinyASR** (đo trên 5 bài ghép, 25 phút, 4.251 từ, chạy thẳng trong app trên Linux): sai từ 6,0 %, đưa tên riêng thì 4,7 %; câu lệch quá 1 giây 6/144, đưa tên riêng 5/144; lệch trung bình
   +0,07 giây. `words::settle` đã đủ, không cộng thêm số bù nào.
 - **Xếp ngay**: cảnh AI chắc chắn thì xuống dòng thời gian liền; duyệt cuối đổi được khi cảnh còn nguyên như lúc xếp; cảnh người dùng đã sửa thì không đụng.
+
+### Đo bài thật "test 36" (31/12/2026, 32 đoạn, 293,3 giây lời đọc)
+
+| Bản | Dùng được | Nên sửa | Nên thay | Phút | Token chưa nhân hệ số |
+|---|---|---|---|---|---|
+| 28 | 22/36 (61 %) | 10 | 4 | 32,1 | 809 nghìn |
+| 34 | 17/38 (45 %) | 15 | 6 | khoảng 42 | 1.378 nghìn |
+| 35 (bản cài 36) | 19/32 (59 %) | 10 | 3 | 22,4 + 19,5 | 898 + 813 nghìn |
+
+- Bài chạy **hai lượt** (dừng giữa chừng) nên phút và token không so ngang được. Riêng lượt 1, còn 17 đoạn chưa có hình, đã vượt cả bài của bản 28.
+- Hình: video 51,9 %, ảnh 32,7 %, trang báo 4,2 %, chữ 11,2 %, trống 0.
+- Chia đoạn: `gpt-6-sol` trả lời cả 4 câu, không phải Gemini.
+- TinyASR chạy thật, 18 giây cho cả bài, không rơi về Whisper. Mốc đoạn kiểm được lệch tối đa 0,16 giây; 17/31 mốc nằm giữa lời nói liền, không kiểm được.
+- Xếp ngay: 12/36 cảnh xuống trước, cảnh đầu sau 7,5 phút. Không cảnh nào bị đổi sau đó.
+- Chữ động: AI soạn 13 lần, không tấm nào vào bài. Chỉ 3 đoạn phải dùng chữ, đều ra kiểu cũ.
+- Token vòng `Same`: 429 nghìn (lượt 1), 255 nghìn (lượt 2). Lượt 2 `Akin` 156, `Kind` 142 nghìn, lấp thêm 3 đoạn.
 
 ## Bản 34
 

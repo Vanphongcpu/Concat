@@ -573,6 +573,30 @@ pub struct Context<'a> {
     pub progress: Option<&'a dyn Fn(f64, f64, String)>,
 }
 
+/// A set of tools an agent is served, and what it is told of them.
+pub trait Tools: Send {
+    /// What the agent is told, once, when it connects.
+    fn instructions(&self) -> &str;
+    /// `tools/list`'s list.
+    fn list(&self) -> Vec<Value>;
+    /// Runs the tool `name`; `None` when there is no such tool.
+    fn call(&self, name: &str, arguments: Value, context: Context<'_>) -> Option<Outcome>;
+}
+
+impl Tools for Toolbox {
+    fn instructions(&self) -> &str {
+        crate::protocol::INSTRUCTIONS
+    }
+
+    fn list(&self) -> Vec<Value> {
+        Toolbox::list(self)
+    }
+
+    fn call(&self, name: &str, arguments: Value, context: Context<'_>) -> Option<Outcome> {
+        Toolbox::call(self, name, arguments, context)
+    }
+}
+
 /// The tools with their schemas, made once.
 pub struct Toolbox {
     tools: Vec<(Tool, Value)>,

@@ -28,6 +28,7 @@ use concat_core::frame::Frame;
 use concat_doc::commands::Command;
 use concat_doc::model::{Media, MediaId};
 use concat_host::AppDirs;
+use concat_host::clock;
 use concat_host::footage::{self, Age, Board, Details, Form, Heat, Order, Search, Video};
 use concat_host::stock::{self, Item, Kind, Query, Shape, Source};
 use slint::SharedString;
@@ -44,6 +45,8 @@ mod share;
 pub use keys::KeysMsg;
 pub use models::ModelsMsg;
 pub use script::ScriptMsg;
+pub use script::mend::ReviewMsg;
+pub use script::review::ReviewTools;
 pub use share::{FILMS, PICTURES, ShareMsg};
 
 use crate::ui::{FootageCardData, FootageSceneData, FootageVideoData, HeatMarkData, KeyData};
@@ -83,6 +86,15 @@ pub enum Then {
         passage: i32,
         start: f64,
         seconds: f64,
+    },
+    /// The `nth` scene in the place of one of a script's that was turned down:
+    /// into the project's folder, to be laid with all the others.
+    Mend {
+        /// Which time of laying it is of.
+        run: u64,
+        /// The passage it shows.
+        passage: i32,
+        nth: usize,
     },
 }
 
@@ -702,7 +714,13 @@ impl FootagePane {
                         }
                     }
                     Err(why) => {
+                        for then in &job.then {
+                            if let Then::Mend { run, passage, nth } = then {
+                                self.better_here(*run, *passage, *nth, None, studio);
+                            }
+                        }
                         let (laid, rest): (Vec<Then>, Vec<Then>) = (job.then.into_iter())
+                            .filter(|then| !matches!(then, Then::Mend { .. }))
                             .partition(|then| matches!(then, Then::Lay { .. }));
                         // Of many laid, the count at the end says it.
                         if !rest.is_empty()
@@ -849,6 +867,9 @@ impl FootagePane {
                     }
                 };
                 self.scene_here(run, passage, scene, studio);
+            }
+            FootageMsg::Adopted(Then::Mend { run, passage, nth }, result) => {
+                self.better_here(run, passage, nth, result.ok(), studio);
             }
             FootageMsg::Adopted(then, result) => match result {
                 Ok(media) => studio.take_footage(media, then),
@@ -1196,7 +1217,9 @@ impl FootagePane {
                     .unwrap_or_default();
                 studio.preview_file(card, &name, path);
             }
-            Then::Bin | Then::Place(..) | Then::Lay { .. } => adopt(path.to_owned(), then, studio),
+            Then::Bin | Then::Place(..) | Then::Lay { .. } | Then::Mend { .. } => {
+                adopt(path.to_owned(), then, studio)
+            }
         }
     }
 
@@ -1795,6 +1818,7 @@ fn in_turn<T>(
     let cores = std::thread::available_parallelism().map_or(4, usize::from);
     let most = line.abreast(cores);
     let came = std::time::Instant::now();
+    let waited = clock::span(clock::Kind::Queue);
     let mut running = RUNNING.lock().unwrap_or_else(|held| held.into_inner());
     running[at].1 += usize::from(first);
     while running[at].0 >= most || !first && running[at].1 > 0 {
@@ -1804,6 +1828,7 @@ fn in_turn<T>(
     running[at].0 += 1;
     let more = running[at].1 == 0 && running[at].0 < most;
     drop(running);
+    waited.over(true);
     // The last of those to go first is in: the others may.
     if first && more {
         ROOM.notify_all();

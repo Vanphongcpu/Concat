@@ -68,6 +68,18 @@ Tools are named for what they do, and their argument schemas are generated from 
 
 Edits stay in memory until `project_save`, as in the window. Times are seconds; a keyframe's position is a fraction of its clip (0 to 1); sizes and offsets are fractions of the frame.
 
+## Looking a finished narration over
+
+`concat --mcp review <PROJECT_DIRECTORY>` is a server of its own with three tools and nothing else, for one project (the one opened last where no folder is given). The project may stay open in the window: its files are read as they were last saved, and never written.
+
+| Tool | What it does |
+| --- | --- |
+| `review_read` | every passage: words, seconds, what is to be shown, source and note of the scene that is there, whether the user changed it by hand |
+| `review_sheet` | one picture of up to 12 passages, two frames a scene |
+| `review_write` | a remark for **every** passage (`good`, `look`, `replace` with a weight of 1 to 3, why, what to look for instead); refused where one is missing. Kept in `footage/soat.json` |
+
+No paths, keys or settings are in what they return. The window starts Claude Code with just these three when a narration is laid and the user has joined it; see `concat-host/src/claude.rs`.
+
 ## Protocol
 
 MCP over stdio, newline-delimited JSON-RPC 2.0. Both protocol eras are served: the `initialize` handshake (2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05) and the per-request `_meta` of 2026-07-28 with `server/discover`. `ping`, `tools/list`, `tools/call`, progress notifications for `export_wait`, and `notifications/cancelled` are supported. Standard output carries only protocol; the server logs to standard error.

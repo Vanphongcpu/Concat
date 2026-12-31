@@ -126,6 +126,50 @@ pub fn strip(pictures: &[(f64, Frame)]) -> Option<Sheet> {
     })
 }
 
+/// One place on a sheet of a narration: which passage it is, which of its
+/// scenes where it has several, and that scene near its beginning and its end.
+pub struct Place {
+    /// The passage's number, from 1.
+    pub passage: usize,
+    /// Which scene of it, from 0; none where it has but one.
+    pub scene: Option<usize>,
+    /// Two pictures; none where there is nothing to show.
+    pub pictures: Vec<Frame>,
+}
+
+/// `places` on one sheet no longer on a side than 1568, two or three in a row,
+/// as large as they can be: 14 large, or 30.
+pub fn grid(places: &[Place]) -> Option<Vec<u8>> {
+    if places.is_empty() || places.len() > 30 {
+        return None;
+    }
+    let (across, each) = if places.len() <= 14 {
+        (2, (384, 216))
+    } else {
+        (3, (256, 144))
+    };
+    let down = places.len().div_ceil(across) as u32;
+    let across = places.len().min(across);
+    let mut whole = Frame::black(each.0 * 2 * across as u32, each.1 * down);
+    for (nth, place) in places.iter().enumerate() {
+        let (x, y) = (
+            (nth % across) as u32 * each.0 * 2,
+            (nth / across) as u32 * each.1,
+        );
+        for (nth, picture) in place.pictures.iter().take(2).enumerate() {
+            // A hair less, for a line between one passage and the next.
+            let small = fitted(picture, each.0 - 4, each.1 - 4)?;
+            whole.blit(&small, x + nth as u32 * each.0 + 2, y + 2);
+        }
+        whole.blit(&number(place.passage)?, x, y);
+        if let Some(scene) = place.scene {
+            // 5.1, 5.2: under the passage's own number.
+            whole.blit(&number(scene + 1)?, x, y + 40);
+        }
+    }
+    concat_media::jpeg(&whole, 4).ok()
+}
+
 /// One photograph as it is, its own shape kept and nothing put around it: with
 /// black on either side it was taken for a narrow picture, and turned down.
 pub fn as_it_is(picture: &Frame) -> Option<Sheet> {

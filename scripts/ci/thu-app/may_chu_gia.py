@@ -171,6 +171,33 @@ def gemini(port, log):
         each = dict(re.findall(r"^CẢNH CẦN (\d+): (.*?)(?=^CẢNH CẦN |\Z)", question, re.M | re.S))
         filmed = [n for n in needed if not re.search(UNSEEN, each.get(str(n), ""))]
         posed = [n for n in needed if "chấm dứt" not in each.get(str(n), "") or "ĐỨNG THAY" in each[str(n)]]
+        if "CÁC MẨU:" in question:
+            # Each some sentences long; of any of its kind every third, and the
+            # rest by thirds of three events. The first time the end is left out.
+            pieces = re.findall(r"^\[(\d+)\] \(\d+s\) (.*)$", question.rsplit("CÁC MẨU:", 1)[1], re.M)
+            blocks, begins, words = [], 1, 0
+            for n, text in pieces:
+                words += len(text.split())
+                if text[-1] in ".!?" and words >= 12 or n == pieces[-1][0]:
+                    blocks.append({"from": begins, "to": int(n), "subject": "hai đoàn", "keep": False, "claim": "that", "why": "sang việc khác"})
+                    begins, words = int(n) + 1, 0
+            for n, block in enumerate(blocks):
+                kind = n % 3 == 0
+                block.update(event=4 if kind else 1 + n * 3 // len(blocks), kind="binh_luan" if kind else "su_kien")
+            if HOLES["left"] and len(blocks) > 1:
+                HOLES["left"] -= 1
+                blocks.pop()
+            events = [("đoàn Nhật Bản thăm Việt Nam", "hien_truong"), ("ký kết hợp tác quốc phòng", "tin_tuc"),
+                      ("nhà máy đóng tàu Nhật Bản", "tin_tuc"), ("cờ và phố Nhật Bản", "kho")]
+            return "CUT", [{"blocks": blocks, "events": [
+                {"id": n + 1, "name": name, "source": source, "vi": name, "en": "Japan Vietnam", "wide": "Japan Vietnam relations", "stock": "japan flag"}
+                for n, (name, source) in enumerate(events)]}]
+        if "CÁC KHỐI:" in question:
+            return "TELL", [
+                {"n": int(n), "A": "hai đoàn bắt tay", "B": "đoàn Nhật Bản ở dịp khác", "C": "cờ Nhật Bản", "who": "", "land": "",
+                 "when": "", "never": "", "key": f"japan flag {n}"}
+                for n in re.findall(r"^\[(\d+)\] \(kind ", question, re.M)
+            ]
         if "TRỌN BÀI:" in question:
             # The first passage is given another picture, and a paper.
             idea = lambda what: {"see": f"đoàn Nhật Bản {what}", "vi": f"đoàn Nhật Bản {what}", "en": "Japan delegation Vietnam"}
@@ -316,8 +343,9 @@ def gemini(port, log):
             seen = ["sáu mươi tỷ" in one and "(kênh" in one for one in told]
             if any(films):
                 WORDED["left"] = max(0, left - 1)
+            steps = lambda n: {"step": "B" if n % 2 and n < len(told) and "Mức B" in told[n] else "A", "misleads": False} if '"step"' in question else {}
             return "CHECK", [
-                {"n": n + 1, "as_seen": "hai đoàn", "reads": "", "named": "", "thing": "yes", "deed": "none", "fit": 80, "ok": not (n < len(told) and (re.search(WRONG, told[n]) or n < len(seen) and seen[n] or covered[n])), "logo": "top-right" if n == 0 else "none",
+                {**steps(n), "n": n + 1, "as_seen": "hai đoàn", "reads": "", "named": "", "thing": "yes", "deed": "none", "fit": 80, "ok": not (n < len(told) and (re.search(WRONG, told[n]) or n < len(seen) and seen[n] or covered[n])), "logo": "top-right" if n == 0 else "none",
                  "band": "bottom" if left and films[n] else "none", "size": 14 if left and films[n] else 0, "cuts": left > 1}
                 for n in range(sheets)
             ]
@@ -437,6 +465,8 @@ UNSEEN = "sáu mươi tỷ|chấm dứt"
 RIGHT = {"SR-71": 1, "hạ cánh": 10, "Phi hành gia": 11, "màu xám": 9, "cánh quạt": 12, "đường ray": 6, "Quảng trường Đỏ": 2}
 # What the shop sells, and how many tokens of the key one of each takes.
 SOLD = {"gemini-3.8-flash": 2, "gpt-6-luna": 0.3, "model-viec-kho": 1.5, "glm-5.3-flash": 0.2, "gpt-6-sol": 1.5, "claude-sonnet-5-6": 2, "grok-4.7": 2}
+# How often what is cut by what is seen has its end left out.
+HOLES = {"left": 1}
 SLOW = {"left": 0, "now": False}
 # How many more questions each model says nothing to, and how many wait now.
 MUTE = {"now": 0}

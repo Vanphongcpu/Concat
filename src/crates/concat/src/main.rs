@@ -74,6 +74,13 @@ fn main() -> Result<(), slint::PlatformError> {
         let _ = writeln!(std::io::stdout(), "whisper runs on {cpu}");
         return Ok(());
     }
+    // The same for whoever looks a narration over: three tools, one project.
+    if let Ok(Launch::Review(project)) = launch {
+        let _ = concat_host::logs::open_console(None);
+        let served = concat::serve_review(project).map_err(slint::PlatformError::Other);
+        log::logger().flush();
+        return served;
+    }
     // An agent's MCP server: no window, no GPU, and standard output kept
     // for the protocol alone. The engine's log goes to standard error,
     // which the agent's client shows; not to a file, where every agent
@@ -134,6 +141,7 @@ fn main() -> Result<(), slint::PlatformError> {
         | Launch::Schema
         | Launch::WhisperCpu
         | Launch::Mcp(_)
+        | Launch::Review(_)
         | Launch::ProbeEncoders
         | Launch::Worker(_) => Ok(()),
     }

@@ -677,6 +677,10 @@ impl Studio {
         }
         Asked::log(format_args!("edit: {word}"));
         self.after_change();
+        // Scenes put in the place of others may be back, or be there again.
+        self.handle(crate::panes::Msg::Footage(
+            crate::panes::footage::FootageMsg::Script(crate::panes::footage::ScriptMsg::Home),
+        ));
     }
 
     /// Starts a gesture's preview: the echo is a copy of the document the

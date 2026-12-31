@@ -118,6 +118,22 @@ export struct ShopModelGroup {
     rows: [ShopModelData],
 }
 
+/// What Claude says of a passage's scene, and what came of it.
+export struct ReviewRowData {
+    number: int,
+    /// Another is to be in its place; else somebody is to look at it.
+    replace: bool,
+    /// 1 to 3: the wrong person, country or act.
+    weight: int,
+    why: string,
+    state: string,
+    /// The app may look for another.
+    can: bool,
+    ticked: bool,
+    /// The old scene can be had back.
+    back: bool,
+}
+
 export struct PassageData {
     id: int,
     number: int,
@@ -253,6 +269,12 @@ export global Footage {
     callback keys-ordered(order: int);
     /// There are keys, and none is to be used.
     in property <bool> keys-off;
+    /// There is a key, and none that has a video watched.
+    in property <bool> none-watches;
+    in property <bool> by-story;
+    callback by-story-picked(on: bool);
+    in property <bool> keeps-looks;
+    callback keeps-looks-picked(on: bool);
     /// What they were used for in this narration.
     in property <string> keys-spent;
     in property <[KeyData]> pexels-keys;
@@ -361,6 +383,38 @@ export global Footage {
     callback unpick(id: int);
     callback lay();
     callback one-lane();
+
+    /// A finished script looked over by the user's own Claude Code.
+    in property <bool> review-joined;
+    in property <bool> review-trying;
+    /// It is there: whether what is sent is agreed to is asked.
+    in property <bool> review-agreeing;
+    in property <string> review-state;
+    in property <bool> review-by-itself;
+    in property <bool> review-mends;
+    in property <int> review-level;
+    in property <int> review-model;
+    in property <string> review-note;
+    in property <int> review-ticked;
+    in property <[ReviewRowData]> review-rows;
+    /// The project as it was at other times, by how long ago.
+    in property <bool> copies-shown;
+    in property <[string]> copies;
+    callback review-try(joining: bool);
+    callback review-agree(yes: bool);
+    callback review-leave();
+    callback review-page();
+    callback review-now();
+    callback review-itself(on: bool);
+    callback review-mending(on: bool);
+    callback review-level-picked(index: int);
+    callback review-model-picked(index: int);
+    callback review-tick(number: int, on: bool);
+    callback review-mend();
+    callback review-back(number: int);
+    callback review-go(number: int);
+    callback copies-show(on: bool);
+    callback copy-back(index: int);
 
     callback shown(on: bool);
     callback shelf-picked(shelf: int);
@@ -1714,6 +1768,20 @@ component WhereToLook inherits VerticalLayout {
         on: Footage.slows;
         toggled(on) => { Footage.slows-picked(on); }
     }
+    Choice {
+        text: I18n.t("footage.byStory");
+        on: Footage.by-story;
+        toggled(on) => { Footage.by-story-picked(on); }
+    }
+    Words {
+        text: I18n.t("footage.byStoryHint");
+        color: Theme.fg-dim;
+    }
+    Choice {
+        text: I18n.t("footage.keepLooks");
+        on: Footage.keeps-looks;
+        toggled(on) => { Footage.keeps-looks-picked(on); }
+    }
     HorizontalLayout {
         spacing: 8px;
         Text {
@@ -2175,6 +2243,208 @@ component PassageRow inherits Rectangle {
     }
 }
 
+// One passage Claude has something to say of.
+component ReviewRow inherits Rectangle {
+    in property <ReviewRowData> item;
+    border-radius: Theme.r;
+    background: Theme.field;
+    VerticalLayout {
+        padding: 8px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 8px;
+            if root.item.can && !Footage.review-mends: VerticalLayout {
+                alignment: start;
+                Check {
+                    checked: root.item.ticked;
+                    toggled(on) => { Footage.review-tick(root.item.number, on); }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: I18n.t1("review.passage", root.item.number) + " · " + (!root.item.replace ? I18n.t("review.look") : root.item.weight >= 3 ? I18n.t("review.grave3") : I18n.t("review.replace"));
+                    color: root.item.replace ? Theme.danger : Theme.fg-muted;
+                    font-size: Theme.fs-sm;
+                    overflow: elide;
+                }
+                if root.item.why != "": Words { text: root.item.why; }
+                if root.item.state != "": Words {
+                    text: root.item.state;
+                    color: Theme.accent;
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Button {
+                block: true;
+                label: I18n.t("review.go");
+                clicked => { Footage.review-go(root.item.number); }
+            }
+            if root.item.back: Button {
+                block: true;
+                label: I18n.t("review.back");
+                enabled: !Footage.looking;
+                clicked => { Footage.review-back(root.item.number); }
+            }
+        }
+    }
+}
+
+// A finished script looked over by Claude: whether it is joined, how it goes
+// about it, and what came of it.
+component ReviewPart inherits VerticalLayout {
+    spacing: 8px;
+    if Footage.review-note != "": Words { text: Footage.review-note; }
+    if Footage.review-joined: Button {
+        block: true;
+        label: I18n.t("review.now");
+        enabled: !Footage.looking;
+        clicked => { Footage.review-now(); }
+    }
+    if Footage.review-ticked > 0 && !Footage.looking: Button {
+        block: true;
+        primary: true;
+        label: I18n.t1("review.mend", Footage.review-ticked);
+        clicked => { Footage.review-mend(); }
+    }
+    if Footage.review-rows.length > 0: Folded {
+        label: I18n.t1("review.rows", Footage.review-rows.length);
+        for item in Footage.review-rows: ReviewRow { item: item; }
+        Words {
+            text: I18n.t("review.undoHint");
+            color: Theme.fg-dim;
+        }
+    }
+    Folded {
+        label: Footage.review-joined ? I18n.t("review.titleOn") : I18n.t("review.titleOff");
+        if !Footage.review-joined: Words { text: I18n.t("review.what"); }
+        if Footage.review-agreeing: Words { text: I18n.t("review.consent"); }
+        if Footage.review-agreeing: HorizontalLayout {
+            spacing: 6px;
+            Button {
+                block: true;
+                label: I18n.t("common.cancel");
+                clicked => { Footage.review-agree(false); }
+            }
+            Button {
+                block: true;
+                primary: true;
+                label: I18n.t("review.agree");
+                clicked => { Footage.review-agree(true); }
+            }
+        }
+        if !Footage.review-joined && !Footage.review-agreeing: HorizontalLayout {
+            spacing: 6px;
+            Button {
+                block: true;
+                label: I18n.t("review.page");
+                clicked => { Footage.review-page(); }
+            }
+            Button {
+                block: true;
+                primary: true;
+                enabled: !Footage.review-trying;
+                label: I18n.t("review.join");
+                clicked => { Footage.review-try(true); }
+            }
+        }
+        if Footage.review-joined: HorizontalLayout {
+            spacing: 6px;
+            Button {
+                block: true;
+                enabled: !Footage.review-trying;
+                label: I18n.t("review.try");
+                clicked => { Footage.review-try(false); }
+            }
+            Button {
+                block: true;
+                label: I18n.t("review.leave");
+                clicked => { Footage.review-leave(); }
+            }
+        }
+        if Footage.review-trying: Words { text: I18n.t("review.tryingIt"); }
+        if Footage.review-state != "": Words { text: Footage.review-state; }
+        if Footage.review-joined: Choice {
+            text: I18n.t("review.byItself");
+            on: Footage.review-by-itself;
+            toggled(on) => { Footage.review-itself(on); }
+        }
+        if Footage.review-joined: Choice {
+            text: I18n.t("review.mends");
+            on: Footage.review-mends;
+            toggled(on) => { Footage.review-mending(on); }
+        }
+        if Footage.review-joined && Footage.review-mends: HorizontalLayout {
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                text: I18n.t("review.level");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                vertical-alignment: center;
+            }
+            Select {
+                options: ["50 %", "60 %", "70 %", "80 %", "90 %", I18n.t("review.always")];
+                current: Footage.review-level;
+                changed(index) => { Footage.review-level-picked(index); }
+            }
+        }
+        if Footage.review-joined: HorizontalLayout {
+            spacing: 8px;
+            Text {
+                horizontal-stretch: 1;
+                text: I18n.t("review.model");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                vertical-alignment: center;
+            }
+            Select {
+                options: ["Sonnet", "Opus", "Haiku"];
+                current: Footage.review-model;
+                changed(index) => { Footage.review-model-picked(index); }
+            }
+        }
+    }
+}
+
+// The project as it was at other times.
+component ProjectCopies inherits VerticalLayout {
+    property <int> asked: -1;
+    spacing: 6px;
+    Button {
+        block: true;
+        label: I18n.t("review.copies");
+        glyph: Footage.copies-shown ? Glyph.chevron-down : Glyph.chevron-right;
+        clicked => {
+            root.asked = -1;
+            Footage.copies-show(!Footage.copies-shown);
+        }
+    }
+    if Footage.copies-shown: Words {
+        text: Footage.copies.length > 0 ? I18n.t("review.copiesHint") : I18n.t("review.copiesNone");
+        color: Theme.fg-dim;
+    }
+    if Footage.copies-shown: VerticalLayout {
+        spacing: 6px;
+        for copy[i] in Footage.copies: Button {
+            block: true;
+            danger: root.asked == i;
+            label: root.asked == i ? I18n.t1("review.copySure", copy) : copy;
+            clicked => {
+                if (root.asked == i) {
+                    root.asked = -1;
+                    Footage.copy-back(i);
+                } else {
+                    root.asked = i;
+                }
+            }
+        }
+    }
+}
+
 component ScriptShelf inherits VerticalLayout {
     in property <length> room;
     // Whether it is asked if all of it is to be done anew.
@@ -2257,6 +2527,10 @@ component ScriptShelf inherits VerticalLayout {
             text: I18n.t("footage.keysOff");
             color: Theme.danger;
         }
+        if Footage.none-watches: Words {
+            text: I18n.t("footage.noneWatches");
+            color: Theme.danger;
+        }
         if Footage.keys-spent != "": Words { text: Footage.keys-spent; }
         Words {
             text: I18n.t("footage.geminiWarning");
@@ -2293,6 +2567,10 @@ component ScriptShelf inherits VerticalLayout {
                 }
             }
         }
+        if Footage.none-watches && !Footage.looking: Words {
+            text: I18n.t("footage.noneWatches");
+            color: Theme.danger;
+        }
         if !root.anew: Button {
             block: true;
             label: I18n.t("footage.anew");
@@ -2324,6 +2602,7 @@ component ScriptShelf inherits VerticalLayout {
             wrap: word-wrap;
         }
         if Footage.script-note != "": Words { text: Footage.script-note; }
+        ReviewPart { }
         Choice {
             text: I18n.t("footage.autoLay");
             on: Footage.auto-lays;
@@ -2374,6 +2653,7 @@ component ScriptShelf inherits VerticalLayout {
             clicked => { Footage.one-lane(); }
         }
         Words { text: I18n.t("footage.layHint"); }
+        ProjectCopies { }
         if Footage.credits != "": Copies {
             label: I18n.t("footage.creditsCopy");
             text: Footage.credits;

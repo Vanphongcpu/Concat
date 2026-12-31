@@ -20,7 +20,7 @@ jobs:
   thu:
     name: cài và chạy thử
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Lấy file cài
@@ -39,7 +39,7 @@ jobs:
           python -m pip install --quiet pillow
       - name: Cài, mở, chạy thử một bài ngắn
         shell: bash
-        timeout-minutes: 35
+        timeout-minutes: 50
         env:
           PYTHONUTF8: "1"
         run: python scripts/ci/thu-app/thu_app.py --setup goi/*-setup.exe --before goi-truoc/*-setup.exe --out ket-qua
