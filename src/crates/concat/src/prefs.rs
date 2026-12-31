@@ -586,10 +586,10 @@ pub struct Preferences {
     /// Those of nothing but scenery and machines go as fast as they were
     /// filmed; else a little slower.
     pub footage_unslowed: bool,
-    /// A script is cut at its sentences and each shown by one picture told of
-    /// before, as it was up to version 38; else where what is to be seen
-    /// changes, and by one of three steps.
-    pub footage_old_way: bool,
+    /// A script is cut where what is to be seen changes, and each piece shown
+    /// by one of three steps; else at its sentences, as version 31 did. Of
+    /// one real narration 32 of a hundred passages did so, and 60 that way.
+    pub footage_by_story: bool,
     /// The pictures that are looked over are kept, with what was said of them.
     pub footage_looks_kept: bool,
     /// How much of a script photographs may show, a place in the page's

@@ -31,6 +31,7 @@ use crate::press::Piece;
 use crate::script::{self, Block, Claim, Level, Passage, Sort, Unit};
 
 mod story;
+pub mod v31;
 
 /// Where a key is had, for nothing.
 pub const KEY_PAGE: &str = "https://aistudio.google.com/apikey";
@@ -1544,7 +1545,8 @@ fn question(part: &[Unit], about: &str, topics: &[Topic]) -> String {
          con số đếm; lời trừu tượng, lời chào, câu hỏi thì chọn hình cụ thể nói lên ý đó. Ví dụ ở nhiều loại bài: bạch \
          tuộc đổi màu trên rạn san hô; tiệm vàng đông người mua; lính bộ binh thời Napoléon đi trong tuyết; người trằn \
          trọc trên giường lúc nửa đêm; hai đoàn ngồi họp bàn dài có quốc kỳ hai nước. KHÔNG tả người dẫn chương trình, \
-         trường quay, người ngồi bình luận, biểu đồ, bảng số, bản đồ, chữ trên màn hình.\n\
+         trường quay, người ngồi bình luận, biểu đồ, bảng số, bản đồ, chữ trên màn hình. Câu PHỦ ĐỊNH (nói một thứ \
+         không có, chưa từng, không phải, bị bác bỏ) thì tả điều CÓ THẬT thay cho nó, và ghi đúng thứ bị phủ định vào \"never\".\n\
          - \"who\": tên người, tên sự kiện hay tên nơi bắt buộc phải đúng ở chính cảnh này, cách nhau bằng dấu phẩy; \
          việc có nhiều lần, nhiều năm thì ghi luôn lần thứ mấy và năm nào, nếu bài cho biết; không bắt buộc thì để trống.\n\
          - \"key\": TỪ KHÓA CHÍNH của câu, đúng như người dựng phim gõ vào kho video Pixabay để tìm MỘT video cho cả câu: \
@@ -1567,7 +1569,7 @@ fn question(part: &[Unit], about: &str, topics: &[Topic]) -> String {
          máy, đường phố, quân đội, thiên nhiên của một nước thì phải ghi nước đó, kể cả khi câu không nhắc lại tên nước \
          mà cả bài cho biết. Vật ở đâu cũng như nhau thì để trống.\n\
          - \"never\": 1 đến 3 thứ mà nếu lọt vào hình thì người xem thấy SAI ngay, viết ngắn: cờ hay quân phục của \
-         nước dễ nhầm, sự kiện khác cùng loại, nghĩa khác của cùng chữ. Không có thì để rỗng.\n\
+         nước dễ nhầm, sự kiện khác cùng loại, nghĩa khác của cùng chữ, thứ mà câu nói là không có. Không có thì để rỗng.\n\
          - \"level\": tìm đúng hình cho câu này khó tới đâu: \"easy\" là đồ vật, cảnh chung, nhìn là biết đúng; \"middle\" \
          là nơi có tên, một ngành nghề, cảnh phải đúng nước; \"hard\" là người có tên, một sự kiện, đúng lần hay đúng \
          năm, đúng loại vũ khí, tàu, máy bay.\n\
@@ -2628,7 +2630,8 @@ fn reworded_at(
         Near::Kind => {
             "Không cần đúng người, đúng sự kiện nữa. Chọn CẢNH MINH HỌA dễ tìm nói lên ý của lời đọc, vẫn đúng nước và \
              không trái ý bài (ví dụ: quốc kỳ và đường phố của nước được nói tới, đàn cá bơi trên rạn san hô, khu công \
-             nghiệp nhìn từ flycam, người đi chợ trả tiền). Hình phải gợi ngay ra chủ thể của CHÍNH câu đó, không phải \
+             nghiệp nhìn từ flycam, người đi chợ trả tiền). Câu trừu tượng thì hỏi: việc này làm người ta nhìn thấy gì \
+             ngoài đời, ở đúng nước đó, rồi tìm cảnh ấy. Hình phải gợi ngay ra chủ thể của CHÍNH câu đó, không phải \
              của câu bên cạnh."
         }
     };
@@ -4398,6 +4401,9 @@ pub struct Verdict {
     /// An old film where today's was wanted: so is all of it, and right for
     /// what tells of then.
     pub aged: bool,
+    /// Only its name says that it is what is needed, and what is seen in it
+    /// says otherwise.
+    pub belied: bool,
 }
 
 impl Verdict {
@@ -4420,6 +4426,7 @@ impl Verdict {
             headless: false,
             spoilt: false,
             aged: false,
+            belied: false,
         }
     }
 }
@@ -4901,6 +4908,7 @@ fn verdict(entry: &Value, scene: &Needed) -> Option<Verdict> {
         headless: is("headless", true),
         spoilt: ["veil", "boxed"].into_iter().any(|gate| is(gate, true)),
         aged: is("old", true),
+        belied: false,
         nearly: small && fit >= 80.0,
         elsewhen: wrong.contains(&"time"),
         ok: ok && wrong.is_empty() && fit >= 60.0,
@@ -6300,6 +6308,7 @@ mod tests {
                 headless: false,
                 spoilt: false,
                 aged: false,
+                belied: false,
                 middling: false,
             })
         };

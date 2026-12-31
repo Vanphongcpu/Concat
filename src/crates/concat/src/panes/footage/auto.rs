@@ -76,6 +76,8 @@ const CARDS: f64 = 7.0;
 /// How much of a narration words may show, and what they may of a short one:
 /// they come where all else was looked for in vain.
 const WORDS: f64 = 0.15;
+/// The same where it is chosen as version 31 did.
+const WORDS_31: f64 = 0.1;
 const WORDS_LEAST: f64 = CARDS;
 /// A page of a paper for so many seconds of a narration, and the most there
 /// are: what the news is believed by as it opens, and nothing after that.
@@ -1014,6 +1016,14 @@ fn by_sight(
             }
         }));
     }
+    log::info!(
+        "footage: chosen for {}",
+        if asker.story {
+            "by story, in three steps"
+        } else {
+            "as version 31 did"
+        }
+    );
     // However it ends.
     let _told = Told(asker.times.clone());
     described(asker, about, &mut tasks);
@@ -1031,7 +1041,10 @@ fn by_sight(
         tell,
         stills: Mutex::new(asker.stills * whole),
         films: Mutex::new(SIGNS * whole),
-        words: Mutex::new((WORDS * asker.told).max(WORDS_LEAST) - asker.had.words),
+        words: Mutex::new({
+            let part = if asker.story { WORDS } else { WORDS_31 };
+            (part * asker.told).max(WORDS_LEAST) - asker.had.words
+        }),
         pages: Mutex::new(pages_for(asker.told).saturating_sub(asker.had.pages)),
         moving: Mutex::new(MOVING * asker.told - asker.had.moving),
         came: Mutex::default(),
@@ -1237,8 +1250,10 @@ fn by_sight(
             open = sieve.stood(asker, open)?;
             done(&format!("what says the same, {} left", open.len()));
             // Whom it names, sooner than something of the kind.
-            open = sieve.portrayed(asker, open)?;
-            done(&format!("whom they name, {} left", open.len()));
+            if asker.story {
+                open = sieve.portrayed(asker, open)?;
+                done(&format!("whom they name, {} left", open.len()));
+            }
         }
         // Of all that was good and not needed, what says the same. Not before
         // it was looked for anew: two in three of these were wrong.
@@ -1271,7 +1286,9 @@ fn by_sight(
             "footage: {} passages ask for the papers' photographs once more",
             open.len()
         );
-        open = sieve.portrayed(asker, open)?;
+        if asker.story {
+            open = sieve.portrayed(asker, open)?;
+        }
         open = sieve.pictured(asker, open, Sort::Event)?;
     }
     // Nothing is told by words alone as it opens: a paper, though it was
@@ -1292,9 +1309,11 @@ fn by_sight(
     if !open.is_empty() {
         open = sieve.carded(asker, open, Cards::Last)?;
     }
-    let _stage = clock::stage("duyệt cả bài");
-    sieve.over_all(asker)?;
-    done("the whole looked over");
+    if asker.story {
+        let _stage = clock::stage("duyệt cả bài");
+        sieve.over_all(asker)?;
+        done("the whole looked over");
+    }
     let left = *sieve.words.lock().unwrap_or_else(PoisonError::into_inner);
     log::info!(
         "footage: words: {left:.0} s of what they may have is left, of {:.0} s told",
@@ -1973,9 +1992,19 @@ struct Faults {
     /// Of another time that it happened: of no use to what happened, and good
     /// for a thing or a place all the same.
     elsewhen: HashMap<String, HashSet<i32>>,
+    /// Which cut of it was taken for what its name says, and for whom: there
+    /// is to be one at the most.
+    alleged: HashMap<String, (i32, f64)>,
 }
 
 impl Faults {
+    /// Whether the cut from `at` is the only one of `video` that is taken for
+    /// what its name says.
+    fn alone(&mut self, video: &str, id: i32, at: f64) -> bool {
+        let first = (self.alleged.entry(video.to_owned())).or_insert((id, at));
+        first.0 == id && (first.1 - at).abs() < 0.1
+    }
+
     fn told(&mut self, id: i32, video: &str, spoilt: bool, elsewhen: bool) {
         for (is, by) in [(spoilt, &mut self.spoilt), (elsewhen, &mut self.elsewhen)] {
             if is && by.entry(video.to_owned()).or_default().insert(id) {
@@ -3249,7 +3278,7 @@ impl Sieve<'_> {
         let waiting = Mutex::new(waiting);
         let lacking = Mutex::new(Vec::new());
         let cores = std::thread::available_parallelism().map_or(4, usize::from);
-        let count = lots_at_once(bought(asker), cores);
+        let count = lots_at_once(asker.story && bought(asker), cores);
         let ends: Vec<(Result<(), Failed>, Vec<String>)> = std::thread::scope(|scope| {
             let hands: Vec<_> = (0..count)
                 .map(|_| {
@@ -4895,7 +4924,8 @@ impl Sieve<'_> {
                                 chosen.at = span.0;
                             }
                             let task = &few[*nth].open.task;
-                            let pictures = frames(&path, !few[*nth].offered[*at].still());
+                            let still = few[*nth].offered[*at].still();
+                            let pictures = frames(&path, asker.story && !still);
                             let all: Vec<_> = pictures.iter().map(|(_, frame)| frame).collect();
                             if !few[*nth].offered[*at].still() && look::narrow(&all) {
                                 log::info!(
@@ -5031,6 +5061,25 @@ impl Sieve<'_> {
                             one.again = true;
                             said.logo = None;
                             said.seen.push_str(", framed as it was: a head was cut off");
+                        } else if said.headless && !asker.story {
+                            // So it was filmed: another moment of it. Wrong in
+                            // other ways as well it is not nearly right.
+                            said.nearly |= said.ok;
+                            said.ok = false;
+                            said.seen.push_str(", a head is cut off");
+                        }
+                        if said.ok
+                            && said.belied
+                            && let Shot::Tube(chosen) = &one.offered[place.1].shot
+                            && !chosen.still()
+                            && !(self.faults.lock())
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .alone(&chosen.details.video.id, one.open.task.id, chosen.at)
+                        {
+                            said.ok = false;
+                            said.nearly = true;
+                            said.seen
+                                .push_str(", one by the name of this video alone is laid already");
                         }
                         // Words somebody put along its side are cut away. Where
                         // a head would go with them another moment of the video
@@ -6093,7 +6142,12 @@ fn looked_over(
     brief: &str,
     scenes: &[(gemini::Needed, Sheet)],
 ) -> Result<Vec<Option<gemini::Verdict>>, gemini::Trouble> {
-    let said = gemini::checked(&asker.gemini, brief, scenes, &asker.stop);
+    let checked = if asker.story {
+        gemini::checked
+    } else {
+        gemini::v31::checked
+    };
+    let said = checked(&asker.gemini, brief, scenes, &asker.stop);
     if let (Some(folder), Ok(said)) = (&asker.looks, &said)
         && let Err(why) = kept_looks(folder, scenes, said)
     {
@@ -7336,6 +7390,9 @@ mod tests {
         faults.told(3, "b", false, true);
         assert!(faults.bars("b", Sort::Event) && !faults.bars("b", Sort::Place));
         assert!(!faults.bars("c", Sort::Event));
+        // By its name alone: one scene, which may be looked at once more.
+        assert!(faults.alone("d", 1, 12.0) && faults.alone("d", 1, 12.0));
+        assert!(!faults.alone("d", 2, 40.0) && !faults.alone("d", 1, 40.0));
     }
 
     #[test]

@@ -37,6 +37,7 @@ Mỗi lần dựng phải có một dòng mới. Dòng trước còn "Chờ đo"
 | 37 | Nút Tiếp tục, tách hàng tải và hàng vẽ, chữ động, bản sao dự án mỗi 10 phút | Không đo: gộp vào bản 39 |
 | 38 | "36A - Nhánh riêng", bản đo tốc độ của chat khác, mã bản 36 (nhánh `claude/bold-cray-mihiv2`) | Không đo ở đây: chỉ để đo tốc độ, chat đó giữ kết quả |
 | 39 | Chia bài theo chuyện, mỗi khối ba mức hình A/B/C, có công tắc về cách cũ; Claude soát bài và app tự sửa; bảng tổng kết giờ; báo khi chưa bật Gemini (xem dưới) | 19 đoạn, khoảng 26 phút, 1,25 triệu token: 6 dùng được ngay (32 %), 10 nên sửa, 3 nên thay. **Kém nhất từ trước tới nay, không dùng làm bản chính**. Khối dài tới 28 giây mà chỉ có một hình |
+| 40 | Giao diện và chức năng bản 39, luật chọn cảnh của bản 31 làm mặc định; chia bài theo chuyện còn trong cài đặt nhưng tắt sẵn (xem dưới) | Chờ đo trên bài thật. Mong quanh 60 %, 32 đến 38 đoạn; dưới 55 % là chưa về được bản 31 |
 
 ## Dựng file cài nhanh hơn (dùng từ bản 27)
 
@@ -46,6 +47,18 @@ Mỗi lần dựng phải có một dòng mới. Dòng trước còn "Chờ đo"
 - Lượt đầu tiên trên `main` chưa có gì lưu sẵn nên vẫn chừng 31 phút. Đổi `src/patches` hay `Cargo.lock` cũng vậy.
 
 Việc chưa làm của mọi bản: xem `CAN-LAM.md`.
+
+## Bản 40: về lại bản 31
+
+Người dùng chốt ngày 31/12/2026: lấy bản 31 làm gốc, giữ giao diện và chức năng bản 39, có chữ động và tách hàng tải với hàng vẽ, bỏ cách lấy cảnh họp báo của bản 39.
+Làm theo **mã thật** của bản 31 (thẻ `v0.2.14-audio-31`), so từng hàm, không theo mô tả như bản 35.
+
+- **Về đúng bản 31** (`Asker::story` sai): câu hỏi và luật duyệt cảnh đã cắt (`gemini/v31.rs`, chép nguyên), loại cảnh cắt mất đầu, mỗi video chỉ được một cảnh dựa vào tên, trần tấm chữ 10 %,
+  mỗi lúc hai lô, ba khung chia đều, không có vòng tìm theo tên người và vòng duyệt cả bài cuối. Câu tả hình cho câu phủ định và câu trừu tượng cũng lấy lại.
+- **Giữ của bản sau 31**: AI mạnh đọc và tách kịch bản, TinyASR, trang báo cho đoạn mở đầu dài tới 24 giây (nửa sau là ảnh), khâu cắt tránh khung đen và mẩu cảnh lạc, chữ động, nút Tiếp tục,
+  xếp ngay, tách hàng tải và vẽ, Claude soát bài, bảng tổng kết giờ, không gạch chéo cờ hay lãnh đạo Việt Nam.
+- **Cách bản 39** (`footage_by_story`): tắt sẵn, kể cả với người đang dùng bản 39. Dự án đã chia theo cách đó thì vẫn làm nốt theo cách đó.
+- Nhật ký có dòng `chosen for as version 31 did` để biết bài chạy cách nào.
 
 ## Bản 39: chia bài theo chuyện
 

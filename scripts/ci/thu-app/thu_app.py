@@ -580,21 +580,22 @@ def main():
         results(where, cutter)
         text = read(newest(logs))
         journal(text)
-        by_story(text, read(out / "gemini-gia.log"), data)
+        check("chosen for as version 31 did" in text and "block 1 (" not in text, "mặc định: chia bài và chọn cảnh theo cách bản 31")
+        kept_looks(data)
         check("words bottom 14 %" in text, "đọc ra dải chữ người khác chèn lên hình để cắt đi")
         check(re.search(r"tell the same story", text), "tìm được video của kênh khác kể cùng chuyện")
         told = re.search(r"(\d+) of (\d+) passages are told in (\d+) videos too", text)
         check(told and int(told[1]) > 0, f"so ý với phụ đề của họ: {told[0] if told else 'không có'}")
 
-        say("làm bài thứ hai cùng chủ đề, chia bài theo cách cũ: video đã xem thì không xem lại")
+        say("làm bài thứ hai cùng chủ đề, tích chia bài theo chuyện: video đã xem thì không xem lại")
         kept = json.loads(read(config / "settings.json"))
-        (config / "settings.json").write_text(json.dumps({**kept, "footageOldWay": True}), encoding="utf-8")
+        (config / "settings.json").write_text(json.dumps({**kept, "footageByStory": True}), encoding="utf-8")
         before = read(out / "gemini-gia.log").count("WATCH")
         again = work / "bai-hai"
         project(again)
-        if run(screen, exe, again, out, logs, said.minutes, "-bai-hai", first="TOPICS"):
+        if run(screen, exe, again, out, logs, said.minutes, "-bai-hai", first="CUT"):
             text = read(newest(logs))
-            check("block 1 (" not in text, "bỏ tích cách mới thì chia bài như cũ")
+            by_story(text, read(out / "gemini-gia.log"), data)
             known = re.findall(r"(\d+) of \d+ videos known from before", text)
             more = read(out / "gemini-gia.log").count("WATCH") - before
             # Nothing is known where nothing had to be watched: the libraries
@@ -677,11 +678,16 @@ def by_story(text, asked, data):
     check(blocks >= 3, f"chia bài theo chuyện: {blocks} khối")
     check("it was cut wrong" in text and len(re.findall(r"\bCUT\b", asked)) >= 2, "AI chia thiếu đoạn cuối thì hỏi lại một lần")
     check("cut at its sentences, as before" not in text, "không phải quay về cách chia cũ")
-    check(re.search(r"step [AB]\b", text), "cảnh được soát theo mức hình")
+    check("chosen for by story" in text and re.search(r"step [AB]\b", text), "cảnh được soát theo mức hình")
+    check(any(one["block"] for one in kept_looks(data)), "hình đã soát có ghi mức A/B/C để chấm lại")
+
+
+def kept_looks(data):
+    """What was looked over last, with its pictures."""
     kept = sorted((data / "soat-hinh").glob("*/soat.jsonl"))
     lines = [json.loads(line) for line in read(kept[-1]).splitlines()] if kept else []
     check(lines and all((kept[-1].parent / one["picture"]).is_file() for one in lines), f"lưu {len(lines)} hình đã soát, kèm lời chấm")
-    check(any(one["block"] for one in lines), "hình đã soát có ghi mức A/B/C để chấm lại")
+    return lines
 
 
 def hears(exe, work, out):
@@ -755,7 +761,7 @@ def hears(exe, work, out):
         check(all(line["words"] for line in done[0]), "từng từ có giờ riêng")
 
 
-def run(screen, exe, where, out, logs, minutes, name, script=SCRIPT, first="CUT"):
+def run(screen, exe, where, out, logs, minutes, name, script=SCRIPT, first="TOPICS"):
     """Opens the project at `where` and has the script shown in it."""
     env = {"CONCAT_GEMINI_TEST_SERVER": "http://127.0.0.1:8765", "CONCAT_PRESS_TEST_SERVER": "http://127.0.0.1:8770"}
     asked = len(read(out / "gemini-gia.log"))
@@ -1139,10 +1145,7 @@ def bad_day(screen, exe, work, out, logs, config, minutes):
     placed = len(set(re.findall(r"passage (\d+): (?:\S+ at |a library's film|drawn here|a photograph alone|a paper,)", text)))
     mute = len(re.findall(r"gave nothing in \d{2,3} s", text))
     check(count > 30, f"bài có {count} đoạn")
-    # Mute once more, and it would be cut the old way: then this told nothing
-    # of the new one. That it goes back to that is a test of its own.
-    blocks = len(set(re.findall(r"block (\d+) \(", text)))
-    check(blocks > 30 and "cut at its sentences, as before" not in text, f"bài dài vẫn chia theo chuyện: {blocks} khối")
+    check("chosen for as version 31 did" in text, "bài dài đi theo cách bản 31")
     check(mute >= 3, f"shop im {mute} lần")
     refused = text.count("not a bot")
     # The trial's own: a day on which nobody is turned away proves nothing.

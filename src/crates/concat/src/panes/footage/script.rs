@@ -1160,7 +1160,7 @@ impl FootagePane {
                 studio.prefs.save(&studio.host.dirs);
             }
             ScriptMsg::Story(on) => {
-                studio.prefs.footage_old_way = !on;
+                studio.prefs.footage_by_story = on;
                 studio.prefs.save(&studio.host.dirs);
             }
             ScriptMsg::KeepLooks(on) => {
@@ -1338,7 +1338,7 @@ impl FootagePane {
         let stop = Arc::new(AtomicBool::new(false));
         self.script.cutting = Some(Arc::clone(&stop));
         let cut = self.script.cut;
-        let story = !studio.prefs.footage_old_way;
+        let story = studio.prefs.footage_by_story;
         apart(
             move || gemini::split(&keys, &text, story, &stop),
             move |studio, split| {
@@ -1930,6 +1930,7 @@ impl FootagePane {
             told: 0.0,
             whole: self.script.whole.clone(),
             better: false,
+            story: (self.script.passages.iter()).any(|passage| passage.block.is_some()),
             times: (self.shops.values())
                 .flat_map(|shop| &shop.sold)
                 .filter_map(|sold| Some((sold.name.clone(), sold.times?)))
@@ -2497,7 +2498,7 @@ impl FootagePane {
         page.set_only_channels(studio.prefs.keeps_to_channels());
         page.set_reframes(!studio.prefs.footage_whole);
         page.set_slows(!studio.prefs.footage_unslowed);
-        page.set_by_story(!studio.prefs.footage_old_way);
+        page.set_by_story(studio.prefs.footage_by_story);
         page.set_keeps_looks(studio.prefs.footage_looks_kept);
         page.set_stills(stills_of(studio) as i32);
         page.set_credits(self.credits().into());
@@ -2704,6 +2705,9 @@ pub(super) struct Asker {
     /// There are scenes already, and only what is better than those will do:
     /// nothing that is there for want of anything else.
     pub(super) better: bool,
+    /// It was cut by what is to be seen, and is chosen for by those rules; else
+    /// by those of version 31, which did best where it was measured.
+    pub(super) story: bool,
     /// How many tokens one of each model counts as with its shop.
     pub(super) times: HashMap<String, f64>,
     pub(super) had: Had,
