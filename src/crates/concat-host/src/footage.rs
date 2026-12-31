@@ -440,6 +440,17 @@ fn builds() -> Option<(&'static str, &'static str)> {
     }
 }
 
+/// yt-dlp as it comes unpacked, for the systems it is had so for: the one
+/// file unpacks itself anew each time it is run, and it is run two hundred
+/// times for a narration.
+fn unpacked_build() -> Option<&'static str> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", "x86_64") => Some("yt-dlp_win.zip"),
+        ("windows", "aarch64") => Some("yt-dlp_win_arm64.zip"),
+        _ => None,
+    }
+}
+
 /// The two programs that ask YouTube.
 #[derive(Clone, Debug)]
 pub struct Kit {
@@ -452,11 +463,60 @@ fn kit_in(dirs: &AppDirs) -> (Kit, PathBuf) {
     let suffix = std::env::consts::EXE_SUFFIX;
     (
         Kit {
-            finder: folder.join(format!("yt-dlp{suffix}")),
+            finder: unpacked_in(&folder).unwrap_or_else(|| one_file_in(&folder)),
             deno: folder.join(format!("deno{suffix}")),
         },
         folder,
     )
+}
+
+/// Where yt-dlp is where it is one file.
+fn one_file_in(tools: &Path) -> PathBuf {
+    tools.join(format!("yt-dlp{}", std::env::consts::EXE_SUFFIX))
+}
+
+/// What says which of the folders is the one to be used.
+fn current_in(tools: &Path) -> PathBuf {
+    tools.join("yt-dlp.folder")
+}
+
+/// The folder of the release with `digest`.
+fn folder_of(tools: &Path, digest: &str) -> PathBuf {
+    let short: String = digest.chars().take(16).collect();
+    tools.join(format!("{UNPACKED}{short}"))
+}
+
+/// How the folders yt-dlp is unpacked to begin.
+const UNPACKED: &str = "yt-dlp-";
+
+/// yt-dlp unpacked, where one that ran is here.
+fn unpacked_in(tools: &Path) -> Option<PathBuf> {
+    let digest = std::fs::read_to_string(current_in(tools)).ok()?;
+    let digest = digest.trim();
+    // It is a name of a folder from here on.
+    if digest.len() != 64 || !digest.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let program = folder_of(tools, digest).join(format!("yt-dlp{}", std::env::consts::EXE_SUFFIX));
+    program.is_file().then_some(program)
+}
+
+/// The folders of older releases, and what was left half unpacked, gone. Only
+/// before anybody here was given one: another Concat may be running one, and
+/// that will not be moved, and stays whole.
+fn tidied(tools: &Path) {
+    let current = unpacked_in(tools).and_then(|program| program.parent().map(Path::to_owned));
+    for entry in std::fs::read_dir(tools).into_iter().flatten().flatten() {
+        let path = entry.path();
+        let ours = entry.file_name().to_string_lossy().starts_with(UNPACKED);
+        if !ours || !path.is_dir() || current.as_ref() == Some(&path) {
+            continue;
+        }
+        let gone = path.with_extension("gone");
+        if path == gone || std::fs::rename(&path, &gone).is_ok() {
+            let _ = std::fs::remove_dir_all(&gone);
+        }
+    }
 }
 
 /// Whether both programs are here: the first use of the page fetches some
@@ -483,17 +543,38 @@ pub fn kit(
     let (kit, folder) = kit_in(dirs);
     let (finder, deno) = builds().ok_or_else(|| Trouble::Other("unsupported system".into()))?;
     std::fs::create_dir_all(&folder).map_err(|error| Trouble::Other(error.to_string()))?;
+    static TIDIED: std::sync::Once = std::sync::Once::new();
+    TIDIED.call_once(|| tidied(&folder));
     let looked = folder.join("yt-dlp.sha256");
     let age = (std::fs::metadata(&looked)
         .and_then(|meta| meta.modified())
         .ok())
     .and_then(|at| at.elapsed().ok());
     let stale = renew || age.is_none_or(|age| age > FRESH);
-    if !kit.finder.is_file() || stale {
-        let got = fetch_finder(finder, &kit.finder, &looked, cancel, progress);
+    // One that is one file gives way to one that is unpacked as soon as that
+    // can be had, but where it stands in for the tests.
+    let tried = std::env::var_os("CONCAT_PRESS_TEST_SERVER").is_some();
+    let unpacked = unpacked_build().filter(|_| !tried && !put_off(&folder));
+    let one_file = one_file_in(&folder);
+    let old = unpacked.is_some() && kit.finder == one_file;
+    if !kit.finder.is_file() || stale || old {
+        let had = kit.finder.is_file();
+        let mut got = match unpacked {
+            Some(file) => fetch_unpacked(FINDER, file, &folder, &looked, cancel, progress),
+            None => fetch_one_file(finder, &folder, &looked, cancel, progress),
+        };
+        // It is not for every machine: what guards one may take a part of it.
+        if let Err(why) = &got
+            && unpacked.is_some()
+            && !had
+            && *why != Trouble::Cancelled
+        {
+            log::warn!("footage: yt-dlp would not be had unpacked: {why:?}; the one file, then");
+            got = fetch_one_file(finder, &folder, &looked, cancel, progress);
+        }
         match got {
             Err(Trouble::Cancelled) => return Err(Trouble::Cancelled),
-            Err(trouble) if !kit.finder.is_file() => return Err(trouble),
+            Err(trouble) if !had => return Err(trouble),
             Err(trouble) => {
                 log::warn!(
                     "footage: could not look for a newer yt-dlp: {trouble:?}; the one here stays"
@@ -505,7 +586,7 @@ pub fn kit(
     if !kit.deno.is_file() {
         fetch_deno(deno, &kit.deno, cancel, progress)?;
     }
-    Ok(kit)
+    Ok(kit_in(dirs).0)
 }
 
 const FINDER: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
@@ -550,6 +631,133 @@ fn fetch_finder(
         log::info!("footage: yt-dlp fetched · {digest}");
     }
     std::fs::write(looked, &digest).map_err(|error| Trouble::Other(error.to_string()))
+}
+
+/// yt-dlp in one file, and that is the one to be used from then on.
+fn fetch_one_file(
+    file: &str,
+    tools: &Path,
+    looked: &Path,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<(), Trouble> {
+    fetch_finder(file, &one_file_in(tools), looked, cancel, progress)?;
+    let _ = std::fs::remove_file(current_in(tools));
+    Ok(())
+}
+
+/// What says that it would not be had unpacked, and when: it is not tried
+/// again each time something is looked for.
+fn put_off_in(tools: &Path) -> PathBuf {
+    tools.join("yt-dlp.put-off")
+}
+
+fn put_off(tools: &Path) -> bool {
+    (std::fs::metadata(put_off_in(tools))
+        .and_then(|meta| meta.modified())
+        .ok())
+    .and_then(|at| at.elapsed().ok())
+    .is_some_and(|age| age < FRESH)
+}
+
+/// The release at `from` in `file`, a zip, unpacked to a folder of its own
+/// beside the one in use, which nobody is given before it ran here.
+fn fetch_unpacked(
+    from: &str,
+    file: &str,
+    tools: &Path,
+    looked: &Path,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<(), Trouble> {
+    let other = |error: std::io::Error| Trouble::Other(error.to_string());
+    let list = asked(&format!("{from}/SHA2-256SUMS"))?;
+    let digest = digest_of(&list, file)
+        .ok_or_else(|| Trouble::Other(format!("no digest for {file} in yt-dlp's release")))?;
+    let folder = folder_of(tools, &digest);
+    let here = unpacked_in(tools).is_some_and(|program| program.starts_with(&folder));
+    if !here {
+        let partial = tools.join(format!("{file}.part"));
+        // A partial of an older release would only spoil this one.
+        let _ = std::fs::remove_file(&partial);
+        let done = (|| {
+            crate::models::download(&format!("{from}/{file}"), &partial, 0, cancel, progress)?;
+            crate::models::verify(&partial, &digest).map_err(Trouble::Other)?;
+            let bytes = std::fs::read(&partial).map_err(other)?;
+            unpacked_to(&bytes, tools, &folder, cancel)
+        })();
+        let _ = std::fs::remove_file(&partial);
+        if let Err(why) = done {
+            if !matches!(why, Trouble::Cancelled | Trouble::Offline(_)) {
+                let _ = std::fs::write(put_off_in(tools), "");
+            }
+            return Err(why);
+        }
+        // In one go: whoever reads it finds the one before, or this one.
+        let fresh = current_in(tools).with_extension("part");
+        std::fs::write(&fresh, &digest).map_err(other)?;
+        std::fs::rename(&fresh, current_in(tools)).map_err(other)?;
+        log::info!("footage: yt-dlp fetched and unpacked · {digest}");
+    }
+    std::fs::write(looked, &digest).map_err(other)
+}
+
+/// `zip` unpacked to `folder`, which is there only once all of it is and
+/// yt-dlp says from it which it is.
+fn unpacked_to(
+    zip: &[u8],
+    tools: &Path,
+    folder: &Path,
+    cancel: &AtomicBool,
+) -> Result<(), Trouble> {
+    let other = |error: std::io::Error| Trouble::Other(error.to_string());
+    let suffix = std::env::consts::EXE_SUFFIX;
+    let files =
+        all_unzipped(zip).ok_or_else(|| Trouble::Other("yt-dlp does not read as a zip".into()))?;
+    let fresh = folder.with_extension("part");
+    /// What is half done gone however this ends.
+    struct Half<'a>(&'a Path);
+    impl Drop for Half<'_> {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(self.0);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&fresh);
+    let _half = Half(&fresh);
+    std::fs::create_dir_all(tools).map_err(other)?;
+    for (name, bytes) in files {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Trouble::Cancelled);
+        }
+        let to = fresh.join(name);
+        if let Some(folder) = to.parent() {
+            std::fs::create_dir_all(folder).map_err(other)?;
+        }
+        std::fs::write(&to, bytes).map_err(other)?;
+    }
+    let program = fresh.join(format!("yt-dlp{suffix}"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755));
+    }
+    if !runs(&program, cancel) {
+        return Err(if cancel.load(Ordering::Relaxed) {
+            Trouble::Cancelled
+        } else {
+            Trouble::Other("yt-dlp does not run as it was unpacked".into())
+        });
+    }
+    // One of the same release that did not run, or was not finished.
+    let _ = std::fs::remove_dir_all(folder);
+    // What looks through new programs may hold one a moment longer.
+    for wait in [100, 400, 1500] {
+        if std::fs::rename(&fresh, folder).is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(wait));
+    }
+    std::fs::rename(&fresh, folder).map_err(other)
 }
 
 fn fetch_deno(
@@ -602,8 +810,55 @@ fn in_place(fresh: &Path, to: &Path) -> Result<(), Trouble> {
     std::fs::rename(fresh, to).map_err(|error| Trouble::Other(error.to_string()))
 }
 
-/// The first file of a zip, read by its central directory.
+/// The first file of a zip.
 fn unzipped(zip: &[u8]) -> Option<Vec<u8>> {
+    let entry = entries_of(zip)?.0;
+    entry_at(zip, entry).map(|entry| entry.bytes)
+}
+
+/// Every file of a zip and what it is called. None where one does not read,
+/// or is called something that would put it elsewhere.
+fn all_unzipped(zip: &[u8]) -> Option<Vec<(PathBuf, Vec<u8>)>> {
+    let (mut at, count) = entries_of(zip)?;
+    let mut files = Vec::with_capacity(count);
+    for _ in 0..count {
+        let entry = entry_at(zip, at)?;
+        at = entry.next;
+        if entry.name.ends_with('/') {
+            continue;
+        }
+        let plain = entry.name.split('/').all(|part| {
+            !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', ':', '\0'])
+        });
+        if !plain {
+            return None;
+        }
+        files.push((entry.name.split('/').collect(), entry.bytes));
+    }
+    Some(files)
+}
+
+/// Where the list of a zip's files begins, and how many there are.
+fn entries_of(zip: &[u8]) -> Option<(usize, usize)> {
+    let end = zip.len().checked_sub(22)?;
+    let end = (end.saturating_sub(0xffff)..=end)
+        .rev()
+        .find(|at| zip[*at..].starts_with(b"PK\x05\x06"))?;
+    let count = u16::from_le_bytes(zip.get(end + 10..end + 12)?.try_into().ok()?);
+    let entry = u32::from_le_bytes(zip.get(end + 16..end + 20)?.try_into().ok()?);
+    Some((entry as usize, usize::from(count)))
+}
+
+/// A file of a zip.
+struct Entry {
+    name: String,
+    bytes: Vec<u8>,
+    /// Where the next one is told of.
+    next: usize,
+}
+
+/// The file of a zip that is told of at `entry`.
+fn entry_at(zip: &[u8], entry: usize) -> Option<Entry> {
     let half = |at: usize| {
         let bytes = zip.get(at..at + 2)?;
         Some(u16::from_le_bytes(bytes.try_into().ok()?) as usize)
@@ -612,11 +867,6 @@ fn unzipped(zip: &[u8]) -> Option<Vec<u8>> {
         let bytes = zip.get(at..at + 4)?;
         Some(u32::from_le_bytes(bytes.try_into().ok()?) as usize)
     };
-    let end = zip.len().checked_sub(22)?;
-    let end = (end.saturating_sub(0xffff)..=end)
-        .rev()
-        .find(|at| zip[*at..].starts_with(b"PK\x05\x06"))?;
-    let entry = word(end + 16)?;
     zip.get(entry..)?.starts_with(b"PK\x01\x02").then_some(())?;
     let (method, packed, size, local) = (
         half(entry + 10)?,
@@ -637,7 +887,10 @@ fn unzipped(zip: &[u8]) -> Option<Vec<u8>> {
         }
         _ => return None,
     };
-    (bytes.len() == size).then_some(bytes)
+    let named = half(entry + 28)?;
+    let name = String::from_utf8(zip.get(entry + 46..entry + 46 + named)?.to_vec()).ok()?;
+    let next = entry + 46 + named + half(entry + 30)? + half(entry + 32)?;
+    (bytes.len() == size).then_some(Entry { name, bytes, next })
 }
 
 /// FFmpeg's program: beside this one, as the installer puts it, or on the
@@ -826,12 +1079,16 @@ fn runs(finder: &Path, cancel: &AtomicBool) -> bool {
     if let Some(folder) = finder.parent() {
         program.current_dir(folder);
     }
-    let child = program
+    program
         .args(["--ignore-config", "--version"])
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn();
-    let Ok(mut child) = child else {
+        .stderr(Stdio::null());
+    // One that was only just written may be held a moment longer.
+    let child = (0..5).find_map(|nth| {
+        std::thread::sleep(Duration::from_millis(nth * 100));
+        program.spawn().ok()
+    });
+    let Some(mut child) = child else {
         return false;
     };
     let begun = Instant::now();
@@ -2690,6 +2947,153 @@ fn run_cutter(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A zip of `files`, nothing in it made smaller.
+    fn zipped(files: &[(&str, &[u8])]) -> Vec<u8> {
+        let half = |n: usize| (n as u16).to_le_bytes();
+        let word = |n: usize| (n as u32).to_le_bytes();
+        let (mut all, mut list) = (Vec::new(), Vec::new());
+        for (name, bytes) in files {
+            let at = all.len();
+            all.extend(b"PK\x03\x04");
+            all.extend([0; 14]);
+            all.extend([word(bytes.len()), word(bytes.len())].concat());
+            all.extend([half(name.len()), half(0)].concat());
+            all.extend(name.as_bytes());
+            all.extend(*bytes);
+            list.extend(b"PK\x01\x02");
+            list.extend([0; 16]);
+            list.extend([word(bytes.len()), word(bytes.len())].concat());
+            list.extend(half(name.len()));
+            list.extend([0; 12]);
+            list.extend(word(at));
+            list.extend(name.as_bytes());
+        }
+        let (from, size) = (all.len(), list.len());
+        all.extend(list);
+        all.extend(b"PK\x05\x06\0\0\0\0");
+        all.extend([half(files.len()), half(files.len())].concat());
+        all.extend([word(size), word(from)].concat());
+        all.extend(half(0));
+        all
+    }
+
+    #[test]
+    fn a_whole_zip_is_unpacked_and_nothing_goes_elsewhere() {
+        let zip = zipped(&[
+            ("a.exe", b"one"),
+            ("_internal/", b""),
+            ("_internal/b/c.pyd", b""),
+        ]);
+        let files = all_unzipped(&zip).expect("reads");
+        let names: Vec<&Path> = files.iter().map(|(name, _)| name.as_path()).collect();
+        assert_eq!(names, [Path::new("a.exe"), Path::new("_internal/b/c.pyd")]);
+        assert_eq!(unzipped(&zip).expect("the first"), b"one");
+        for bad in ["../a", "/a", "a/../../b", "C:/a", "a\\..\\b", "a//b"] {
+            assert!(
+                all_unzipped(&zipped(&[("ok", b""), (bad, b"x")])).is_none(),
+                "{bad}"
+            );
+        }
+        assert!(all_unzipped(&zip[..zip.len() - 30]).is_none(), "cut off");
+    }
+
+    /// Answers `answers` one after another, whatever is asked for.
+    #[cfg(unix)]
+    fn gives(answers: Vec<Vec<u8>>) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("binds");
+        let at = format!("http://{}", listener.local_addr().expect("an address"));
+        std::thread::spawn(move || {
+            for body in answers {
+                let (mut stream, _) = listener.accept().expect("a caller");
+                let mut lines = BufReader::new(stream.try_clone().expect("a copy")).lines();
+                while lines
+                    .next()
+                    .is_some_and(|line| line.is_ok_and(|line| !line.is_empty()))
+                {}
+                let head = format!(
+                    "HTTP/1.1 200 X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = std::io::Write::write_all(&mut stream, &[head.as_bytes(), &body].concat());
+            }
+        });
+        at
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn yt_dlp_unpacked_is_used_only_once_it_ran_and_a_bad_one_leaves_the_old() {
+        use sha2::{Digest, Sha256};
+        let root = std::env::temp_dir().join(format!("công cụ của tôi {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let tools = root.join("tools");
+        std::fs::create_dir_all(&tools).expect("made");
+        let looked = tools.join("yt-dlp.sha256");
+        let release = |code: u8| {
+            let program = format!("#!/bin/sh\ntest -f _internal/base || exit 9\nexit {code}\n");
+            zipped(&[("yt-dlp", program.as_bytes()), ("_internal/base", b"x")])
+        };
+        let list = |zip: &[u8]| {
+            let digest: String = (Sha256::digest(zip).iter())
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            format!("{digest}  yt-dlp_win.zip\n").into_bytes()
+        };
+        let no = AtomicBool::new(false);
+        let fetch =
+            |at: &str| fetch_unpacked(at, "yt-dlp_win.zip", &tools, &looked, &no, &mut |_, _| {});
+        // One in one file is here, as it is with whoever had Concat before.
+        std::fs::write(one_file_in(&tools), "old").expect("written");
+        assert_eq!(unpacked_in(&tools), None);
+
+        let good = release(0);
+        fetch(&gives(vec![list(&good), good.clone()])).expect("fetched");
+        let first = unpacked_in(&tools).expect("unpacked");
+        assert!(first.is_file() && first.with_file_name("_internal").join("base").is_file());
+        assert_eq!(
+            kit_in(&AppDirs::under(&root)).0.finder.file_name(),
+            first.file_name()
+        );
+        // The same release again: only the list is asked for.
+        fetch(&gives(vec![list(&good)])).expect("the same");
+
+        // Not what its digest says, cut off, or one that does not run.
+        let bad = release(3);
+        let half = zipped(&[("yt-dlp", b"x")])[..20].to_vec();
+        for (list, zip) in [
+            (list(&bad), good.clone()),
+            (list(&half), half.clone()),
+            (list(&bad), bad.clone()),
+        ] {
+            assert!(fetch(&gives(vec![list, zip])).is_err());
+            assert_eq!(
+                unpacked_in(&tools).as_ref(),
+                Some(&first),
+                "the old one stays"
+            );
+        }
+        assert!(put_off(&tools));
+        // Nobody there.
+        assert!(fetch("http://127.0.0.1:9").is_err());
+        assert!(first.is_file());
+
+        // A newer one, while somebody has the old one: that stays until the
+        // next time Concat is opened.
+        let newer = zipped(&[
+            ("yt-dlp", b"#!/bin/sh\nexit 0\n"),
+            ("_internal/base", b"newer"),
+        ]);
+        fetch(&gives(vec![list(&newer), newer.clone()])).expect("fetched");
+        let second = unpacked_in(&tools).expect("unpacked");
+        assert!(second != first && first.is_file());
+        tidied(&tools);
+        assert!(second.is_file() && !first.exists() && one_file_in(&tools).is_file());
+        let left = std::fs::read_dir(&tools).expect("read").flatten();
+        let folders = left.filter(|entry| entry.path().is_dir()).count();
+        assert_eq!(folders, 1, "nothing half done is left");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn one_film_that_will_not_be_cut_does_not_cost_the_card() {
