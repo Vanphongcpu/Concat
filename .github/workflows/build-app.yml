@@ -130,6 +130,13 @@ permissions:
   actions: read
 
 jobs:
+  # The code's own tests, and that the ledgers in docs are kept: beside the
+  # build, so it is no longer for it, and nothing is published without it.
+  kiem:
+    uses: ./.github/workflows/kiem-tra.yml
+    with:
+      ref: ${{ inputs.ref }}
+
   app:
     name: ${{ matrix.platform }}-${{ matrix.arch }}
     strategy:
@@ -1241,7 +1248,7 @@ jobs:
   # are over, marked as such. The Version page offers no pre-release.
   early:
     name: bản thử sớm
-    needs: app
+    needs: [app, kiem]
     if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -1259,11 +1266,11 @@ jobs:
           gh release create "$tag" stage/*-setup.exe stage/*.msi \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "HBHStudio ${VERSION} (bản thử ${GITHUB_RUN_NUMBER})" \
-            --notes "Bản thử sớm, chưa qua hết các bài kiểm tra. Bản chính thức sẽ có ở trang này sau."
+            --notes "Bản thử sớm: đã qua kiểm tra mã, chưa qua bài cài và chạy thử trên Windows. Bản chính thức sẽ có ở trang này sau."
 
   release:
     name: phát hành
-    needs: [app, thu]
+    needs: [app, thu, kiem]
     if: github.event_name != 'workflow_call' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15

@@ -1,0 +1,98 @@
+name: Kiểm tra
+
+# Những gì phải đạt trước khi có file cài, kể cả bản thử. build-app.yml gọi
+# tệp này; hỏng một phần thì không phát hành gì.
+#
+# Đẩy mã lên nhánh claude/** thì phần kiểm tra mã cũng chạy, để biết sớm. Sổ
+# thì chỉ soát lúc dựng app: đang làm dở chưa cần đủ.
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["src/**", "scripts/ci/**", ".github/workflows/kiem-tra.yml"]
+  workflow_call:
+    inputs:
+      ref:
+        description: The ref to check, when it is not the one this runs on
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # Debug info is most of what a test build writes, and nothing here reads it.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  GGML_NATIVE: "OFF"
+  ORT_VERSION: 1.28.0
+
+jobs:
+  so:
+    name: soát sổ và chữ
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          # The ledgers are held against the last build's tag.
+          fetch-depth: 0
+      - name: Bài kiểm của phép soát
+        run: python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+      - name: Chữ trong app
+        run: python3 scripts/locales.py --check
+      - name: Sổ lỗi và sổ tiến độ
+        if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+        run: python3 scripts/ci/soat_so.py
+
+  ma:
+    name: kiểm tra mã
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+      - name: The pinned toolchain
+        id: toolchain
+        run: echo "channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' src/rust-toolchain.toml)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master (v1), 2026-10-09
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+      # As build-app.yml's Linux steps have them.
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libgl1-mesa-dev \
+            libgtk-3-dev libasound2-dev libclang-dev cmake libxkbcommon-x11-0
+      - name: FFmpeg and ONNX Runtime
+        run: |
+          set -euo pipefail
+          scripts/ci/fetch.sh ffmpeg-linux64 ffmpeg.tar.xz
+          mkdir -p ffmpeg-dev
+          tar -xf ffmpeg.tar.xz -C ffmpeg-dev --strip-components=1
+          stem="onnxruntime-linux-x64-$ORT_VERSION"
+          scripts/ci/onnxruntime.sh linux-x64
+          ln -sf "libonnxruntime.so.$ORT_VERSION" "$stem/lib/libonnxruntime.so"
+          {
+            echo "FFMPEG_DIR=$PWD/ffmpeg-dev"
+            echo "LD_LIBRARY_PATH=$PWD/ffmpeg-dev/lib:$PWD/$stem/lib"
+            echo "ORT_LIB_LOCATION=$PWD/$stem/lib"
+            echo "ORT_PREFER_DYNAMIC_LINK=1"
+          } >> "$GITHUB_ENV"
+          # The ffmpeg the app ships. Without one the tests that cut a film
+          # pass over themselves in silence, and are taken for passed.
+          echo "$PWD/ffmpeg-dev/bin" >> "$GITHUB_PATH"
+      - name: Kiểm tra mã (phần lõi)
+        working-directory: src
+        run: cargo test --locked --no-fail-fast -p concat-host -p concat-doc -p concat-speech
+      # By itself: compiling it takes more than 8 GB, and the machine has 16.
+      # Beside anything as large, or as a library and as its tests at once,
+      # the compiler is killed.
+      - name: Kiểm tra mã (phần app)
+        if: ${{ !cancelled() }}
+        working-directory: src
+        run: cargo test --locked --no-fail-fast -p concat --lib

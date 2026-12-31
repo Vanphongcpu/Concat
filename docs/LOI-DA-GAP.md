@@ -1,18 +1,17 @@
 # Lỗi đã gặp ở Kho cảnh, đừng lặp lại
 
-## HBHStudio GPT trước lần dựng đầu
-
-Kho mới chưa có bản GPT để thử cài đè. Lần đầu cài lại cùng bộ cài và kiểm tra dữ liệu còn nguyên. Từ lần sau phải tải bản GPT đã phát hành và kiểm tra tệp chương trình thay đổi. Lỗi truy cập GitHub phải làm bài thử thất bại.
-
 **Đọc tệp này trước khi sửa phần tìm cảnh theo kịch bản.** Mỗi lần gặp lỗi mới: ghi thêm
 một mục (thấy gì, vì sao, đã sửa thế nào, lần sau tránh gì). Tiến độ từng bản ở
 [TIEN-DO.md](TIEN-DO.md).
 
-Kho GPT riêng tư, vẫn giữ nguyên quy tắc: không ghi khóa, tên máy, đường dẫn máy hay nội dung riêng của ai vào đây.
+Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội dung riêng của ai vào đây.
 
 ## Soát trước mỗi lần dựng
 
-Chưa đủ các ô này thì chưa đẩy lên `main`.
+Áp dụng cho **mọi lần dựng**, kể cả bản thử dựng từ nhánh. Chưa đủ các ô này thì chưa dựng và chưa đẩy lên `main`.
+Soát xong thì ghi một đoạn "Bản N (ngày/tháng/năm): ..." ngay dưới đây: đạt gì, chưa thử gì. Thiếu đoạn này GitHub không cho ra file cài (`scripts/ci/soat_so.py`).
+
+Bản 37 chưa có kết quả soát trong kho: chat làm bản 37 cần bổ sung.
 
 Bản 35 (30/12/2026): kiểm tra mã 386 + 84 + 344 + 119 (nghe giọng) đạt; bài thử thường đạt hết (85 mục, có nghe TinyASR trong thư mục có dấu, cả khi giả làm máy không có AVX-512);
 bài 80 đoạn với shop im, rớt dây và YouTube chặn đạt hết, 80/80 đoạn có cảnh, 28,4 phút (76 % tấm chữ vì kho giả ít hình). 13 bài kiểm của các phần bản 34 đã bỏ thì bỏ hoặc thay theo.
@@ -40,6 +39,8 @@ Bản 28 (29/12/2026): đủ các ô. Kiểm tra mã 313 + 84 + 354 đạt; bài
 - [ ] Câu hỏi gửi AI không bắt viết quá dài; đã thử với bài trên 30 đoạn.
 - [ ] App không tự dùng model ngoài những model đã nói rõ trong phần cài đặt.
 - [ ] Chạy trọn bài thử với đúng mã sắp dựng, đạt hết.
+- [ ] Bản này chỉ có một thay đổi chính về cách chọn hình; đã ghi trước mong con số nào tốt lên.
+- [ ] Bản trước đã đo trên bài thật, hoặc ghi rõ "Không đo: lý do". Kém mốc bản 28 (61 % đoạn dùng được ngay) thì đã bàn với người dùng việc quay lại.
 - [ ] `CAN-LAM.md`: việc đã làm được đánh dấu `[x]` kèm số bản, việc vừa bàn mà chưa làm đã có dòng, không việc nào mất.
 - [ ] TIEN-DO.md có dòng cho bản mới và kết quả đo thật của bản trước.
 
@@ -372,3 +373,10 @@ Thêm nhiều luật chặt một lúc mà không đo riêng từng luật thì 
 - Bài thử ở máy cần FFmpeg có `libopenh264` đứng đầu PATH và có `xclip`, nếu không sẽ báo hỏng nhầm.
 - `cargo fmt` hay đụng tệp không liên quan: trả lại trước khi ghi.
 - Máy dựng 15 GB: dựng crate `concat` với `-j2`, một lệnh một lúc; nhiều hơn thì hết bộ nhớ và rustc bị ngắt (SIGKILL).
+
+## Cách làm việc
+
+- (Bản 35 đến 37) Bản 36 và 37 dựng xong mà sổ tiến độ vẫn dừng ở bản 35; bản 37 gộp bốn việc, sửa 37 tệp, không ghi dòng nào vào sổ. Vì sao: danh sách soát chỉ buộc khi đẩy lên
+  `main`, mà bản thử dựng từ nhánh; GitHub cũng không chạy kiểm tra mã. Nay `kiem-tra.yml` chạy ở mọi lần dựng, hỏng thì không có file cài. Kiểm tra: `scripts/ci/test_soat_so.py`.
+- Chat mới mở từ `main` tưởng bản mới nhất là 31, trong khi nhánh `claude/ban-21` đã tới 36. Phải xem nhánh mới nhất trước khi nói đang ở bản nào.
+- Phần ghi chú của một kho khác lẫn vào sổ, nói kho này riêng tư trong khi nó công khai. Chép sổ giữa hai kho thì đọc lại từng dòng.

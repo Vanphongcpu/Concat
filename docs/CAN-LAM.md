@@ -1,9 +1,11 @@
 # Việc cần làm
 
-## HBHStudio GPT trước lần dựng đầu
+## Cách làm việc (chốt 31/12/2026)
 
-- [ ] Chạy đủ bài thử trên mã GPT, kiểm tra cài và gỡ cạnh HBHStudio 31 trước khi phát hành.
-- [ ] Chỉ bật lại cập nhật khi có cách tải bản riêng an toàn.
+- [x] GitHub chạy kiểm tra mã và soát sổ ở mọi lần dựng, hỏng thì không ra file cài (`kiem-tra.yml`, `soat_so.py`).
+- [ ] Ghi kết quả đo bài thật của bản 35, 36, 37 vào `TIEN-DO.md`; ghi kết quả soát bản 37 vào `LOI-DA-GAP.md`.
+- [ ] Bộ cảnh chuẩn: khoảng 100 cảnh thật kèm lời đọc, người dùng chấm đúng hay sai. Sửa luật chấm cảnh thì chấm lại bộ này và so. Cảnh có bản quyền thì không đưa vào kho công khai này.
+- [ ] Đưa `CLAUDE.md` mới lên `main`, để chat mở từ `main` cũng biết nhánh mới nhất.
 
 ## Bản 34
 

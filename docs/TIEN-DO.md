@@ -5,6 +5,8 @@ cập nhật cả hai tệp.
 
 Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng làm nhảy số.
 
+Mỗi lần dựng phải có một dòng mới. Dòng trước còn "Chờ đo" thì GitHub không cho ra file cài; cố ý không đo thì ghi "Không đo: lý do".
+
 | Bản | Có gì mới | Kết quả với bài thật |
 |---|---|---|
 | 7–9 | Kho cảnh, tìm theo kịch bản, Gemini chia câu | |
@@ -31,6 +33,8 @@ Số bản là số lượt chạy của "Build app", nên lượt hỏng cũng 
 | 33 | Model việc khó tách kịch bản; "Tốt nhất" thì khóa miễn phí tự đứng dự phòng; dán cả danh sách kênh cần tránh một lần; có dòng báo đang chờ duyệt cả bài; bài thử không còn hỏi kho ảnh thật | Không phát hành riêng, gộp vào bản 34 |
 | 34 | Đổi cách chọn cảnh theo yêu cầu của người dùng (xem dưới): mỗi cảnh một hình và câu tìm riêng, giữ ý gốc qua mọi vòng, tấm chữ luôn đứng trên ảnh, tư liệu đúng người, nối cảnh bên cạnh trước khi dùng chữ, hạn thời gian, tìm thêm sau lượt duyệt cả bài | 38 đoạn, khoảng 42 phút, 1,378 triệu token: 17 đoạn dùng được ngay (45 %). **Kém bản 28**, không phát hành chính thức |
 | 35 | Chọn cảnh quay về cách của bản 28; model việc khó quyết các cảnh lưng chừng (50 đến 84 điểm) theo cả hai chiều; ảnh dưới chữ không còn viền đen; thêm 5 kiểu tấm chữ động; nghe giọng Việt bằng TinyASR (Whisper dự phòng, mỗi ngày quét bản mới và hỏi trước); cảnh chắc chắn được xếp xuống ngay (xem dưới) | Chờ đo trên bài thật |
+| 36 | Sửa nhỏ của bản 35: chữ hai tầng dấu không bị cắt phần trên | Chờ đo trên bài thật |
+| 37 | Nút Tiếp tục, tách hàng tải và hàng vẽ, chữ động, bản sao dự án mỗi 10 phút (ghi theo mã và tên lần đẩy; chat làm bản 37 bổ sung chi tiết) | Chờ đo trên bài thật |
 
 ## Dựng file cài nhanh hơn (dùng từ bản 27)
 
