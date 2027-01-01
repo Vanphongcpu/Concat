@@ -7,7 +7,9 @@
 - [ ] Bộ cảnh chuẩn: khoảng 100 cảnh thật kèm lời đọc, người dùng chấm đúng hay sai. Sửa luật chấm cảnh thì chấm lại bộ này và so. Cảnh có bản quyền thì không đưa vào kho công khai này.
 - [ ] Đưa `CLAUDE.md` mới lên `main`, để chat mở từ `main` cũng biết nhánh mới nhất.
 
-## Bản 42 (người dùng yêu cầu 01/01/2027, chờ duyệt danh sách)
+## Bản 42 (người dùng yêu cầu 01/01/2027)
+
+Chi tiết và chỗ trong mã: [BAN-GIAO-42.md](BAN-GIAO-42.md).
 
 Giữ luật chọn cảnh của bản 41. Người dùng xem và nói bài này đăng được.
 
@@ -24,7 +26,9 @@ Giữ luật chọn cảnh của bản 41. Người dùng xem và nói bài này
 
 Người dùng chọn kênh yêu thích vì **an toàn bản quyền** (vẫn lấy bằng tay từ đó), không phải vì hình đẹp: đừng bớt lượt hỏi các kênh này. Bài Cuba bản 41: 80 lượt tìm trong kênh yêu thích, 2 trong 19 cảnh YouTube được dùng; loại nhiều vì "lẫn cảnh" (một video VOV 5 lượt).
 
-Đề nghị, chờ người dùng chốt làm ở 42 hay 43: kênh yêu thích đi trước, thiếu mới ra ngoài; video ghép nhiều cảnh thì cắt đúng một cảnh bên trong thay vì bỏ cả đoạn; báo rõ cảnh nào lấy từ kênh ngoài.
+- [ ] Kênh yêu thích đi trước, thiếu mới ra ngoài
+- [ ] Video ghép nhiều cảnh thì cắt đúng một cảnh bên trong thay vì bỏ cả đoạn
+- [ ] Báo rõ cảnh nào lấy từ kênh ngoài
 
 Để sau bản 42, mỗi bản một thứ: lọc tốt hơn trước khi cắt (bản 41 cắt 114 cảnh, loại 88, trong đó 35 vì trùng hình); phần loại cảnh sai của bản 32; clip bắt ông Maduro bị từ chối nhầm; bộ 100 cảnh chuẩn.
 
