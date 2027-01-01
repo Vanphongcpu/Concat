@@ -37,7 +37,7 @@ Mỗi lần dựng phải có một dòng mới. Dòng trước còn "Chờ đo"
 | 37 | Nút Tiếp tục, tách hàng tải và hàng vẽ, chữ động, bản sao dự án mỗi 10 phút | Không đo: gộp vào bản 39 |
 | 38 | "36A - Nhánh riêng", bản đo tốc độ của chat khác, mã bản 36 (nhánh `claude/bold-cray-mihiv2`) | Không đo ở đây: chỉ để đo tốc độ, chat đó giữ kết quả |
 | 39 | Chia bài theo chuyện, mỗi khối ba mức hình A/B/C, có công tắc về cách cũ; Claude soát bài và app tự sửa; bảng tổng kết giờ; báo khi chưa bật Gemini (xem dưới) | 19 đoạn, khoảng 26 phút, 1,25 triệu token: 6 dùng được ngay (32 %), 10 nên sửa, 3 nên thay. **Kém nhất từ trước tới nay, không dùng làm bản chính**. Khối dài tới 28 giây mà chỉ có một hình |
-| 40 | Giao diện và chức năng bản 39, luật chọn cảnh của bản 31 làm mặc định; chia bài theo chuyện còn trong cài đặt nhưng tắt sẵn (xem dưới) | Chờ đo trên bài thật. Mong quanh 60 %, 32 đến 38 đoạn; dưới 55 % là chưa về được bản 31 |
+| 40 | Giao diện và chức năng bản 39, luật chọn cảnh của bản 31 làm mặc định; chia bài theo chuyện còn trong cài đặt nhưng tắt sẵn (xem dưới) | 30 đoạn, khoảng 36 phút, 2,10 triệu token: 14 dùng được ngay (47 %), 15 nên sửa, 1 nên thay. Tấm chữ 38 %. **Chưa về được bản 31 (60 %), nhưng hai lần đo không cùng điều kiện**: lần đo bản 31 không có Gemini, lần này Gemini xem 71 video và soát một phần cảnh. Phải đo lại với Gemini tắt |
 
 ## Dựng file cài nhanh hơn (dùng từ bản 27)
 

@@ -12,7 +12,9 @@
 - [x] (40) Luật chọn cảnh của bản 31 làm mặc định, giao diện và chức năng bản 39
 - [x] (40) Chữ động, tách hàng tải và hàng vẽ: giữ
 - [x] (40) Bỏ cách lấy cảnh họp báo của bản 39 (người dùng: không cần thiết)
-- [ ] Đo bản 40 bằng đúng bài Cuba, rồi một bài khác
+- [x] (40) Đo bằng bài Cuba, có Gemini: 47 %
+- [ ] Đo lại bản 40 bài Cuba với Gemini tắt, cho giống lần đo bản 31; rồi một bài khác
+- [ ] Dòng nhắc "Chưa bật khóa Google Gemini" của bản 39: nếu tắt Gemini tốt hơn thì bỏ hoặc sửa
 - [ ] Đo xong mới thêm, mỗi bản một thứ: phần loại cảnh sai của bản 32
 - [ ] Lọc tốt hơn trước khi cắt: bản 39 cắt 96 cảnh thì loại 64
 - [ ] Bộ khoảng 100 cảnh thật người dùng đã chấm, để thử luật chấm hình trước khi dựng (đề nghị, chưa chốt)
