@@ -50,6 +50,8 @@ libc = "0.2"
 libc = "0.2"
 
 [dependencies]
+# The time of day where the user is.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # Where the desktop really is: Windows' known folder, which OneDrive may
 # have moved, and the XDG user dirs, which name it in the desktop's own
 # language. New projects default to a folder on it.

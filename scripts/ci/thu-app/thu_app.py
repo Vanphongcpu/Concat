@@ -540,6 +540,9 @@ def main():
     logs = data / "logs"
     work = out.parent / "thu-lam"
     shutil.rmtree(work, ignore_errors=True)
+    # There while the trial has the network gone.
+    os.environ["CONCAT_NETWORK_TEST_FILE"] = str(out.parent / "mat-mang.txt")
+    pathlib.Path(os.environ["CONCAT_NETWORK_TEST_FILE"]).unlink(missing_ok=True)
 
     try:
         say("mở app lần đầu, chưa có cài đặt gì")
@@ -655,8 +658,14 @@ def main():
         say("bài thứ tư: có tấm chữ động, nhìn ảnh qua tên một nơi")
         moves = work / "bai-bon"
         project(moves)
+        out_of_reach(logs)
         if run(screen, exe, moves, out, logs, said.minutes, "-bai-bon", TABLE.replace("\nCả hai bên", "\nỞ Đà Nẵng, cả hai bên"), "PLAN"):
             text = read(newest(logs))
+            check("there is none, and it is waited for" in text and "network: it is back after" in text, "rớt mạng giữa chừng thì chờ, có lại thì làm tiếp")
+            check("would not be cut" not in text and "nothing will do" not in text, "rớt mạng không làm mất cảnh nào")
+            check(re.search(r"all of it done in \d+ s", text), "ghi thời gian làm xong vào nhật ký")
+            told = read(moves / "bao-cao-chon-canh.txt")
+            check(re.search(r"\d\d:\d\d \d\d/\d\d/\d{4}", told), "báo cáo có giờ hoàn thành")
             check(re.search(r"passage \d+: drawn here, Moving\(Place", text), "chọn tấm chữ động")
             check(re.search(r"s of Moving\(Place", text) and "does not move" not in text, "tấm chữ động vẽ được, không rơi về kiểu đứng yên")
             made = next((moves / "footage").glob("Tấm chữ*.mp4"), None)
@@ -681,6 +690,22 @@ def by_story(text, asked, data):
     check("cut at its sentences, as before" not in text, "không phải quay về cách chia cũ")
     check("chosen for by story" in text and re.search(r"step [AB]\b", text), "cảnh được soát theo mức hình")
     check(any(one["block"] for one in kept_looks(data)), "hình đã soát có ghi mức A/B/C để chấm lại")
+
+
+def out_of_reach(logs):
+    """The network goes for half a minute, once the next run has its plan."""
+    sign = pathlib.Path(os.environ["CONCAT_NETWORK_TEST_FILE"])
+    before = set(logs.glob("*.log"))
+
+    def goes():
+        fresh = lambda: "".join(read(one) for one in set(logs.glob("*.log")) - before)
+        if until(lambda: "planned by" in fresh(), 300):
+            sign.write_text("", encoding="utf-8")
+            until(lambda: "it is waited for" in fresh(), 60)
+            time.sleep(30)
+            sign.unlink()
+
+    threading.Thread(target=goes, daemon=True).start()
 
 
 def kept_looks(data):

@@ -674,6 +674,8 @@ pub(super) fn run(
     run: u64,
     tell: &(dyn Fn(ScriptMsg) + Sync),
 ) -> Result<(), Failed> {
+    // A network that is gone for a while does not end it.
+    let _patient = concat_host::gap::patient(&asker.stop);
     let kit = the_kit(&asker.dirs, false, &asker.stop)?;
     asker.kit = Some(kit.clone());
     let stop = Arc::clone(&asker.stop);

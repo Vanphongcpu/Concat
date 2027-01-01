@@ -20,6 +20,7 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use crate::gap::Gap;
 use crate::route::Route;
 
 /// Which roots a connection trusts.
@@ -186,7 +187,22 @@ pub fn post_json(
 
 /// `send` through the proxy named for `url`, and directly when there is
 /// none or it cannot carry the request.
+///
+/// With no network it waits for one, where [`crate::gap::patient`] says so: a
+/// request whose server was not found was never sent.
 fn through(
+    url: &str,
+    send: &dyn Fn(Option<&Route>) -> Result<ureq::Response, ureq::Error>,
+) -> Result<ureq::Response, Box<Failure>> {
+    let gap = |failure: &Box<Failure>| match failure.cause {
+        Cause::Dns => Gap::Name,
+        Cause::Offline | Cause::Reset | Cause::Refused | Cause::Timeout => Gap::Lost,
+        _ => Gap::Not,
+    };
+    crate::gap::over(gap, || through_now(url, send))
+}
+
+fn through_now(
     url: &str,
     send: &dyn Fn(Option<&Route>) -> Result<ureq::Response, ureq::Error>,
 ) -> Result<ureq::Response, Box<Failure>> {

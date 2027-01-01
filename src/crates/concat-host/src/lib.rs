@@ -42,6 +42,7 @@ pub mod export_apart;
 pub mod exam;
 pub mod eye;
 pub mod footage;
+pub mod gap;
 pub mod gemini;
 pub mod jobs;
 pub mod keys;

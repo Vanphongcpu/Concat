@@ -21,6 +21,11 @@ def title(video):
     return names[int(hashlib.md5(video.encode()).hexdigest(), 16) % len(names)]
 
 
+# No network while this file is there, said as on Windows.
+if os.path.exists(os.environ.get("CONCAT_NETWORK_TEST_FILE", "")):
+    print("ERROR: [youtube] x: Unable to download API page: HTTPSConnection(host='www.youtube.com', port=443): "
+          "Failed to resolve 'www.youtube.com' ([Errno 11001] getaddrinfo failed)", file=sys.stderr)
+    sys.exit(1)
 # From some page on everyone is taken for a robot, said as on Windows.
 robot = os.environ.get("CONCAT_THU_ROBOT")
 if robot and "watch?v=" in url:

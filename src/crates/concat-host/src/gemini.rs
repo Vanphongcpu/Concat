@@ -5367,6 +5367,8 @@ fn send_relay(
         &|request| road.opened(request, key),
         &body.to_string(),
     );
+    // No model is slow for that.
+    STOOD.set(STOOD.get() + crate::gap::waited());
     let response = match answer {
         Ok(response) => response,
         Err(failure) => {
@@ -5546,6 +5548,8 @@ fn send(server: &str, from: &Key, model: &str, body: &Value) -> Result<String, T
         &|request| request.set("x-goog-api-key", key.trim()),
         &body,
     );
+    // No model is slow for that.
+    STOOD.set(STOOD.get() + crate::gap::waited());
     let response = match answer {
         Ok(response) => response,
         Err(failure) => {

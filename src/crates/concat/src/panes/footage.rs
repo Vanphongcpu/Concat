@@ -1885,14 +1885,19 @@ fn stock_words(source: Source, trouble: &stock::Trouble) -> Failed {
 
 /// The same for YouTube; none for one that was stopped.
 fn video_words(trouble: &footage::Trouble) -> Failed {
+    words_of("YouTube", trouble)
+}
+
+/// The same of what came from `whom`.
+fn words_of(whom: &str, trouble: &footage::Trouble) -> Failed {
     Some(match trouble {
         footage::Trouble::Cancelled => return None,
         footage::Trouble::Verify => t("footage.verify"),
         footage::Trouble::Unavailable => t("footage.unavailable"),
-        footage::Trouble::Busy => tf("footage.busy", &[&"YouTube"]),
-        footage::Trouble::Offline(why) => tf("footage.offline", &[&"YouTube", why]),
+        footage::Trouble::Busy => tf("footage.busy", &[&whom]),
+        footage::Trouble::Offline(why) => tf("footage.offline", &[&whom, why]),
         footage::Trouble::NoCutter => t("footage.noCutter"),
-        footage::Trouble::Other(why) => tf("footage.failed", &[&"YouTube", why]),
+        footage::Trouble::Other(why) => tf("footage.failed", &[&whom, why]),
     })
 }
 
@@ -1971,11 +1976,13 @@ fn get_scene(
     let once = |details: &Details, tell: &mut dyn FnMut(f32)| {
         // One chosen here is moved into its shot; one marked by hand is
         // where it was marked.
-        if scene.id < 0 {
-            footage::cut_within(dirs, details, span, lines, cancel, tell)
-        } else {
-            footage::cut(dirs, details, span, lines, cancel, tell)
-        }
+        concat_host::gap::over(footage::gap_of, || {
+            if scene.id < 0 {
+                footage::cut_within(dirs, details, span, lines, cancel, &mut *tell)
+            } else {
+                footage::cut(dirs, details, span, lines, cancel, &mut *tell)
+            }
+        })
     };
     let first = if details.fresh() {
         once(details, &mut tell)
@@ -1997,7 +2004,11 @@ fn get_scene(
         }
         other => other,
     }
-    .map_err(|trouble| video_words(&trouble))?;
+    .map_err(|trouble| {
+        // A photograph, or a page, is not YouTube's.
+        let whose = (details.video.still.as_ref()).map_or("YouTube", |_| &details.video.channel);
+        words_of(whose, &trouble)
+    })?;
     let license = if let Some(still) = &details.video.still {
         &still.license
     } else if details.license.is_empty() {

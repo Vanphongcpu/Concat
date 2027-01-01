@@ -270,7 +270,6 @@ export global Footage {
     /// There are keys, and none is to be used.
     in property <bool> keys-off;
     /// There is a key, and none that has a video watched.
-    in property <bool> none-watches;
     in property <bool> by-story;
     callback by-story-picked(on: bool);
     in property <bool> keeps-looks;
@@ -2527,10 +2526,6 @@ component ScriptShelf inherits VerticalLayout {
             text: I18n.t("footage.keysOff");
             color: Theme.danger;
         }
-        if Footage.none-watches: Words {
-            text: I18n.t("footage.noneWatches");
-            color: Theme.danger;
-        }
         if Footage.keys-spent != "": Words { text: Footage.keys-spent; }
         Words {
             text: I18n.t("footage.geminiWarning");
@@ -2566,10 +2561,6 @@ component ScriptShelf inherits VerticalLayout {
                     }
                 }
             }
-        }
-        if Footage.none-watches && !Footage.looking: Words {
-            text: I18n.t("footage.noneWatches");
-            color: Theme.danger;
         }
         if !root.anew: Button {
             block: true;

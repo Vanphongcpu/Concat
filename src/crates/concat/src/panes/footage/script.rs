@@ -475,6 +475,8 @@ pub struct Script {
     auto: Option<(usize, usize)>,
     /// Go on to that once the passages are cut.
     auto_next: bool,
+    /// Since when they are being cut for that.
+    cut_since: Option<Instant>,
     /// The user wants to see what was chosen before it is laid.
     look_first: bool,
     /// What choosing for them is at.
@@ -503,6 +505,25 @@ pub struct Script {
     home: Option<String>,
     /// What was said of the scenes, and what came of that.
     review: mend::Review,
+    /// Since when it is at work on them, and how many seconds it was before:
+    /// of all the times it was gone on with.
+    timed: Option<Instant>,
+    spent: f64,
+    /// All were chosen: once the last is laid it is done.
+    chosen: bool,
+    /// When that was and how long it took, as it is told.
+    done: String,
+}
+
+/// That it was done `at` that time, after `seconds` of work.
+fn done_at(at: &str, seconds: f64) -> String {
+    let whole = seconds.round() as u64;
+    let (hours, minutes) = (whole / 3600, whole % 3600 / 60);
+    if hours > 0 {
+        tf("footage.doneHours", &[&at, &hours, &minutes])
+    } else {
+        tf("footage.doneMinutes", &[&at, &minutes, &(whole % 60)])
+    }
 }
 
 /// Scenes being fetched and laid as each comes, one step to undo for all
@@ -565,6 +586,9 @@ struct Saved {
     laid_on: Option<LaneId>,
     /// What came of its being looked over.
     review: serde_json::Value,
+    /// See [`Script::spent`] and [`Script::done`].
+    spent: f64,
+    done: String,
 }
 
 /// Of what was laid for a passage, by `marks`, what is still there as it was;
@@ -695,6 +719,9 @@ impl FootagePane {
         self.script.voice = saved.voice;
         self.script.whole = serde_json::from_value(saved.whole).ok();
         self.script.laid_on = saved.laid_on;
+        self.script.spent = saved.spent;
+        self.script.note.clone_from(&saved.done);
+        self.script.done = saved.done;
         let document = studio.session.as_ref().map(|session| session.document());
         for (passage, (scenes, spares, item, kept)) in self.script.passages.iter_mut().zip(scenes) {
             let ((unsure, laid, note, asked), (items, theirs), begun) = kept;
@@ -738,7 +765,13 @@ impl FootagePane {
         let Some(project) = &self.script.home else {
             return;
         };
+        let since = self
+            .script
+            .timed
+            .map_or(0.0, |at| at.elapsed().as_secs_f64());
         let saved = Saved {
+            spent: self.script.spent + since,
+            done: self.script.done.clone(),
             text: self.script.text.clone(),
             laid_from: self.script.laid_from,
             by: CUT_BY,
@@ -822,6 +855,8 @@ impl FootagePane {
         self.stop_looking();
         self.stop_laying();
         self.script.passages.clear();
+        self.script.spent = 0.0;
+        self.script.done.clear();
         self.script.laid_from = None;
         self.script.voice = None;
         self.script.whole = None;
@@ -874,7 +909,16 @@ impl FootagePane {
         self.script.running.is_some() || self.script.laying.is_some() || self.script.review_waits()
     }
 
+    /// The clock of the work put down: what it was at is stopped or done.
+    fn untimed(&mut self) {
+        if let Some(since) = self.script.timed.take() {
+            self.script.spent += since.elapsed().as_secs_f64();
+        }
+        self.script.chosen = false;
+    }
+
     fn stop_looking(&mut self) {
+        self.untimed();
         if let Some(stop) = self.script.running.take() {
             stop.store(true, Ordering::Relaxed);
         }
@@ -911,6 +955,7 @@ impl FootagePane {
             ScriptMsg::Auto => {
                 if self.script.passages.is_empty() {
                     self.script.auto_next = true;
+                    self.script.cut_since = Some(Instant::now());
                     self.split(studio);
                 } else {
                     self.auto(studio);
@@ -1340,7 +1385,10 @@ impl FootagePane {
         let cut = self.script.cut;
         let story = studio.prefs.footage_by_story;
         apart(
-            move || gemini::split(&keys, &text, story, &stop),
+            move || {
+                let _patient = concat_host::gap::patient(&stop);
+                gemini::split(&keys, &text, story, &stop)
+            },
             move |studio, split| {
                 let msg = ScriptMsg::Cut(cut, split);
                 studio.handle(Msg::Footage(FootageMsg::Script(msg)));
@@ -1369,7 +1417,10 @@ impl FootagePane {
         self.take_passages(found);
         self.script.note = note;
         self.save_script();
+        let since = self.script.cut_since.take();
         if std::mem::take(&mut self.script.auto_next) {
+            // What it took to cut it is of it as well.
+            self.script.spent = since.map_or(0.0, |at| at.elapsed().as_secs_f64());
             self.auto(studio);
         }
     }
@@ -1380,6 +1431,7 @@ impl FootagePane {
             return;
         };
         self.stop_looking();
+        self.script.timed = Some(Instant::now());
         self.make_way();
         // How long each is said for, by the narration where there is one:
         // that much of a video is looked for.
@@ -1430,6 +1482,10 @@ impl FootagePane {
             });
         }
         if tasks.is_empty() {
+            // Nothing was left to do: done when it was before.
+            if !self.script.done.is_empty() {
+                self.script.timed = None;
+            }
             self.auto_ended(None, studio);
             return;
         }
@@ -1443,6 +1499,7 @@ impl FootagePane {
         });
         // Why the run before stopped is no longer so.
         self.script.note.clear();
+        self.script.done.clear();
         let mut asker = self.asker(dirs, stop, studio);
         asker.tube = true;
         for passage in &self.script.passages {
@@ -1499,6 +1556,7 @@ impl FootagePane {
             passage.early = false;
         }
         if let Some(why) = why {
+            self.untimed();
             self.script.note.clone_from(&why);
             // What was chosen until then is there to work with.
             if !self.script.look_first {
@@ -1534,10 +1592,15 @@ impl FootagePane {
             self.script.note.push(' ');
             self.script.note.push_str(&t("footage.verify"));
         }
+        if !self.script.done.is_empty() {
+            self.script.note.push(' ');
+            self.script.note.push_str(&self.script.done);
+        }
         self.write_report();
         if !self.script.look_first {
             self.lay_waiting(studio);
         }
+        self.script.chosen = true;
         self.laying_over(studio);
     }
 
@@ -1764,6 +1827,17 @@ impl FootagePane {
             );
         }
         if self.script.auto.is_none() && self.script.laying.is_none() {
+            if self.script.chosen && self.script.timed.is_some() {
+                self.untimed();
+                let now = chrono::Local::now().format("%H:%M %d/%m/%Y").to_string();
+                self.script.done = done_at(&now, self.script.spent);
+                log::info!("footage: all of it done in {:.0} s", self.script.spent);
+                self.script.note.push(' ');
+                self.script.note.push_str(&self.script.done);
+                self.write_report();
+                self.save_script();
+                studio.notify(&self.script.done, false);
+            }
             self.all_laid(studio);
         }
     }
@@ -2591,6 +2665,12 @@ fn at_work(
                     while !over.load(Ordering::Relaxed) {
                         std::thread::sleep(Duration::from_millis(500));
                         beat += 1;
+                        if concat_host::gap::waiting() {
+                            if beat % 10 == 0 {
+                                tell(ScriptMsg::Doing(run, t("footage.networkWaited")));
+                            }
+                            continue;
+                        }
                         let long = (held().as_ref())
                             .map(|(what, since)| (what.clone(), since.elapsed().as_secs()))
                             .filter(|(_, seconds)| beat % 10 == 0 && *seconds >= 15);
@@ -3939,6 +4019,14 @@ mod tests {
         let lane = "t1".parse().expect("a lane");
         let id = format!("c{nth}").parse().expect("an item");
         (id, Clip::new(lane, Tick::new(start), len, content))
+    }
+
+    #[test]
+    fn when_it_was_done_and_how_long_it_took_is_told() {
+        let short = done_at("14:35 01/01/2027", 754.4);
+        assert!(short.contains("14:35 01/01/2027") && short.contains("12") && short.contains("34"));
+        let long = done_at("14:35 01/01/2027", 2.0 * 3600.0 + 5.0 * 60.0 + 7.0);
+        assert!(long.contains(" 2 ") && long.contains(" 5 ") && !long.contains(" 7 "));
     }
 
     #[test]

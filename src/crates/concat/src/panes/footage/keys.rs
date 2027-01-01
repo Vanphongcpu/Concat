@@ -443,9 +443,6 @@ impl FootagePane {
         page.set_ai_hard(seller.hard.as_str().into());
         page.set_keys_order(i32::from(studio.prefs.gemini_order.min(2)));
         page.set_keys_off(!held.is_empty() && held.iter().all(|key| key.off));
-        // Only Google's own watch a video: a shop is shown small pictures of it.
-        let on = || held.iter().filter(|key| !key.off);
-        page.set_none_watches(on().next().is_some() && !on().any(|key| key.base.is_empty()));
     }
 }
 

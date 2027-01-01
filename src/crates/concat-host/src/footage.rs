@@ -30,6 +30,7 @@ use concat_core::frame::Frame;
 use serde_json::Value;
 
 use crate::AppDirs;
+use crate::gap::{self, Gap};
 use crate::stock::{encoded, file_name, folder, kept};
 
 /// How long a yt-dlp serves before a newer one is looked for.
@@ -730,6 +731,18 @@ static SHUT: std::sync::Mutex<Shut> = std::sync::Mutex::new(Shut {
     last: None,
 });
 
+/// What a name that is not found comes to: there is no network just now.
+const NO_NETWORK: &str = "getaddrinfo failed";
+
+/// What `trouble` says of the network.
+pub fn gap_of(trouble: &Trouble) -> Gap {
+    match trouble {
+        Trouble::Offline(why) if why == NO_NETWORK || why.contains("resolve") => Gap::Name,
+        Trouble::Offline(_) => Gap::Lost,
+        _ => Gap::Not,
+    }
+}
+
 fn ask(kit: &Kit, args: &[String], cancel: &AtomicBool) -> Result<Value, Trouble> {
     let shut = || {
         SHUT.lock()
@@ -738,7 +751,7 @@ fn ask(kit: &Kit, args: &[String], cancel: &AtomicBool) -> Result<Value, Trouble
     if shut().is(Instant::now()) {
         return Err(Trouble::Verify);
     }
-    let answer = ask_now(kit, args, cancel);
+    let answer = gap::over(gap_of, || ask_now(kit, args, cancel));
     let refused = match &answer {
         Ok(_) => false,
         Err(Trouble::Verify) => true,
@@ -873,13 +886,9 @@ fn understood(said: &str) -> Trouble {
         "Premieres in",
     ]) {
         Trouble::Unavailable
-    } else if has(&[
-        "getaddrinfo",
-        "timed out",
-        "Connection refused",
-        "URLError",
-        "Failed to resolve",
-    ]) {
+    } else if has(&["getaddrinfo", "Failed to resolve", "name resolution"]) {
+        Trouble::Offline(NO_NETWORK.to_owned())
+    } else if has(&["timed out", "Connection refused", "URLError"]) {
         Trouble::Offline(line.to_owned())
     } else {
         Trouble::Other(
@@ -2960,6 +2969,24 @@ mod tests {
         }];
         assert_eq!(peaks(&opening, 600.0, 3, 5.0), [(0.5, 5.5)]);
         assert!(peaks(&[], 600.0, 3, 5.0).is_empty());
+    }
+
+    #[test]
+    fn what_fails_for_want_of_a_network_is_told_from_the_rest() {
+        let gone = "ERROR: [youtube] x: Unable to download API page: \
+                    HTTPSConnection(host='www.youtube.com', port=443): Failed to resolve \
+                    'www.youtube.com' ([Errno 11001] getaddrinfo failed)";
+        // And told of in few words.
+        assert_eq!(understood(gone), Trouble::Offline(NO_NETWORK.into()));
+        assert_eq!(gap_of(&understood(gone)), Gap::Name);
+        // As the cutter says it.
+        let cutter = "[https @ 0x] Failed to resolve hostname rr1.googlevideo.com: I/O error";
+        assert!(network(cutter));
+        assert_eq!(gap_of(&Trouble::Offline(short(cutter))), Gap::Name);
+        assert_eq!(gap_of(&understood("ERROR: x: timed out")), Gap::Lost);
+        for other in [Trouble::Busy, Trouble::Verify, Trouble::Unavailable] {
+            assert_eq!(gap_of(&other), Gap::Not);
+        }
     }
 
     #[test]
