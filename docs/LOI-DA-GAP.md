@@ -15,6 +15,7 @@ Bản 42 (01/01/2027): kiểm tra mã đạt hết (417 phần lõi, 369 phần 
 Bài thử soi được: phút đầu của mọi bài không có ảnh, không có tấm chữ, không đoạn nào trống; kênh yêu thích đi trước, nhật ký có bảng kênh; chữ khoét ảnh không vẽ nữa dù AI xin; Claude giả soát bài và lấy lại cảnh cũ.
 Bài dài với shop im 6 lần, rớt dây và YouTube chặn đạt hết: 62/62 đoạn có cảnh, 32 phút (41 % tấm chữ vì kho giả ít hình). Bài thử bắt được hai lỗi của chính bản này, đã sửa, ghi ở mục "Bản 42" dưới.
 Bản này có ba thay đổi về chọn cảnh cùng lúc, người dùng biết và đồng ý; đã tách commit A1, A2. Bản 41 đã đo: 57 %.
+Thử cài trên Windows (lượt dựng 42): đạt hết 232 mục, TinyASR đạt cả hai kiểu.
 **Chưa thử**: AI và YouTube thật, nên chưa biết phút đầu có đủ video không và điểm có lên không; nút "Xóa hết" chưa được bấm trong app, mới có bài kiểm tra mã; rất nhiều kênh yêu thích với YouTube thật; cảnh mất đầu của đoạn 14 chưa xem lại được nên chưa chắc nguyên nhân.
 
 Bản 41 (01/01/2027): kiểm tra mã đạt hết (411 phần lõi, phần app đạt trên GitHub). Bài thử có lần giả rớt mạng 35 giây: app chờ, có mạng thì tự làm tiếp, không mất cảnh nào; nhật ký và báo cáo có giờ hoàn thành.
