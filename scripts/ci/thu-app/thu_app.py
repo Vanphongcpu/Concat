@@ -661,7 +661,7 @@ def main():
         out_of_reach(logs)
         if run(screen, exe, moves, out, logs, said.minutes, "-bai-bon", TABLE.replace("\nCả hai bên", "\nỞ Đà Nẵng, cả hai bên"), "PLAN"):
             text = read(newest(logs))
-            check("there is none, and it is waited for" in text and "network: it is back after" in text, "rớt mạng giữa chừng thì chờ, có lại thì làm tiếp")
+            check("there is none, and it is waited for" in text and "it is back after" in text, "rớt mạng giữa chừng thì chờ, có lại thì làm tiếp")
             check("would not be cut" not in text and "nothing will do" not in text, "rớt mạng không làm mất cảnh nào")
             check(re.search(r"all of it done in \d+ s", text), "ghi thời gian làm xong vào nhật ký")
             told = read(moves / "bao-cao-chon-canh.txt")
@@ -983,13 +983,14 @@ def lives(pid):
 
 def review_ends(screen, exe, where, out, logs, env):
     """What else may come of it, with the project `reviewed` left: every scene
-    is the one that was condemned, and the page has nothing above its buttons."""
+    is the one that was condemned, and the page has two lines above its buttons:
+    when it was done and how long it took."""
     does = lambda **what: (out / "claude-cham.json").write_text(json.dumps(what), encoding="utf-8")
     script = lambda: json.loads(read(where / "footage" / "script.json") or "{}")
     timeline = lambda: json.loads(read(where / "project.concat")).get("items", {})
     places = lambda: sorted((one["lane"], one["start"], one["len"], one["name"]) for one in timeline().values())
     log = lambda: read(newest(logs))
-    look, stop, mend = (231, 186), (290, 114), (231, 222)
+    look, stop, mend = (231, 228), (290, 114), (231, 264)
 
     def page():
         child, there = opened(screen, exe, ["--project", str(where)], env)
@@ -1050,11 +1051,11 @@ def review_ends(screen, exe, where, out, logs, env):
     if not there:
         return
     try:
-        screen.click(231, 222)
+        screen.click(231, 264)
         screen.wheel(230, 400)
         screen.picture(out / "9-ket-qua.png")
         # A notch of the wheel goes less far on Windows.
-        screen.click(290, 462 if WINDOWS else 405)
+        screen.click(290, 504 if WINDOWS else 447)
         time.sleep(4)
         check(places() == old, "bấm Lấy lại cảnh cũ thì đúng cảnh ấy về")
         kept = len(list((where / "copies").iterdir()))
