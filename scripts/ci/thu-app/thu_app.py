@@ -1208,6 +1208,7 @@ def bad_day(screen, exe, work, out, logs, config, minutes):
     check(re.search(r"passage \d+: a paper, ", text), "bài dài vẫn có trang báo")
     shares(text, 3, photographed=False)
     check("nothing will do" not in text, "không đoạn nào bị bỏ trống")
+    first_minute(text)
     check(placed >= count * 0.8, f"{placed}/{count} đoạn có cảnh, không dừng giữa chừng")
     for line in re.findall(r"^.*(?:gave nothing in|planned by|come first by|scenes at once were|shown by|words:).*$", text, re.M)[:40]:
         say("    " + line[:170])
