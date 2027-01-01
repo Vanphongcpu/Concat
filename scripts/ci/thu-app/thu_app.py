@@ -837,7 +837,7 @@ def run(screen, exe, where, out, logs, minutes, name, script=SCRIPT, first="TOPI
     return check(ended(screen, child), "đóng app được sau khi chạy xong")
 
 
-SETTLED = r"passage (\d+): (?:\S+ at |a library's film|drawn here|a photograph alone|a paper,)"
+SETTLED = r"passage (\d+): (?:\S+ at |a library's film|drawn here|shown by |a paper,)"
 
 
 def goes_on(screen, exe, work, out, logs, minutes):
@@ -1189,7 +1189,7 @@ def bad_day(screen, exe, work, out, logs, config, minutes):
     run(screen, exe, where, out, logs, minutes, "-bai-dai", script)
     text = read(newest(logs))
     count = len(set(re.findall(r"passage (\d+): [A-Z][a-z]+, ", text)))
-    placed = len(set(re.findall(r"passage (\d+): (?:\S+ at |a library's film|drawn here|a photograph alone|a paper,)", text)))
+    placed = len(set(re.findall(r"passage (\d+): (?:\S+ at |a library's film|drawn here|shown by |a paper,)", text)))
     mute = len(re.findall(r"gave nothing in \d{2,3} s", text))
     check(count > 30, f"bài có {count} đoạn")
     check("chosen for as version 31 did" in text, "bài dài đi theo cách bản 31")
@@ -1236,7 +1236,7 @@ def follow(screen, child, out, logs, begun, minutes):
         # Whoever is asked is slow on purpose: the app is waiting, not done.
         if now != before or may_chu_gia.SLOW["now"] or may_chu_gia.MUTE["now"]:
             quiet, before = time.time(), now
-        settled = len(set(re.findall(r"passage (\d+): (?:\S+ at |a library's film|drawn here|a photograph alone|a paper,)", text)))
+        settled = len(set(re.findall(r"passage (\d+): (?:\S+ at |a library's film|drawn here|shown by |a paper,)", text)))
         if nth == 12:
             screen.picture(out / "3-dang-tim.png")
         if settled and time.time() - quiet > 35:
@@ -1282,6 +1282,9 @@ def first_minute(text):
         check(not still, f"phút đầu ({len(opens)} đoạn) không có ảnh, không có tấm chữ {still}")
         empty = opens & set(re.findall(r"passage (\d+): nothing will do", text))
         say(f"    phút đầu để trống {len(empty)} đoạn {sorted(empty)}")
+        # Whoever chose it took the turn of a film: the passage is lost.
+        lost = set(re.findall(r"passage (\d+): in the first minute: what was chosen does not move", text))
+        check(not lost, f"phút đầu không đoạn nào mất lượt vì chọn nhầm ảnh {sorted(lost)}")
 
 
 def journal(text, whole=True):

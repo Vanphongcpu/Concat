@@ -4118,6 +4118,7 @@ impl Sieve<'_> {
                 let one = &scenes[*nth];
                 let kept: Vec<Offered> = (fits.iter())
                     .filter_map(|fit| weigh(one, fit, sources.get(fit.sheet)?, None))
+                    .filter(|found| !(one.task.moves && found.still()))
                     .collect();
                 log::info!(
                     "footage: passage {}: {} pictures named, {} let through",
@@ -4143,14 +4144,6 @@ impl Sieve<'_> {
             if one.near != Near::Kind && self.moves_enough() {
                 for film in offered.iter_mut().filter(|one| !one.still()) {
                     film.worth -= MOVED;
-                }
-            }
-            if one.task.moves {
-                for still in offered.iter_mut().filter(|one| one.still()) {
-                    still.worth -= 100;
-                    if let Shot::Tube(chosen) = &mut still.shot {
-                        chosen.until = chosen.at + 0.01;
-                    }
                 }
             }
             if !self.room_to_draw(one.task.id) {
@@ -7350,6 +7343,9 @@ fn dealt(
                             && !often(used, one.place().0, most_of(nth))
                             && one.reach() >= each * 0.5
                             && (!one.still() || room > 0.5)
+                            // Found for another passage and named for this
+                            // one: for the first minute it is none at all.
+                            && !(scenes[nth].task.moves && one.still())
                     })
                     .map(|(at, one)| {
                         let id = one.place().0;
@@ -8354,6 +8350,16 @@ mod tests {
             [vec![0]]
         );
         assert_eq!(left, 1.0);
+        // In the first minute none, however right it is and with nothing else
+        // there: taken, it would cost the passage its turn at a film.
+        let mut scenes = scenes;
+        scenes[0].task.moves = true;
+        let none = dealt(&scenes, &all, &mut HashMap::new(), &mut 1e9, OFTEN);
+        assert_eq!(none, [Vec::<usize>::new()]);
+        let mut both = all;
+        both[0].push(offered("film", 0.0, 50));
+        let film = dealt(&scenes, &both, &mut HashMap::new(), &mut 1e9, OFTEN);
+        assert_eq!(film, [vec![1]]);
     }
 
     #[test]
