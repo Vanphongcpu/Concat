@@ -14,6 +14,7 @@ Soát xong thì ghi một đoạn "Bản N (ngày/tháng/năm): ..." ngay dướ
 Bản 41 (01/01/2027): kiểm tra mã đạt hết (411 phần lõi, phần app đạt trên GitHub). Bài thử có lần giả rớt mạng 35 giây: app chờ, có mạng thì tự làm tiếp, không mất cảnh nào; nhật ký và báo cáo có giờ hoàn thành.
 Lượt đầu hỏng 4 mục: TinyASR (bản gỡ lỗi quá chậm, như bản 39 và 40, chờ Windows xác nhận), còn 3 mục do bài thử (một mục dò sai chữ trong nhật ký, hai mục bấm trượt vì dòng giờ hoàn thành đẩy nút xuống). Sửa bài thử rồi, phần soát bài chạy lại đạt hết.
 Luật chọn cảnh không đổi so với bản 40. Dòng nào chèn thêm trên trang Theo kịch bản thì phải dời tọa độ nút trong bài thử.
+Bài dài đạt hết, 62/62 đoạn có cảnh. Thử cài trên Windows (lượt dựng 41): đạt hết 201 mục, gồm rớt mạng giả và TinyASR cả hai kiểu.
 **Chưa thử**: rớt mạng thật trên Windows, mất mạng lâu nhiều giờ, AI và YouTube thật.
 
 Bản 40 (31/12/2026): kiểm tra mã đạt hết (408 phần lõi, 356 phần app). Bài thử thường đạt 176 mục: cách bản 31 làm mặc định, cách chia theo chuyện khi tích, chữ động, dừng rồi làm tiếp, Claude giả soát bài.
