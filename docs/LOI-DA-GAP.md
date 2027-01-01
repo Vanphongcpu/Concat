@@ -11,6 +11,12 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 Áp dụng cho **mọi lần dựng**, kể cả bản thử dựng từ nhánh. Chưa đủ các ô này thì chưa dựng và chưa đẩy lên `main`.
 Soát xong thì ghi một đoạn "Bản N (ngày/tháng/năm): ..." ngay dưới đây: đạt gì, chưa thử gì. Thiếu đoạn này GitHub không cho ra file cài (`scripts/ci/soat_so.py`).
 
+Bản 42 (01/01/2027): kiểm tra mã đạt hết (417 phần lõi, 369 phần app, cả trên GitHub). Bài thử thường chạy trọn với mã cuối: chỉ hỏng mục TinyASR (bản gỡ lỗi quá chậm cho hạn 300 giây, như bản 39 đến 41, chờ Windows xác nhận).
+Bài thử soi được: phút đầu của mọi bài không có ảnh, không có tấm chữ, không đoạn nào trống; kênh yêu thích đi trước, nhật ký có bảng kênh; chữ khoét ảnh không vẽ nữa dù AI xin; Claude giả soát bài và lấy lại cảnh cũ.
+Bài dài với shop im 6 lần, rớt dây và YouTube chặn đạt hết: 62/62 đoạn có cảnh, 32 phút (41 % tấm chữ vì kho giả ít hình). Bài thử bắt được hai lỗi của chính bản này, đã sửa, ghi ở mục "Bản 42" dưới.
+Bản này có ba thay đổi về chọn cảnh cùng lúc, người dùng biết và đồng ý; đã tách commit A1, A2. Bản 41 đã đo: 57 %.
+**Chưa thử**: AI và YouTube thật, nên chưa biết phút đầu có đủ video không và điểm có lên không; nút "Xóa hết" chưa được bấm trong app, mới có bài kiểm tra mã; rất nhiều kênh yêu thích với YouTube thật; cảnh mất đầu của đoạn 14 chưa xem lại được nên chưa chắc nguyên nhân.
+
 Bản 41 (01/01/2027): kiểm tra mã đạt hết (411 phần lõi, phần app đạt trên GitHub). Bài thử có lần giả rớt mạng 35 giây: app chờ, có mạng thì tự làm tiếp, không mất cảnh nào; nhật ký và báo cáo có giờ hoàn thành.
 Lượt đầu hỏng 4 mục: TinyASR (bản gỡ lỗi quá chậm, như bản 39 và 40, chờ Windows xác nhận), còn 3 mục do bài thử (một mục dò sai chữ trong nhật ký, hai mục bấm trượt vì dòng giờ hoàn thành đẩy nút xuống). Sửa bài thử rồi, phần soát bài chạy lại đạt hết.
 Luật chọn cảnh không đổi so với bản 40. Dòng nào chèn thêm trên trang Theo kịch bản thì phải dời tọa độ nút trong bài thử.
