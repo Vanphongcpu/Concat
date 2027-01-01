@@ -22,7 +22,11 @@ Giữ luật chọn cảnh của bản 41. Người dùng xem và nói bài này
 - [ ] Nút "Xóa hết" riêng cho kênh yêu thích và cho kênh cần tránh; hỏi lại trước khi xóa, xóa nhầm thì lấy lại được
 - [ ] Nhật ký ghi tên kênh của từng cảnh, đạt hay loại, và có phải kênh yêu thích không; cuối bài có bảng kênh bị loại nhiều nhất (lần đo 41 không tách được)
 
-Để sau bản 42, mỗi bản một thứ: hỏi kênh yêu thích trước rồi mới tìm ra ngoài (chờ bảng kênh); lọc tốt hơn trước khi cắt (bản 41 cắt 114 cảnh, loại 88, trong đó 35 vì trùng hình); phần loại cảnh sai của bản 32; clip bắt ông Maduro bị từ chối nhầm; bộ 100 cảnh chuẩn.
+Người dùng chọn kênh yêu thích vì **an toàn bản quyền** (vẫn lấy bằng tay từ đó), không phải vì hình đẹp: đừng bớt lượt hỏi các kênh này. Bài Cuba bản 41: 80 lượt tìm trong kênh yêu thích, 2 trong 19 cảnh YouTube được dùng; loại nhiều vì "lẫn cảnh" (một video VOV 5 lượt).
+
+Đề nghị, chờ người dùng chốt làm ở 42 hay 43: kênh yêu thích đi trước, thiếu mới ra ngoài; video ghép nhiều cảnh thì cắt đúng một cảnh bên trong thay vì bỏ cả đoạn; báo rõ cảnh nào lấy từ kênh ngoài.
+
+Để sau bản 42, mỗi bản một thứ: lọc tốt hơn trước khi cắt (bản 41 cắt 114 cảnh, loại 88, trong đó 35 vì trùng hình); phần loại cảnh sai của bản 32; clip bắt ông Maduro bị từ chối nhầm; bộ 100 cảnh chuẩn.
 
 ## Bản 40 (người dùng chốt 31/12/2026)
 
