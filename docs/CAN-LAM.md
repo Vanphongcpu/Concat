@@ -13,22 +13,22 @@ Chi tiết và chỗ trong mã: [BAN-GIAO-42.md](BAN-GIAO-42.md).
 
 Giữ luật chọn cảnh của bản 41. Người dùng xem và nói bài này đăng được.
 
-- [ ] **Một phút đầu chỉ có video và trang báo**, không ảnh, không tấm chữ, bắt buộc với mọi bài. Hiện `OPENS` là 20 giây và `FRONT` là 45 giây, lại chỉ là ưu tiên: hết cách vẫn đặt ảnh hay chữ. Thiếu thì nới dần: video cùng người hoặc nơi, rồi đoạn khác của video đã đạt
-- [ ] Bỏ kiểu chữ khoét ảnh (`Moving::Place`): khó nhìn
-- [ ] Tấm chữ luôn có hình phía sau: ảnh không khớp hẳn thì lấy cảnh đã đạt trong bài, làm mờ và tối. Nay ảnh nền bị đòi khớp cao hơn 15 điểm so với ảnh đứng riêng, lại phải qua thêm một lần soát
-- [ ] Tấm chữ dùng câu AI viết gọn, không cắt vụn lời đọc (đoạn 8, 11, 13, 23 bài Cuba)
-- [ ] Hai lệnh cắt cùng một cảnh ghi chung tệp `.part` làm hỏng ảnh (đoạn 15): mỗi lệnh một tệp tạm, bỏ cảnh trùng trong một đoạn, đọc thử tệp trước khi dùng
-- [ ] Cảnh người không bị cắt mất đầu (đoạn 14). Nay gặp logo ở góc thì phóng to, cắt bỏ rìa (`Edge`, `Crop`); dải chữ thì đã biết làm mờ. Người dùng hỏi: làm mờ logo thay cho cắt khi cắt sẽ phạm vào đầu. Mờ chỉ để đẹp, không để né bản quyền: kênh chặn vẫn chặn
-- [ ] Ảnh không đứng một mình quá lâu (đoạn 28: 13,7 giây)
-- [ ] Kênh yêu thích và kênh bị chặn không giới hạn số lượng; đang chặn ở 20 và 200 (`CHANNELS`, `AVOIDED` trong `script.rs`). Nhiều kênh ưa thích thì không được làm bài chậm đi: xem lại chỗ hỏi từng kênh
-- [ ] Nút "Xóa hết" riêng cho kênh yêu thích và cho kênh cần tránh; hỏi lại trước khi xóa, xóa nhầm thì lấy lại được
-- [ ] Nhật ký ghi tên kênh của từng cảnh, đạt hay loại, và có phải kênh yêu thích không; cuối bài có bảng kênh bị loại nhiều nhất (lần đo 41 không tách được)
+- [x] (42, chờ đo) **Một phút đầu chỉ có video và trang báo**, không ảnh, không tấm chữ, bắt buộc với mọi bài. Hiện `OPENS` là 20 giây và `FRONT` là 45 giây, lại chỉ là ưu tiên: hết cách vẫn đặt ảnh hay chữ. Thiếu thì nới dần: video cùng người hoặc nơi, rồi đoạn khác của video đã đạt
+- [x] (42, chờ đo) Bỏ kiểu chữ khoét ảnh (`Moving::Place`): khó nhìn
+- [x] (42, chờ đo) Tấm chữ luôn có hình phía sau: ảnh không khớp hẳn thì lấy cảnh đã đạt trong bài, làm mờ và tối. Nay ảnh nền bị đòi khớp cao hơn 15 điểm so với ảnh đứng riêng, lại phải qua thêm một lần soát
+- [x] (42, chờ đo) Tấm chữ dùng câu AI viết gọn, không cắt vụn lời đọc (đoạn 8, 11, 13, 23 bài Cuba)
+- [x] (42, chờ đo) Hai lệnh cắt cùng một cảnh ghi chung tệp `.part` làm hỏng ảnh (đoạn 15): mỗi lệnh một tệp tạm, bỏ cảnh trùng trong một đoạn, đọc thử tệp trước khi dùng
+- [x] (42, chờ đo) Cảnh người không bị cắt mất đầu (đoạn 14). Nay gặp logo ở góc thì phóng to, cắt bỏ rìa (`Edge`, `Crop`); dải chữ thì đã biết làm mờ. Người dùng hỏi: làm mờ logo thay cho cắt khi cắt sẽ phạm vào đầu. Mờ chỉ để đẹp, không để né bản quyền: kênh chặn vẫn chặn
+- [x] (42, chờ đo) Ảnh không đứng một mình quá lâu (đoạn 28: 13,7 giây)
+- [x] (42, chờ đo) Kênh yêu thích và kênh bị chặn không giới hạn số lượng; đang chặn ở 20 và 200 (`CHANNELS`, `AVOIDED` trong `script.rs`). Nhiều kênh ưa thích thì không được làm bài chậm đi: xem lại chỗ hỏi từng kênh
+- [x] (42, chờ đo) Nút "Xóa hết" riêng cho kênh yêu thích và cho kênh cần tránh; hỏi lại trước khi xóa, xóa nhầm thì lấy lại được
+- [x] (42, chờ đo) Nhật ký ghi tên kênh của từng cảnh, đạt hay loại, và có phải kênh yêu thích không; cuối bài có bảng kênh bị loại nhiều nhất (lần đo 41 không tách được)
 
 Người dùng chọn kênh yêu thích vì **an toàn bản quyền** (vẫn lấy bằng tay từ đó), không phải vì hình đẹp: đừng bớt lượt hỏi các kênh này. Bài Cuba bản 41: 80 lượt tìm trong kênh yêu thích, 2 trong 19 cảnh YouTube được dùng; loại nhiều vì "lẫn cảnh" (một video VOV 5 lượt).
 
-- [ ] Kênh yêu thích đi trước, thiếu mới ra ngoài
-- [ ] Video ghép nhiều cảnh thì cắt đúng một cảnh bên trong thay vì bỏ cả đoạn
-- [ ] Báo rõ cảnh nào lấy từ kênh ngoài
+- [x] (42, chờ đo) Kênh yêu thích đi trước, thiếu mới ra ngoài
+- [ ] (Chuyển sang bản 43) Video ghép nhiều cảnh thì cắt đúng một cảnh bên trong thay vì bỏ cả đoạn
+- [x] (42, chờ đo) Báo rõ cảnh nào lấy từ kênh ngoài
 
 Để sau bản 42, mỗi bản một thứ: lọc tốt hơn trước khi cắt (bản 41 cắt 114 cảnh, loại 88, trong đó 35 vì trùng hình); phần loại cảnh sai của bản 32; clip bắt ông Maduro bị từ chối nhầm; bộ 100 cảnh chuẩn.
 

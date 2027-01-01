@@ -403,6 +403,21 @@ Thêm nhiều luật chặt một lúc mà không đo riêng từng luật thì 
 - `cargo fmt` hay đụng tệp không liên quan: trả lại trước khi ghi.
 - Máy dựng 15 GB: dựng crate `concat` với `-j2`, một lệnh một lúc; nhiều hơn thì hết bộ nhớ và rustc bị ngắt (SIGKILL).
 
+## Bản 42: thấy ở bài Cuba của bản 41, đã sửa, chưa đo lại
+
+- **Tệp cảnh hỏng** (đoạn 15). Hai lệnh cắt cùng một cảnh ghi chung một tệp `.part`, đè lên nhau. Nay mỗi lệnh một tệp tạm, lệnh tới sau chờ lệnh trước rồi dùng luôn tệp đã có; tệp cũ đọc không được thì cắt lại.
+  Tên tệp nay gồm cả khung cắt và chỗ làm mờ, vì hai khung khác nhau từng trùng tên. Kiểm tra: `a_cut_asked_for_twice_at_once...`, `the_same_seconds_framed_otherwise_are_another_file`.
+- **Cảnh hỏi lại thì mất chỗ làm mờ** (thấy khi đọc mã): `get_scene` chỉ chép khung cắt, không chép `soft`. Không có bài kiểm tra riêng vì phải có YouTube thật mới đi qua chỗ này.
+- **Chữ cụt câu** (đoạn 8, 11, 13, 23). Câu AI viết gọn bị bỏ khi dài hơn phần của nó một chút, rồi lời đọc bị chia theo số dòng; "1.000" còn bị tách ở dấu chấm. Nay câu viết gọn được thêm tối đa 2 giây, lời đọc chia theo trọn câu hay trọn vế.
+  Câu AI viết mà lượt soát lời không trả lời thì vẫn bỏ, như cũ: an toàn hơn. Kiểm tra: `what_is_said_goes_on_cards_by_whole_sentences`, `a_card_written_whole_is_not_lost_for_half_a_sentence`.
+- **Tấm chữ trên nền trống.** Ảnh nền bị đòi cao hơn ảnh đứng riêng 15 điểm. Nay hạ bằng mức thường, vẫn đòi đúng nước, thiếu thì lấy cảnh đã đạt trong bài làm mờ và tối. Kiểm tra: `words_always_stand_on_something_where_there_is_anything`.
+- **Một ảnh đứng 13,7 giây** (đoạn 28): đoạn định dùng hai hình, một hình bị loại thì hình còn lại đứng hết. Nay quá 10 giây thì phần sau có chữ đè lên. Kiểm tra: `a_photograph_left_alone_is_not_up_for_all_of_a_long_passage`.
+- **Mất đầu** (đoạn 14). Hai đường trong mã có thể gây ra: cắt góc trên để bỏ logo, và khung đã thu từ trước khi AI nhìn thấy. Không có lại tệp của bài đó nên **chưa biết chắc đường nào đã gây ra cảnh ấy**.
+  Nay đoạn có tên người thì không cắt ở phía trên, chỉ làm mờ ô logo; AI báo mất đầu thì trả khung gốc rồi soát lại. Kiểm tra: `a_mark_is_cut_away_where_no_head_goes_with_it...`, `a_mark_in_a_corner_goes_out_of_focus...`.
+- **Ảnh và chữ lọt vào phút đầu.** Luật cũ chỉ trừ điểm, mà có chín đường chọn hình. Nay một chốt chung `only_moving` đứng sau mọi đường: lúc chốt cảnh, lúc nhận vào kịch bản, cảnh thay khi tải hỏng, cảnh thay sau khi Claude soát.
+  Thêm đường chọn hình mới thì cho đi qua chốt này. Kiểm tra: `the_first_minute_has_films_and_pages_and_nothing_else`, `nothing_that_stands_still_is_put_into_the_first_minute`, và bài thử app soi nhật ký mọi bài.
+- **Kênh yêu thích bị app tự bỏ** sau hai lượt không có gì, và video của họ rơi khỏi danh sách vì chỉ được hỏi ở một trong ba câu tìm. Nay không kênh nào bị bỏ hẳn. Kiểm tra: `every_favourite_channel_has_its_turn...`, `a_favourite_channel_goes_first_and_not_for_ever`.
+
 ## Cách làm việc
 
 - (Bản 35 đến 37) Bản 36 và 37 dựng xong mà sổ tiến độ vẫn dừng ở bản 35; bản 37 gộp bốn việc, sửa 37 tệp, không ghi dòng nào vào sổ. Vì sao: danh sách soát chỉ buộc khi đẩy lên

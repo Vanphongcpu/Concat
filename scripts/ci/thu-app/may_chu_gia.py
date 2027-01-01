@@ -229,8 +229,10 @@ def gemini(port, log):
                 plans.append({"n": int(n), "paper": "kim ngạch Việt Nam Nhật Bản" if paper else "", "want": "46 tỷ USD", "first": paper,
                               "card": "said" if number else "none", "lead": "Cả hai bên đều muốn đưa thương mại lên", "main": "60 tỷ đô la", "tail": "trong vài năm tới",
                               "lines": [], "dates": [], "strong": number, **({"stand": stand} if over else {}),
-                              **({"motion": {"kind": "place", "word": "Đà Nẵng", "main": "đều muốn đưa con số ấy lên trong vài năm tới", "mark": "trong vài năm tới"}}
-                                 if number and "Đà Nẵng" in said else {})})
+                              **({"motion": {"kind": "beats", "beats": [{"lead": "Cả hai bên", "main": "đưa con số ấy lên"}, {"lead": "", "main": "trong vài năm tới"}]}}
+                                 if number and "Đà Nẵng" in said else
+                                 # Words with a photograph seen through them: not drawn any more, whoever asks for it.
+                                 {"motion": {"kind": "place", "word": "TIỀN", "main": "đều muốn đưa con số ấy lên"}} if number else {})})
             return "PLAN", plans
         if "Tấm ảnh này màu gì" in question:
             return "COLOUR", [{"colour": "red" if sheets else "none"}]

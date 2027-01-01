@@ -21,6 +21,11 @@ def title(video):
     return names[int(hashlib.md5(video.encode()).hexdigest(), 16) % len(names)]
 
 
+def maker(video):
+    """Whose it is: the favourite channel's own are told by how they begin."""
+    return ("Kênh yêu thích thử", "@kenhyeuthich") if video.startswith("FAV") else ("Kênh thử", "@kenhthu")
+
+
 # No network while this file is there, said as on Windows.
 if os.path.exists(os.environ.get("CONCAT_NETWORK_TEST_FILE", "")):
     print("ERROR: [youtube] x: Unable to download API page: HTTPSConnection(host='www.youtube.com', port=443): "
@@ -40,7 +45,8 @@ if "watch?v=" in url:
     found = {
         "id": video,
         "title": title(video),
-        "channel": "Kênh thử",
+        "channel": maker(video)[0],
+        "uploader_id": maker(video)[1],
         "duration": 90,
         "upload_date": "20261104",
         "description": "Việt Nam và Nhật Bản",
@@ -61,8 +67,10 @@ else:
     entries = []
     for n in range(8):
         video = hashlib.md5(f"{asked}{n}".encode()).hexdigest()[:11]
-        entries.append({"ie_key": "Youtube", "id": video, "title": title(video), "channel": "Kênh thử",
-                        "duration": 90, "view_count": 5})
+        if "/@kenhyeuthich/" in url:
+            video = "FAV" + video[:8]
+        entries.append({"ie_key": "Youtube", "id": video, "title": title(video), "channel": maker(video)[0],
+                        "uploader_id": maker(video)[1], "duration": 90, "view_count": 5})
     found = {"entries": entries}
 sys.stdout.reconfigure(encoding="utf-8")
 print(json.dumps(found))

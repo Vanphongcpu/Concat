@@ -18,7 +18,7 @@ use std::time::Instant;
 
 /// Which build it is that was timed, beside its version: logs of two are held
 /// against each other.
-pub const EDITION: &str = "bản 41";
+pub const EDITION: &str = "bản 42";
 
 /// What a piece of work is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -80,6 +80,7 @@ pub enum Why {
 }
 
 impl Why {
+    /// As the log has it.
     pub fn told(self) -> &'static str {
         match self {
             Why::Wrong => "sai nội dung",

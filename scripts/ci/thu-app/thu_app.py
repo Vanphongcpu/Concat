@@ -52,6 +52,19 @@ TABLE = (
     "Những con tàu chở hàng cỡ lớn ngày đêm nối các bến cảng của hai nước, đưa máy móc sang bên này rồi chở nông sản và quần áo về. | tàu chở hàng | cargo ship | VẬT\n"
     "Cả hai bên đều muốn đưa con số ấy lên sáu mươi tỷ đô la trong vài năm tới. | thương mại Việt Nam Nhật Bản | Vietnam Japan trade | SỰ KIỆN"
 )
+# Within the first minute there are films and pages of papers alone: what is
+# shown by a photograph, struck through or by words is told after it.
+LINES = TABLE.split("\n")
+FILMED = (
+    "Trước giờ hội đàm, hai bên cùng duyệt đội danh dự trên thảm đỏ, rồi chụp ảnh lưu niệm với hai đoàn ở ngay trước thềm nhà khách. | duyệt đội danh dự Nhật Bản | honor guard Japan Vietnam | SỰ KIỆN\n"
+    "Ngay sau đó, hai đoàn bước vào phòng họp lớn, bắt tay nhau rồi ngồi đối diện qua một chiếc bàn dài có cắm cờ của hai nước. | hội đàm Việt Nam Nhật Bản | Vietnam Japan talks | SỰ KIỆN\n"
+    "Buổi chiều cùng ngày, đại diện hai bên ký vào các văn bản hợp tác mới, trước sự chứng kiến của đông đảo quan khách và báo chí. | ký kết hợp tác Nhật Bản | Japan Vietnam signing | SỰ KIỆN\n"
+    "Đoàn khách cũng tới thăm một học viện, nơi các học viên trẻ đang học tiếng Nhật để chuẩn bị sang bên ấy học tiếp vào năm sau. | học viện đón đoàn Nhật Bản | Japan delegation academy | SỰ KIỆN\n"
+    "Tối hôm đó, chủ nhà mở tiệc chiêu đãi, hai bên nâng ly chúc mừng rồi cùng xem một chương trình văn nghệ kéo dài gần một giờ. | tiệc chiêu đãi đoàn Nhật Bản | Japan delegation banquet | SỰ KIỆN"
+).split("\n")
+LONG = "\n".join([LINES[0], LINES[5], LINES[4], *FILMED, LINES[1], LINES[2], LINES[3], LINES[6]])
+# Seven of them, every one with a film: this is what is looked over.
+SEVEN = "\n".join([*LINES[:2], FILMED[0], *LINES[3:6], FILMED[1]])
 # The pictures the app tries models with, which anybody may use.
 EXAM = pathlib.Path(__file__).resolve().parents[3] / "src/crates/concat-host/assets/exam"
 FREE = ("ship", "square", "rocket", "control", "storm", "propeller", "spacewalk", "airfield", "medal", "shuttle", "plane", "speech", "visit", "advert")
@@ -615,7 +628,8 @@ def main():
         before = read(out / "gemini-gia.log").count("SCENES")
         may_chu_gia.BUSY["left"] = 12
         may_chu_gia.SLOW["left"] = 1
-        if run(screen, exe, table, out, logs, said.minutes, "-bai-ba", TABLE, "PLAN"):
+        (config / "settings.json").write_text(json.dumps({**kept, "footageChannels": ["@kenhyeuthich"]}), encoding="utf-8")
+        if run(screen, exe, table, out, logs, said.minutes, "-bai-ba", LONG, "PLAN"):
             # How often it asks before it goes on without is its own affair;
             # that it was busy to the last, and was gone on without, is not.
             check(may_chu_gia.BUSY["left"] < 12 and "who tells the same story is not told: Busy" in read(newest(logs)), "có lúc Gemini báo bận mà bài vẫn làm đến hết")
@@ -632,6 +646,10 @@ def main():
             text = read(newest(logs))
             check(re.search(r"passage \d+: drawn here, Said", text) and re.search(r"s of Said", text), "có tấm chữ ghi con số")
             check(re.search(r"drawn here, Said.*over \[\"", text), "tấm chữ nằm trên một tấm ảnh")
+            ours = re.search(r"kênh yêu thích: dùng (\d+) cảnh, loại (\d+); kênh ngoài: dùng (\d+) cảnh, loại (\d+)", text)
+            check(ours and int(ours[1]) > 0, f"kênh yêu thích đi trước và có cảnh được dùng: {ours[0] if ours else 'không có bảng kênh'}")
+            check(re.search(r"of Kênh yêu thích thử \(yêu thích\)", text), "nhật ký ghi tên kênh của từng cảnh")
+            check("Moving(Place" not in text, "chữ khoét ảnh không được vẽ nữa, dù AI có xin")
             check(re.search(r"trung gian gemini-3\.8-flash: \d+ questions", text), "khóa trung gian được dùng, đếm riêng")
             check("is steered" in text and "it is of" in text, "đạo diễn đọc cả bài và đổi hình đoạn mở đầu")
             check(re.search(r"model-viec-kho, passed on, answered in \d+ s, Deep, \d+ tokens read", text), "model việc khó nhận câu đạo diễn, có ghi giây và token")
@@ -655,19 +673,21 @@ def main():
                     subprocess.run([cutter, "-y", "-loglevel", "error", "-ss", str(at), "-i", made, "-frames:v", "1", out / f"5-{kind}.png"], check=False)
             journal(text)
 
+        (config / "settings.json").write_text(json.dumps(kept), encoding="utf-8")
+
         say("bài thứ tư: có tấm chữ động, nhìn ảnh qua tên một nơi")
         moves = work / "bai-bon"
         project(moves)
         out_of_reach(logs)
-        if run(screen, exe, moves, out, logs, said.minutes, "-bai-bon", TABLE.replace("\nCả hai bên", "\nỞ Đà Nẵng, cả hai bên"), "PLAN"):
+        if run(screen, exe, moves, out, logs, said.minutes, "-bai-bon", LONG.replace("\nCả hai bên", "\nỞ Đà Nẵng, cả hai bên"), "PLAN"):
             text = read(newest(logs))
             check("there is none, and it is waited for" in text and "it is back after" in text, "rớt mạng giữa chừng thì chờ, có lại thì làm tiếp")
             check("would not be cut" not in text and "nothing will do" not in text, "rớt mạng không làm mất cảnh nào")
             check(re.search(r"all of it done in \d+ s", text), "ghi thời gian làm xong vào nhật ký")
             told = read(moves / "bao-cao-chon-canh.txt")
             check(re.search(r"\d\d:\d\d \d\d/\d\d/\d{4}", told), "báo cáo có giờ hoàn thành")
-            check(re.search(r"passage \d+: drawn here, Moving\(Place", text), "chọn tấm chữ động")
-            check(re.search(r"s of Moving\(Place", text) and "does not move" not in text, "tấm chữ động vẽ được, không rơi về kiểu đứng yên")
+            check(re.search(r"passage \d+: drawn here, Moving\(Beats", text), "chọn tấm chữ động")
+            check(re.search(r"s of Moving\(Beats", text) and "does not move" not in text, "tấm chữ động vẽ được, không rơi về kiểu đứng yên")
             made = next((moves / "footage").glob("Tấm chữ*.mp4"), None)
             if check(made, "có tệp cảnh chữ động"):
                 subprocess.run([cutter, "-y", "-loglevel", "error", "-ss", "3", "-i", made, "-frames:v", "1", out / "5-chu-dong.png"], check=False)
@@ -853,7 +873,7 @@ def goes_on(screen, exe, work, out, logs, minutes):
         if not pasted:
             button = (230, 378)
             screen.click(230, 250)
-            screen.paste(TABLE, out)
+            screen.paste(LONG, out)
             pasted = True
         screen.picture(out / f"7-tiep-{nth}-mo.png")
         since = len(asked())
@@ -922,7 +942,7 @@ def reviewed(screen, exe, work, out, logs, config, minutes):
         screen.click(60, 160)
         screen.click(60, 160)
         screen.click(230, 250)
-        screen.paste(TABLE, out)
+        screen.paste(SEVEN, out)
         screen.click(230, 378)
         log = lambda: read(newest(logs))
         if not check(until(lambda: "passages are looked over by sonnet" in log(), minutes * 60), "xếp xong thì tự gọi Claude soát"):
@@ -1251,7 +1271,21 @@ def results(where, cutter):
     check(slowed, f"{len(slowed)} cảnh Pixabay ngắn được kéo chậm cho đủ câu")
 
 
+def first_minute(text):
+    """Films and pages of papers, and nothing that stands still otherwise."""
+    told = re.findall(r"by films and pages alone: \[([\d, ]*)\]", text)
+    check(told or "planned by" not in text, "nhật ký ghi đoạn nào nằm trong phút đầu")
+    for opens in told[-1:]:
+        opens = {one.strip() for one in opens.split(",")}
+        shown = re.findall(r"passage (\d+): shown by (\S+(?: page| photograph)?)", text)
+        still = [one for one in shown if one[0] in opens and one[1] in ("a photograph", "words")]
+        check(not still, f"phút đầu ({len(opens)} đoạn) không có ảnh, không có tấm chữ {still}")
+        empty = opens & set(re.findall(r"passage (\d+): nothing will do", text))
+        say(f"    phút đầu để trống {len(empty)} đoạn {sorted(empty)}")
+
+
 def journal(text, whole=True):
+    first_minute(text)
     check("panicked" not in text, "nhật ký không có sập")
     bad = re.findall(r"^.* ERROR .*$", text, re.M)
     check(not bad, f"nhật ký không có lỗi nặng {bad[:3] if bad else ''}")
@@ -1268,7 +1302,7 @@ def journal(text, whole=True):
         say("   " + line[:200])
     # Of a photograph nothing is said when it is drawn, only of a film.
     if whole and "its words are out of focus" in text:
-        check("words along its side out of focus" in text, "dải chữ không cắt được thì làm mờ")
+        check("words or a mark out of focus" in text, "dải chữ không cắt được thì làm mờ")
     kinds = sorted(set(re.findall(r"(\d+ lines[^,]*), framed", text)))
     say(f"   nguồn hình đã dùng: {kinds}")
 
