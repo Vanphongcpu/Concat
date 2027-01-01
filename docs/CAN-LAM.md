@@ -16,7 +16,7 @@ Giữ luật chọn cảnh của bản 41. Người dùng xem và nói bài này
 - [ ] Tấm chữ luôn có hình phía sau: ảnh không khớp hẳn thì lấy cảnh đã đạt trong bài, làm mờ và tối. Nay ảnh nền bị đòi khớp cao hơn 15 điểm so với ảnh đứng riêng, lại phải qua thêm một lần soát
 - [ ] Tấm chữ dùng câu AI viết gọn, không cắt vụn lời đọc (đoạn 8, 11, 13, 23 bài Cuba)
 - [ ] Hai lệnh cắt cùng một cảnh ghi chung tệp `.part` làm hỏng ảnh (đoạn 15): mỗi lệnh một tệp tạm, bỏ cảnh trùng trong một đoạn, đọc thử tệp trước khi dùng
-- [ ] Cảnh người không bị cắt mất đầu (đoạn 14)
+- [ ] Cảnh người không bị cắt mất đầu (đoạn 14). Nay gặp logo ở góc thì phóng to, cắt bỏ rìa (`Edge`, `Crop`); dải chữ thì đã biết làm mờ. Người dùng hỏi: làm mờ logo thay cho cắt khi cắt sẽ phạm vào đầu. Mờ chỉ để đẹp, không để né bản quyền: kênh chặn vẫn chặn
 - [ ] Ảnh không đứng một mình quá lâu (đoạn 28: 13,7 giây)
 - [ ] Kênh yêu thích và kênh bị chặn không giới hạn số lượng; đang chặn ở 20 và 200 (`CHANNELS`, `AVOIDED` trong `script.rs`). Nhiều kênh ưa thích thì không được làm bài chậm đi: xem lại chỗ hỏi từng kênh
 - [ ] Nút "Xóa hết" riêng cho kênh yêu thích và cho kênh cần tránh; hỏi lại trước khi xóa, xóa nhầm thì lấy lại được
