@@ -345,6 +345,7 @@ fn verdict(entry: &Value, scene: &Needed) -> Option<Verdict> {
         spoilt: ["veil", "boxed"].into_iter().any(|gate| is(gate, true)),
         aged: is("old", true),
         belied: is("belied", true),
+        ground: behind(&wrong) && !is("belied", true),
         ok: ok && wrong.is_empty() && fit >= 60.0,
         fit: fit.clamp(0.0, 100.0) as u32,
         seen,

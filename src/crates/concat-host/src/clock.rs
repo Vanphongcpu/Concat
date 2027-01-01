@@ -80,7 +80,7 @@ pub enum Why {
 }
 
 impl Why {
-    fn told(self) -> &'static str {
+    pub fn told(self) -> &'static str {
         match self {
             Why::Wrong => "sai nội dung",
             Why::Double => "trùng hình",
@@ -216,6 +216,9 @@ struct Book {
     tried: BTreeMap<usize, [usize; 2]>,
     /// How many were turned down for what, and what cutting them took.
     turned: BTreeMap<Why, (usize, f64)>,
+    /// Each channel scenes were tried of: whether it is a favourite, how many
+    /// are shown, and how many were turned down for what.
+    channels: BTreeMap<String, (bool, usize, BTreeMap<Why, usize>)>,
     /// Those right and cut once more all the same.
     again: usize,
     /// How long the lots waited for the last of their cuts, once all the
@@ -408,6 +411,23 @@ pub fn tried(nth: usize, turned: Option<Why>, seconds: f64) {
     });
 }
 
+/// A scene of `channel`, a `favourite` one or not, is shown, or was turned
+/// down for what.
+pub fn of_channel(channel: &str, favourite: bool, turned: Option<Why>) {
+    let channel = match channel.trim() {
+        "" => "không rõ kênh",
+        name => name,
+    };
+    noted(|book, _| {
+        let held = book.channels.entry(channel.to_owned()).or_default();
+        held.0 |= favourite;
+        match turned {
+            Some(why) => *held.2.entry(why).or_default() += 1,
+            None => held.1 += 1,
+        }
+    });
+}
+
 /// One that was right is cut once more, for how it is framed or how long it
 /// is.
 pub fn again() {
@@ -491,6 +511,15 @@ fn waited_for(rows: &[Row], until: f64) -> BTreeMap<Option<Kind>, f64> {
     found
 }
 
+/// What a channel is called, by whether it is a favourite.
+pub fn whose(favourite: bool) -> &'static str {
+    if favourite {
+        "yêu thích"
+    } else {
+        "kênh ngoài"
+    }
+}
+
 fn percent(part: usize, of: usize) -> usize {
     (part * 100).checked_div(of).unwrap_or(0)
 }
@@ -564,6 +593,7 @@ impl Book {
             "đạt rồi mà cắt lại để chỉnh khung hay độ dài: {} cảnh",
             self.again
         ));
+        lines.extend(self.by_channel());
         lines.extend(self.stages());
         lines.push(format!(
             "video dùng lại điều đã nhớ từ lần trước: {}",
@@ -580,6 +610,45 @@ impl Book {
             lines.push(format!(
                 "đoạn {id}: hỏi AI {} lần, cắt {}, soát {}; {took}",
                 one.asked, one.cut, one.judged
+            ));
+        }
+        lines
+    }
+
+    /// What the favourite channels gave and what the others did, and those
+    /// most was turned down of.
+    fn by_channel(&self) -> Vec<String> {
+        const MOST: usize = 10;
+        if self.channels.is_empty() {
+            return Vec::new();
+        }
+        let count = |favourite: bool| {
+            let of = || self.channels.values().filter(move |one| one.0 == favourite);
+            let shown: usize = of().map(|one| one.1).sum();
+            let turned: usize = of().flat_map(|one| one.2.values()).sum();
+            format!("dùng {shown} cảnh, loại {turned}")
+        };
+        let mut lines = vec![format!(
+            "kênh yêu thích: {}; kênh ngoài: {}",
+            count(true),
+            count(false)
+        )];
+        let mut worst: Vec<_> = (self.channels.iter())
+            .map(|(name, one)| (one.2.values().sum::<usize>(), name, one))
+            .filter(|(turned, ..)| *turned > 0)
+            .collect();
+        worst.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
+        if !worst.is_empty() {
+            lines.push("KÊNH BỊ LOẠI NHIỀU NHẤT:".to_owned());
+        }
+        for (turned, name, (favourite, shown, by)) in worst.into_iter().take(MOST) {
+            let by: Vec<String> = (by.iter())
+                .map(|(why, count)| format!("{} {count}", why.told()))
+                .collect();
+            lines.push(format!(
+                "kênh {name} ({}): loại {turned} ({}), dùng {shown}",
+                whose(*favourite),
+                by.join(", ")
             ));
         }
         lines
@@ -691,6 +760,11 @@ mod tests {
             tried(2, None, 1.0);
             together(&[1.0, 5.0, 2.0]);
             shown(3);
+            of_channel("FOX6", false, Some(Why::Wrong));
+            of_channel("FOX6", false, Some(Why::Double));
+            of_channel("VOV", true, Some(Why::Wrong));
+            of_channel("VOV", true, None);
+            of_channel(" ", false, None);
         }
         assert!(here().passages.is_empty() && here().stage.is_empty());
         let held = book();
@@ -705,6 +779,10 @@ mod tests {
         assert!(told.contains("ứng viên thứ 1: đạt 0 trên 1"));
         assert!(told.contains("ứng viên thứ 2: đạt 1 trên 1 (100 %)"));
         assert!(told.contains("sai nội dung: 1 cảnh"));
+        assert!(told.contains("kênh yêu thích: dùng 1 cảnh, loại 1; kênh ngoài: dùng 1 cảnh, loại 2"));
+        let worst = told.find("kênh FOX6 (kênh ngoài): loại 2 (sai nội dung 1, trùng hình 1), dùng 0");
+        let next = told.find("kênh VOV (yêu thích): loại 1 (sai nội dung 1), dùng 1");
+        assert!(worst.is_some() && worst < next, "{told}");
         assert!(told.contains("vòng Same") && told.contains("thêm hình cho 1 đoạn"));
         drop(held);
         drop(run);

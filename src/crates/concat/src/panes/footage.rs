@@ -1997,6 +1997,9 @@ fn get_scene(
             let kit = the_kit(dirs, false, cancel)?;
             footage::inspect(&kit, &details.video.id, cancel).and_then(|mut fresh| {
                 fresh.video.crop = details.video.crop;
+                // Without it a scene asked for anew had the words along its
+                // side to be read again.
+                fresh.video.soft = details.video.soft;
                 fresh.video.slow = details.video.slow;
                 fresh.video.title.clone_from(&details.video.title);
                 once(&fresh, &mut tell)

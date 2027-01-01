@@ -3041,11 +3041,6 @@ fn moving(told: &Value, scene: &Needed) -> Option<Card> {
     let more = |name: &str, most: usize| line(told, name, most);
     // Read longer than it may be, for that to be seen and not cut.
     let read = match told["kind"].as_str().unwrap_or_default() {
-        "place" => Moving::Place {
-            word: more("word", 40),
-            under: more("main", 120),
-            mark: more("mark", 80),
-        },
         "sides" => {
             let side = |nth: usize| {
                 let one = &told["sides"][nth];
@@ -3155,11 +3150,9 @@ fn planned_at(
          - Với lines: \"lead\" là tên chung của danh sách, ví dụ \"Ba việc phải làm\", tối đa 30 ký tự; \"lines\": từng ý, mỗi ý là một câu \
          ngắn trọn nghĩa, tối đa 38 ký tự, đủ hết các ý mà đoạn đó nói, mỗi ý sẽ lên riêng một màn hình.\n\
          - Với dates: từng mốc, \"day\" tối đa 14 ký tự (\"Tháng 7\", \"23/12\"), \"what\" là việc xảy ra, tối đa 38 ký tự.\n\
-         - \"motion\": tấm chữ ĐỘNG, đẹp hơn tấm thường, chỉ khi đoạn hợp một trong 5 kiểu dưới đây; không hợp kiểu nào thì BỎ HẲN mục này. \
+         - \"motion\": tấm chữ ĐỘNG, đẹp hơn tấm thường, chỉ khi đoạn hợp một trong 4 kiểu dưới đây; không hợp kiểu nào thì BỎ HẲN mục này. \
          Vẫn phải viết \"card\" như trên để phòng khi thiếu ảnh. Hai đoạn gần nhau không cùng một kiểu. Mỗi trường phải là câu hay cụm trọn \
          nghĩa; không vừa số ký tự thì viết lại cho ngắn, không cắt ngang.\n\
-         \"kind\":\"place\": đoạn mở ra một NƠI. \"word\" tên nơi (tối đa 14 ký tự), \"main\" chuyện gì ở đó (tối đa 60), \"mark\" cụm quan trọng, \
-         chép y từ main.\n\
          \"kind\":\"speaker\": một người CÓ TÊN phát biểu, tóm ý. \"word\" tên (tối đa 30), \"lead\" chức vụ (tối đa 40), \"main\" ý họ nói (tối đa 80).\n\
          \"kind\":\"sides\": HAI BÊN trái ngược nhau trong chính đoạn này. \"sides\": đúng hai mục, \"name\" tối đa 14 ký tự, \"says\" tối đa 44. Chỉ so \
          sánh hay cùng làm một việc thì KHÔNG dùng. Không dùng khi một bên là Việt Nam.\n\
@@ -4404,6 +4397,23 @@ pub struct Verdict {
     /// Only its name says that it is what is needed, and what is seen in it
     /// says otherwise.
     pub belied: bool,
+    /// Good enough to stand behind words, whether it is the thing or not:
+    /// nothing is wrong with it that is of who, where or what sense.
+    pub ground: bool,
+}
+
+/// What may be wrong with a picture that only stands behind words.
+fn behind(wrong: &[&str]) -> bool {
+    const FINE: [&str; 7] = [
+        "words over it",
+        "mixed",
+        "a narrow picture",
+        "another deed",
+        "level",
+        "nothing in it that tells of it",
+        "none of what it may be",
+    ];
+    wrong.iter().all(|one| FINE.contains(one))
 }
 
 impl Verdict {
@@ -4427,6 +4437,7 @@ impl Verdict {
             spoilt: false,
             aged: false,
             belied: false,
+            ground: ok,
         }
     }
 }
@@ -4909,6 +4920,7 @@ fn verdict(entry: &Value, scene: &Needed) -> Option<Verdict> {
         spoilt: ["veil", "boxed"].into_iter().any(|gate| is(gate, true)),
         aged: is("old", true),
         belied: false,
+        ground: behind(&wrong),
         nearly: small && fit >= 80.0,
         elsewhen: wrong.contains(&"time"),
         ok: ok && wrong.is_empty() && fit >= 60.0,
@@ -6300,6 +6312,7 @@ mod tests {
                 ok,
                 fit,
                 logo,
+                ground: !seen.contains("wrong"),
                 seen,
                 band: None,
                 cuts: false,

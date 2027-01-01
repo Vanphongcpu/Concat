@@ -2090,6 +2090,14 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             let msg = ScriptMsg::AvoidRemoved(index);
             state.handle(Msg::Footage(FootageMsg::Script(msg)));
         }));
+        page.on_channels_clear(on_window!(|state, avoided: bool| {
+            let msg = ScriptMsg::ChannelsCleared(avoided);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
+        page.on_channels_back(on_window!(|state, avoided: bool| {
+            let msg = ScriptMsg::ChannelsBack(avoided);
+            state.handle(Msg::Footage(FootageMsg::Script(msg)));
+        }));
         page.on_reframes_picked(on_window!(|state, on: bool| {
             let msg = ScriptMsg::Reframe(on);
             state.handle(Msg::Footage(FootageMsg::Script(msg)));

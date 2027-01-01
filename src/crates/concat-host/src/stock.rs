@@ -1083,6 +1083,59 @@ pub(crate) fn kept(dirs: &AppDirs, url: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// What `frame` is out of focus and dark, kept among the small pictures, to
+/// stand behind words: the address it goes by there. `name` tells it from
+/// others. Nothing of it can be read or recognized, and there is light and
+/// colour behind the words all the same.
+pub fn ground(dirs: &AppDirs, name: &str, frame: &Frame) -> Result<String, String> {
+    const SIZE: (u32, u32) = (480, 270);
+    const REACH: usize = 13;
+    const LEFT: f32 = 0.6;
+    let url = format!("ground:{name}");
+    let folder = folder(dirs).join("thumbs");
+    let path = folder.join(format!("{:016x}.img", crate::media::fnv1a(url.as_bytes())));
+    if path.is_file() {
+        return Ok(url);
+    }
+    let (wide, high) = (frame.width() as usize, frame.height() as usize);
+    let pixels = frame.pixels();
+    if wide == 0 || high == 0 || pixels.len() < wide * high * 4 {
+        return Err("no picture".to_owned());
+    }
+    let (across, down) = (SIZE.0 as usize, SIZE.1 as usize);
+    let mut all: Vec<[f32; 3]> = (0..across * down)
+        .map(|at| {
+            let (x, y) = (at % across * wide / across, at / across * high / down);
+            let from = (y * wide + x) * 4;
+            [0, 1, 2].map(|nth| f32::from(pixels[from + nth]))
+        })
+        .collect();
+    // Three times each way is as good as round.
+    for _ in 0..3 {
+        for (lines, long, step, next) in [(down, across, 1, across), (across, down, across, 1)] {
+            for line in 0..lines {
+                let row: Vec<[f32; 3]> = (0..long).map(|at| all[line * next + at * step]).collect();
+                for at in 0..long {
+                    let near = &row[at.saturating_sub(REACH)..(at + REACH + 1).min(long)];
+                    all[line * next + at * step] =
+                        [0, 1, 2].map(|nth| near.iter().map(|one| one[nth]).sum::<f32>() / near.len() as f32);
+                }
+            }
+        }
+    }
+    let rgba: Vec<u8> = (all.iter())
+        .flat_map(|one| {
+            let [r, g, b] = one.map(|one| (one * LEFT).round() as u8);
+            [r, g, b, 255]
+        })
+        .collect();
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let partial = path.with_extension(format!("{:?}.part", std::thread::current().id()));
+    crate::drawn::kept(&partial, &rgba, SIZE)?;
+    std::fs::rename(&partial, &path).map_err(|error| error.to_string())?;
+    Ok(url)
+}
+
 /// Deletes the small pictures and light copies no one has looked at for a
 /// fortnight, and downloads left half done. What was fetched to be used
 /// stays: it is on the shelf.

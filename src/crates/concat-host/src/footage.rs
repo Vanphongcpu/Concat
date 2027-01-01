@@ -1818,15 +1818,109 @@ pub fn path_of(dirs: &AppDirs, video: &Video, start: f64, end: f64, lines: u32) 
         format!("{:02}m{:02}.{tenth}", whole / 60, whole % 60)
     };
     folder(dirs).join("youtube").join(format!(
-        "{} [{} {}-{} {lines}{}{}{}].mp4",
+        "{} [{} {}-{} {lines}{}{}{}{}].mp4",
         file_name(&video.title),
         video.id,
         clock(start),
         clock(end),
         if video.crop.is_some() { "x" } else { "" },
         if video.soft.is_some() { "m" } else { "" },
-        if video.slow { "s" } else { "" }
+        if video.slow { "s" } else { "" },
+        framing(video)
     ))
+}
+
+/// The part of a cut's name that tells one framing of the same seconds from
+/// another: without it a scene framed anew was the file of the old frame.
+fn framing(video: &Video) -> String {
+    if video.crop.is_none() && video.soft.is_none() {
+        return String::new();
+    }
+    let told = format!("{:?} {:?}", video.crop, video.soft);
+    format!("{:05x}", crate::media::fnv1a(told.as_bytes()) & 0xf_ffff)
+}
+
+/// A file being made, which nobody else makes meanwhile.
+struct Making(PathBuf);
+
+/// Those being made now.
+static MAKING: std::sync::Mutex<std::collections::BTreeSet<PathBuf>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
+
+impl Making {
+    /// Waits for whoever makes `to` now. Two at once wrote into one file:
+    /// one had nothing to move into place, and what the other had moved was
+    /// of both and could not be read.
+    fn of(to: &Path, cancel: &AtomicBool) -> Result<Making, Trouble> {
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Trouble::Cancelled);
+            }
+            if MAKING
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .insert(to.to_owned())
+            {
+                return Ok(Making(to.to_owned()));
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Whether the file is there to be used. One that does not read, left
+    /// by something that went wrong, is thrown away to be made again.
+    fn is_done(&self) -> bool {
+        if !self.0.is_file() {
+            return false;
+        }
+        if cutter().is_none_or(|cutter| reads(&cutter, &self.0)) {
+            return true;
+        }
+        log::warn!(
+            "footage: {} does not read and is cut again",
+            self.0.display()
+        );
+        let _ = std::fs::remove_file(&self.0);
+        false
+    }
+}
+
+impl Drop for Making {
+    fn drop(&mut self) {
+        MAKING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.0);
+    }
+}
+
+/// Where `to` is written until it is whole: a name nobody else has, be it
+/// another window of the app.
+fn partly(to: &Path, kind: &str) -> PathBuf {
+    static NTH: AtomicUsize = AtomicUsize::new(0);
+    let nth = NTH.fetch_add(1, Ordering::Relaxed);
+    to.with_extension(format!("{}-{nth}.{kind}", std::process::id()))
+}
+
+/// Whether the last picture of a file here can be seen: the whole of it is
+/// there then. What cannot be told for want of a program is taken for yes.
+fn reads(cutter: &Path, file: &Path) -> bool {
+    let child = command(cutter)
+        .args(["-hide_banner", "-nostdin", "-v", "error", "-xerror"])
+        .args(["-sseof", "-1", "-i"])
+        .arg(file)
+        .args(["-map", "0:v:0", "-frames:v", "1", "-f", "framecrc", "-"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output();
+    let Ok(told) = child else {
+        return true;
+    };
+    // A line that is no remark is of a picture.
+    told.status.success()
+        && String::from_utf8_lossy(&told.stdout)
+            .lines()
+            .any(|line| !line.starts_with('#'))
 }
 
 /// The encoders tried, the card's first: each is there or is not by the
@@ -1987,7 +2081,8 @@ pub fn cut(
     progress: &mut dyn FnMut(f32),
 ) -> Result<PathBuf, Trouble> {
     let to = path_of(dirs, &details.video, start, end, lines);
-    if to.is_file() {
+    let making = Making::of(&to, cancel)?;
+    if making.is_done() {
         return Ok(to);
     }
     let cutter = cutter().ok_or(Trouble::NoCutter)?;
@@ -2013,7 +2108,7 @@ fn encoded_to(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(f32),
 ) -> Result<(), Trouble> {
-    let partial = to.with_extension("part");
+    let partial = partly(to, "part");
     let first = ENCODER.load(Ordering::Relaxed);
     let mut why = String::new();
     let mut keep = first;
@@ -2245,25 +2340,34 @@ fn drawn(
 }
 
 /// The filters that put a band along one side of a picture out of focus, and
-/// a little darker, for no letter in it to be read; none for a corner.
-fn softened((edge, much): (Edge, f32)) -> Option<String> {
+/// a little darker, for no letter in it to be read; or a box in a corner,
+/// where a station has its mark.
+fn softened((edge, much): (Edge, f32)) -> String {
     let much = f64::from(much.clamp(0.02, 0.4));
-    let (part, at) = match edge {
-        Edge::Top => (format!("iw:trunc(ih*{much:.3}/2)*2:0:0"), "0:0".to_owned()),
-        Edge::Bottom => (
-            format!("iw:trunc(ih*{much:.3}/2)*2:0:ih-oh"),
-            "0:H-h".to_owned(),
-        ),
-        Edge::Left => (format!("trunc(iw*{much:.3}/2)*2:ih:0:0"), "0:0".to_owned()),
-        Edge::Right => (
-            format!("trunc(iw*{much:.3}/2)*2:ih:iw-ow:0"),
-            "W-w:0".to_owned(),
-        ),
-        _ => return None,
+    let along = |of: &str, much: f64| format!("trunc({of}*{much:.3}/2)*2");
+    // A mark is wider than it is high, of a picture that is so as well.
+    let (wide, high) = (along("iw", much * 1.2), along("ih", much));
+    let (left, top) = ("0", "0");
+    let (right, foot) = ("W-w", "H-h");
+    let (size, at) = match edge {
+        Edge::Top => (format!("iw:{high}:0:0"), (left, top)),
+        Edge::Bottom => (format!("iw:{high}:0:ih-oh"), (left, foot)),
+        Edge::Left => (format!("{}:ih:0:0", along("iw", much)), (left, top)),
+        Edge::Right => (format!("{}:ih:iw-ow:0", along("iw", much)), (right, top)),
+        Edge::TopLeft => (format!("{wide}:{high}:0:0"), (left, top)),
+        Edge::TopRight => (format!("{wide}:{high}:iw-ow:0"), (right, top)),
+        Edge::BottomLeft => (format!("{wide}:{high}:0:ih-oh"), (left, foot)),
+        Edge::BottomRight => (format!("{wide}:{high}:iw-ow:ih-oh"), (right, foot)),
     };
-    Some(format!(
-        "split[whole][side];[side]crop={part},gblur=sigma=26:steps=3,lutyuv=y=val*0.86[soft];[whole][soft]overlay={at}"
-    ))
+    // A box is dimmed less: a dark corner is as plain as a mark.
+    let dim = match edge {
+        Edge::Top | Edge::Bottom | Edge::Left | Edge::Right => 0.86,
+        _ => 0.95,
+    };
+    format!(
+        "split[whole][side];[side]crop={size},gblur=sigma=26:steps=3,lutyuv=y=val*{dim}[soft];[whole][soft]overlay={}:{}",
+        at.0, at.1
+    )
 }
 
 /// How much is fetched on either side of a scene, to move it in.
@@ -2283,7 +2387,8 @@ pub fn cut_within(
     progress: &mut dyn FnMut(f32),
 ) -> Result<PathBuf, Trouble> {
     let to = path_of(dirs, &details.video, start, end, lines);
-    if to.is_file() {
+    let making = Making::of(&to, cancel)?;
+    if making.is_done() {
         return Ok(to);
     }
     if let Some(still) = &details.video.still {
@@ -2307,7 +2412,7 @@ pub fn cut_within(
             let _ = std::fs::remove_file(&self.0);
         }
     }
-    let piece = Piece(to.with_extension("mkv.part"));
+    let piece = Piece(partly(&to, "mkv.part"));
     // How long it is shown, and how much of the video that is.
     let shown = end - start;
     let length = shown * pace;
@@ -2381,7 +2486,7 @@ pub fn cut_within(
                 high(picture)
             )
         });
-        match details.video.soft.and_then(softened) {
+        match details.video.soft.map(softened) {
             Some(soft) if framed.is_empty() => soft,
             Some(soft) => format!("{framed},{soft}"),
             None => framed,
@@ -2430,7 +2535,7 @@ pub fn cut_within(
         details.video.id,
         picture.kind(),
         match (crop, details.video.soft) {
-            (_, Some(_)) => ", words along its side out of focus",
+            (_, Some(_)) => ", words or a mark out of focus",
             (Some(_), None) => ", framed",
             _ => "",
         },
@@ -3435,6 +3540,140 @@ mod tests {
             begun.elapsed()
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Two passages once asked for one cut at once. Both wrote into the same
+    /// file: one failed, and what was left did not read.
+    #[test]
+    fn a_cut_asked_for_twice_at_once_is_made_once_and_a_broken_one_again() {
+        let Some(program) = cutter() else {
+            eprintln!("no ffmpeg on the path: nothing to test with");
+            return;
+        };
+        let root = std::env::temp_dir().join(format!("concat-twice-{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("a folder");
+        let whole = root.join("whole.mp4");
+        let made = Command::new(&program)
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc2=s=640x360:r=30:d=20")
+            .args(["-c:v", "libopenh264", "-g", "30", "-b:v", "2M"])
+            .arg(&whole)
+            .status()
+            .expect("runs");
+        assert!(made.success());
+        let dirs = AppDirs::under(&root);
+        let mut from = details(&answer());
+        from.streams = vec![Stream {
+            url: whole.to_string_lossy().into_owned(),
+            headers: Vec::new(),
+            lines: 360,
+            fps: 30.0,
+            sound: false,
+            avc: true,
+            rate: 0.0,
+            native: 0,
+        }];
+        let stop = AtomicBool::new(false);
+        let get = || cut_within(&dirs, &from, (6.0, 9.0), 1080, &stop, &mut |_| {});
+        let all: Vec<_> = std::thread::scope(|scope| {
+            let asked: Vec<_> = (0..4).map(|_| scope.spawn(get)).collect();
+            asked
+                .into_iter()
+                .map(|one| one.join().expect("ends"))
+                .collect()
+        });
+        let to = all[0].as_ref().expect("cut").clone();
+        assert!(
+            all.iter().all(|one| one.as_ref().ok() == Some(&to)),
+            "{all:?}"
+        );
+        assert!(reads(&program, &to));
+        let left: Vec<_> = std::fs::read_dir(to.parent().expect("a folder"))
+            .expect("reads")
+            .flatten()
+            .map(|one| one.path())
+            .collect();
+        assert_eq!(left, [to.clone()], "nothing half made is left");
+
+        // Cut short in the middle, as it was once left.
+        let whole_cut = std::fs::read(&to).expect("reads");
+        std::fs::write(&to, &whole_cut[..whole_cut.len() / 3]).expect("writes");
+        assert!(!reads(&program, &to));
+        assert_eq!(get().ok(), Some(to.clone()));
+        assert!(reads(&program, &to), "it was cut again");
+        assert!(MAKING.lock().expect("whole").iter().all(|one| *one != to));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A station's mark in a corner is not to be read any more, and the rest
+    /// of the picture is as it was.
+    #[test]
+    fn a_mark_in_a_corner_goes_out_of_focus_and_nothing_else_does() {
+        let Some(program) = cutter() else {
+            eprintln!("no ffmpeg on the path: nothing to test with");
+            return;
+        };
+        let root = std::env::temp_dir().join(format!("concat-corner-{}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("a folder");
+        let made = |name: &str, filter: &str| {
+            let to = root.join(name);
+            let done = Command::new(&program)
+                .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+                .arg("color=c=gray:s=640x360:r=5:d=1,drawgrid=w=8:h=8:t=2:c=white")
+                .args(["-filter_complex", &format!("[0]{filter},format=rgba")])
+                .args(["-frames:v", "1"])
+                .arg(&to)
+                .status()
+                .expect("runs");
+            assert!(done.success(), "{filter}");
+            crate::media::still_at(&to.to_string_lossy(), 0.0, 640).expect("a picture")
+        };
+        // How much a part of it differs from point to point.
+        let busy = |frame: &Frame, (x, y): (usize, usize)| -> u32 {
+            let row = (y * 640 + x) * 4;
+            (frame.pixels()[row..row + 40 * 4].chunks_exact(4))
+                .map(|one| u32::from(one[0]))
+                .collect::<Vec<_>>()
+                .windows(2)
+                .map(|two| two[0].abs_diff(two[1]))
+                .sum()
+        };
+        let plain = made("plain.png", "null");
+        let corners = [
+            (Edge::TopLeft, (20, 13)),
+            (Edge::TopRight, (580, 13)),
+            (Edge::BottomLeft, (20, 343)),
+            (Edge::BottomRight, (580, 343)),
+        ];
+        for (edge, at) in corners {
+            let soft = made("soft.png", &softened((edge, 0.16)));
+            assert!(busy(&plain, at) > 200, "{edge:?}");
+            assert!(busy(&soft, at) < 60, "{edge:?}: {}", busy(&soft, at));
+            for (other, at) in corners.iter().filter(|(other, _)| *other != edge) {
+                assert!(busy(&soft, *at) > 200, "{edge:?} and {other:?}");
+            }
+            // Nor is a face in the middle touched.
+            assert!(busy(&soft, (300, 77)) > 200, "{edge:?}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_same_seconds_framed_otherwise_are_another_file() {
+        let dirs = AppDirs::under(Path::new("/none"));
+        let mut video = details(&answer()).video;
+        let mut names = std::collections::BTreeSet::new();
+        for (crop, soft) in [
+            (None, None),
+            (Crop::without(None, Edge::TopLeft), None),
+            (Crop::without(None, Edge::TopRight), None),
+            (None, Some((Edge::Bottom, 0.2))),
+            (None, Some((Edge::Top, 0.2))),
+        ] {
+            (video.crop, video.soft) = (crop, soft);
+            names.insert(path_of(&dirs, &video, 1.0, 2.0, 1080));
+        }
+        assert_eq!(names.len(), 5);
     }
 
     #[test]

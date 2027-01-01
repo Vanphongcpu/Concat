@@ -50,6 +50,10 @@ pub enum ScriptMsg {
     /// The same of the channels nothing is taken from.
     AvoidAdded(String),
     AvoidRemoved(i32),
+    /// All of one of the two lists away, the avoided ones with `true`; and
+    /// what was cleared back.
+    ChannelsCleared(bool),
+    ChannelsBack(bool),
     /// Only what its maker lets others use.
     Commons(bool),
     /// Marks at a picture's edge left out of it.
@@ -125,10 +129,12 @@ pub enum ScriptMsg {
 /// The settings' names for what YouTube is searched in, as the page lists
 /// them: the first is what it is until someone picks.
 const TONGUES: [&str; 3] = ["vi", "en", "both"];
-/// The most favourite channels: each is a search of its own.
-const CHANNELS: usize = 20;
-/// The most channels nothing is taken from: these cost no search.
-const AVOIDED: usize = 200;
+/// How many of the favourite channels are asked in one search, where the whole
+/// of YouTube is asked as well: each is a visit to YouTube. There may be any
+/// number of them, and the next search asks the next ones.
+const CHANNELS: usize = 12;
+/// How many places of those are for channels that had nothing lately.
+const COLDER: usize = 3;
 /// How much of a narration photographs may show, as the page lists it, and
 /// which it is until someone picks.
 const STILLS: [f64; 4] = [0.0, 0.2, 0.34, 0.5];
@@ -423,10 +429,35 @@ fn names_in(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Which of `channels` one search asks: those that had something lately, and
+/// some of those that had not, each as often as the others over the searches
+/// of a narration. None is left out for good: what has nothing of one passage
+/// may have the very thing for another.
+fn in_turn(channels: &[String], cold: &HashMap<String, usize>, turn: usize) -> Vec<String> {
+    /// How many times in a row it may have nothing and be asked first.
+    const COLD: usize = 2;
+    if channels.len() <= CHANNELS {
+        return channels.to_vec();
+    }
+    let (colder, warm): (Vec<&String>, Vec<&String>) = (channels.iter())
+        .partition(|channel| cold.get(*channel).is_some_and(|times| *times >= COLD));
+    let least = COLDER.min(colder.len());
+    let of_warm = warm.len().min(CHANNELS - least);
+    let round = |list: &[&String], many: usize| -> Vec<String> {
+        let begin = (turn * many).checked_rem(list.len()).unwrap_or(0);
+        (list.iter().cycle().skip(begin).take(many))
+            .map(|channel| (*channel).clone())
+            .collect()
+    };
+    let of_colder = colder.len().min(CHANNELS - of_warm);
+    let mut asked = round(&warm, of_warm);
+    asked.extend(round(&colder, of_colder));
+    asked
+}
+
 /// `channel` onto a list the settings hold, once.
 fn add_channel(
     channel: String,
-    most: usize,
     studio: &mut Studio,
     list: impl Fn(&mut crate::prefs::Preferences) -> &mut Vec<String>,
 ) {
@@ -434,12 +465,27 @@ fn add_channel(
     if (held.iter()).any(|held| held.to_lowercase() == channel.to_lowercase()) {
         return;
     }
-    if held.len() >= most {
-        studio.notify(&tf("footage.channelsFull", &[&most]), true);
-        return;
-    }
     held.push(channel);
     studio.prefs.save(&studio.host.dirs);
+}
+
+/// The favourite channels, or those nothing is taken from.
+fn list_of(prefs: &mut crate::prefs::Preferences, avoided: bool) -> &mut Vec<String> {
+    if avoided {
+        &mut prefs.footage_avoided
+    } else {
+        &mut prefs.footage_channels
+    }
+}
+
+/// Puts what was cleared before what was added since, each once.
+fn given_back(held: &mut Vec<String>, back: Vec<String>) {
+    let since = std::mem::replace(held, back);
+    for channel in since {
+        if (held.iter()).all(|one| one.to_lowercase() != channel.to_lowercase()) {
+            held.push(channel);
+        }
+    }
 }
 
 fn remove_channel(
@@ -458,6 +504,9 @@ fn remove_channel(
 #[derive(Default)]
 pub struct Script {
     pub text: String,
+    /// The favourite channels and the avoided ones as they were before all of
+    /// them were cleared, to be had back.
+    cleared: [Vec<String>; 2],
     passages: Vec<Passage>,
     next: i32,
     open: i32,
@@ -680,6 +729,7 @@ impl FootagePane {
             without_tube: self.script.without_tube,
             photos: self.script.photos,
             look_first: self.script.look_first,
+            cleared: std::mem::take(&mut self.script.cleared),
             ..Script::default()
         };
         let Some(project) = &self.script.home else {
@@ -1169,7 +1219,7 @@ impl FootagePane {
                         continue;
                     }
                     match footage::channel_in(text) {
-                        Some(channel) => add_channel(channel, CHANNELS, studio, |prefs| {
+                        Some(channel) => add_channel(channel, studio, |prefs| {
                             &mut prefs.footage_channels
                         }),
                         None => odd = true,
@@ -1185,11 +1235,23 @@ impl FootagePane {
             // By its name as well: that is what a claim is signed with.
             ScriptMsg::AvoidAdded(text) => {
                 for name in names_in(&text) {
-                    add_channel(name, AVOIDED, studio, |prefs| &mut prefs.footage_avoided);
+                    add_channel(name, studio, |prefs| &mut prefs.footage_avoided);
                 }
             }
             ScriptMsg::AvoidRemoved(nth) => {
                 remove_channel(nth, studio, |prefs| &mut prefs.footage_avoided);
+            }
+            ScriptMsg::ChannelsCleared(avoided) => {
+                let held = list_of(&mut studio.prefs, avoided);
+                if !held.is_empty() {
+                    self.script.cleared[usize::from(avoided)] = std::mem::take(held);
+                    studio.prefs.save(&studio.host.dirs);
+                }
+            }
+            ScriptMsg::ChannelsBack(avoided) => {
+                let back = std::mem::take(&mut self.script.cleared[usize::from(avoided)]);
+                given_back(list_of(&mut studio.prefs, avoided), back);
+                studio.prefs.save(&studio.host.dirs);
             }
             ScriptMsg::Reframe(on) => {
                 studio.prefs.footage_whole = !on;
@@ -1991,6 +2053,7 @@ impl FootagePane {
             pictured: Once::default(),
             papers: Papers::AsNow,
             cold: Arc::default(),
+            turn: Arc::default(),
             asked: Arc::default(),
             reframe: !studio.prefs.footage_whole,
             slowly: !studio.prefs.footage_unslowed,
@@ -2568,6 +2631,8 @@ impl FootagePane {
             .map(SharedString::from)
             .collect();
         page.set_avoided(slint::ModelRc::new(slint::VecModel::from(avoided)));
+        page.set_channels_cleared(script.cleared[0].len() as i32);
+        page.set_avoided_cleared(script.cleared[1].len() as i32);
         page.set_commons_only(studio.prefs.footage_commons);
         page.set_only_channels(studio.prefs.keeps_to_channels());
         page.set_reframes(!studio.prefs.footage_whole);
@@ -2759,6 +2824,8 @@ pub(super) struct Asker {
     pub(super) papers: Papers,
     /// How often in a row a favourite channel had nothing of what was asked.
     cold: Arc<Mutex<HashMap<String, usize>>>,
+    /// Whose turn it is among them.
+    turn: Arc<std::sync::atomic::AtomicUsize>,
     /// How often YouTube's search was asked in this run: all of it, and one
     /// channel.
     pub(super) asked: Arc<[std::sync::atomic::AtomicUsize; 2]>,
@@ -3320,7 +3387,7 @@ impl Asker {
                 .flat_map(|name| {
                     (self.channels.iter()).map(move |channel| (channel.as_str(), name, Age::Any))
                 })
-                .take(most),
+                .take(most.max(self.channels.len())),
         );
         let mut found: Vec<Video> = Vec::new();
         let mut new: HashSet<String> = HashSet::new();
@@ -3380,8 +3447,6 @@ impl Asker {
         seconds: f64,
         channels: bool,
     ) -> Result<Vec<Video>, Failed> {
-        /// How many times in a row a channel may have nothing.
-        const COLD: usize = 2;
         if self.kit.is_none() {
             self.kit = Some(the_kit(&self.dirs, false, &self.stop)?);
         }
@@ -3418,13 +3483,11 @@ impl Asker {
         let cold = Arc::clone(&self.cold);
         let cold = || cold.lock().unwrap_or_else(PoisonError::into_inner);
         let asked_of: Vec<String> = if only {
+            // There is nowhere else to take from: every one of them.
             self.channels.clone()
         } else if channels {
-            let cold = cold();
-            (self.channels.iter())
-                .filter(|channel| cold.get(*channel).is_none_or(|times| *times < COLD))
-                .cloned()
-                .collect()
+            let turn = self.turn.fetch_add(1, Ordering::Relaxed);
+            in_turn(&self.channels, &cold(), turn)
         } else {
             Vec::new()
         };
@@ -3476,7 +3539,7 @@ impl Asker {
                         Ok(Err(_)) | Err(_) => lost.push(channel.clone()),
                     }
                 }
-                if own.iter().filter(named).count() >= OFFERED {
+                if !only && own.iter().filter(named).count() >= OFFERED {
                     break;
                 }
             }
@@ -4074,6 +4137,48 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn every_favourite_channel_has_its_turn_however_many_there_are() {
+        let some: Vec<String> = (0..CHANNELS).map(|nth| format!("@{nth}")).collect();
+        assert_eq!(in_turn(&some, &HashMap::new(), 5), some, "few enough: all");
+        let many: Vec<String> = (0..57).map(|nth| format!("@{nth}")).collect();
+        // Most of them had nothing so far.
+        let cold: HashMap<String, usize> =
+            (many.iter().skip(10)).map(|one| (one.clone(), 9)).collect();
+        for cold in [HashMap::new(), cold] {
+            let mut asked: HashMap<String, usize> = HashMap::new();
+            for turn in 0..60 {
+                let now = in_turn(&many, &cold, turn);
+                assert_eq!(now.len(), CHANNELS);
+                assert_eq!(now.iter().collect::<HashSet<_>>().len(), CHANNELS);
+                // Those that had something are asked every time.
+                let warm = (now.iter()).filter(|one| !cold.contains_key(*one));
+                assert!(cold.is_empty() || warm.count() >= CHANNELS - COLDER);
+                for one in now {
+                    *asked.entry(one).or_default() += 1;
+                }
+            }
+            assert_eq!(asked.len(), many.len(), "nobody is left out");
+        }
+    }
+
+    #[test]
+    fn what_was_cleared_comes_back_before_what_was_added_since() {
+        let mut held = vec!["@moi".to_owned(), "@AFP".to_owned()];
+        given_back(&mut held, vec!["@afp".into(), "@vtv24".into()]);
+        assert_eq!(held, ["@afp", "@vtv24", "@moi"]);
+        // The two lists are apart.
+        let mut prefs = crate::prefs::Preferences {
+            footage_channels: vec!["a".into()],
+            footage_avoided: vec!["b".into()],
+            ..crate::prefs::Preferences::default()
+        };
+        list_of(&mut prefs, false).clear();
+        assert!(prefs.footage_channels.is_empty() && prefs.footage_avoided == ["b"]);
+        list_of(&mut prefs, true).clear();
+        assert!(prefs.footage_avoided.is_empty());
     }
 
     #[test]

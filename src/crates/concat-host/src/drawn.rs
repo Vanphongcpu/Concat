@@ -155,6 +155,27 @@ fn parted(words: &[&str], most: usize) -> Vec<String> {
     lines
 }
 
+/// The sentences of `text`, and the parts of them that a comma ends. A point
+/// or a comma within a number ends nothing: "1.000" was "1" on one line and
+/// "000" on the next.
+fn clauses(text: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    let mut before = ' ';
+    for (at, c) in text.char_indices() {
+        let end = at + c.len_utf8();
+        let after = text[end..].chars().next();
+        let number = before.is_ascii_digit() && after.is_some_and(|c| c.is_ascii_digit());
+        if ",.;:!?…–".contains(c) && !number {
+            found.push(&text[from..end]);
+            from = end;
+        }
+        before = c;
+    }
+    found.push(&text[from..]);
+    found
+}
+
 /// How long `text` takes to be read.
 fn read(text: &str) -> f64 {
     FIND + text.split_whitespace().count() as f64 / READ
@@ -267,7 +288,7 @@ impl Card {
         const MANY: usize = 8;
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
         let mut lines: Vec<String> = Vec::new();
-        for clause in text.split_inclusive(|c: char| ",.;:!?…–".contains(c)) {
+        for clause in clauses(&text) {
             let clause =
                 clause.trim_matches(|c: char| c.is_whitespace() || ",.;:…–\"“”".contains(c));
             let words: Vec<&str> = clause.split_whitespace().collect();
@@ -369,6 +390,89 @@ impl Card {
             },
             other => other,
         }
+    }
+
+    /// `text` on `count` cards, one after another as it is said: parted
+    /// where a sentence ends, or else a part of one, and within a part only
+    /// where there is no other way. `say` is the same in lines somebody
+    /// thought of; empty for none.
+    ///
+    /// Cut by the count of lines alone it left half a sentence on each.
+    pub fn told_on(text: &str, say: &[String], count: usize) -> Vec<Card> {
+        let words: Vec<&str> = text.split_whitespace().collect();
+        let long = |lines: &[String]| -> usize {
+            lines.iter().map(|one| one.split_whitespace().count()).sum()
+        };
+        // Lines with the words in them that are said, and no others.
+        let mut lines: Vec<String> = say.to_vec();
+        for most in [34, 22, 14, 1] {
+            if lines.len() >= count && long(&lines) == words.len() {
+                break;
+            }
+            lines = (clauses(text).into_iter())
+                .map(|one| one.split_whitespace().collect::<Vec<_>>())
+                .filter(|one| !one.is_empty())
+                .flat_map(|one| parted(&one, most))
+                .collect();
+        }
+        if lines.is_empty() {
+            return Vec::new();
+        }
+        let count = count.clamp(1, lines.len());
+        // How many words there are up to the end of each line, and what it
+        // costs to go on to another card there.
+        let mut ends = vec![(0_usize, 0.0)];
+        for line in &lines {
+            let at = ends[ends.len() - 1].0 + line.split_whitespace().count();
+            let last = (words.get(at - 1))
+                .and_then(|word| word.trim_end_matches(['"', '”', '’', ')']).chars().last());
+            ends.push((
+                at,
+                match last {
+                    Some('.' | '!' | '?' | '…') => 0.0,
+                    Some(',' | ';' | ':' | '–') => 0.35,
+                    _ => 3.0,
+                },
+            ));
+        }
+        let even = words.len() as f64 / count as f64;
+        let cost = |from: usize, to: usize| {
+            let off = (ends[to].0 - ends[from].0) as f64 / even - 1.0;
+            let there = if to == lines.len() { 0.0 } else { ends[to].1 };
+            off * off + there
+        };
+        // The cheapest way to the end of each line with so many cards.
+        let mut best = vec![vec![(f64::MAX, 0_usize); lines.len() + 1]; count + 1];
+        best[0][0] = (0.0, 0);
+        for card in 1..=count {
+            for to in card..=lines.len() {
+                for from in card - 1..to {
+                    let whole = best[card - 1][from].0 + cost(from, to);
+                    if best[card - 1][from].0 < f64::MAX && whole < best[card][to].0 {
+                        best[card][to] = (whole, from);
+                    }
+                }
+            }
+        }
+        let mut cards = Vec::new();
+        let mut to = lines.len();
+        for card in (1..=count).rev() {
+            let from = best[card][to].1;
+            let own = (lines[from..to].iter())
+                .map(|line| {
+                    line.trim_matches(|c: char| c.is_whitespace() || ",.;:…–\"“”".contains(c))
+                        .to_owned()
+                })
+                .filter(|line| !line.is_empty())
+                .collect();
+            cards.push(Card::Lines {
+                head: String::new(),
+                lines: own,
+            });
+            to = from;
+        }
+        cards.reverse();
+        cards
     }
 
     /// Lines of what is said on `count` cards, one after another: a few words
@@ -822,7 +926,7 @@ fn concat_text_style() -> TitleStyle {
 }
 
 /// Writes pixels where [`layered`] reads them from.
-fn kept(file: &Path, rgba: &[u8], (width, height): (u32, u32)) -> Result<(), String> {
+pub(crate) fn kept(file: &Path, rgba: &[u8], (width, height): (u32, u32)) -> Result<(), String> {
     let out = std::fs::File::create(file).map_err(|error| error.to_string())?;
     let mut coder = png::Encoder::new(std::io::BufWriter::new(out), width, height);
     coder.set_color(png::ColorType::Rgba);
@@ -2151,6 +2255,57 @@ mod tests {
         // Lines over all of the page: no nearer than it is, and not shown.
         assert!(closer(&page((2560, 1600), &lines(2500)), &words).is_none());
         assert!(closer(&page((2560, 1600), &lines(1700)), &[]).is_none());
+    }
+
+    #[test]
+    fn what_is_said_goes_on_cards_by_whole_sentences() {
+        let told = |text: &str, say: &[&str], count: usize| -> Vec<String> {
+            let say: Vec<String> = say.iter().map(|one| (*one).to_owned()).collect();
+            (Card::told_on(text, &say, count).iter())
+                .map(|card| match card {
+                    Card::Lines { lines, .. } => lines.join(" "),
+                    other => panic!("{other:?}"),
+                })
+                .collect()
+        };
+        let text = "Giá cà phê tăng gấp đôi chỉ trong một năm. Nông dân ở nhiều nơi trồng lại vườn cũ đã bỏ";
+        let two = [
+            "Giá cà phê tăng gấp đôi chỉ trong một năm",
+            "Nông dân ở nhiều nơi trồng lại vườn cũ đã bỏ",
+        ];
+        assert_eq!(told(text, &[], 2), two);
+        // Nor does it matter how somebody put it in lines.
+        let say = [
+            "Giá cà phê",
+            "tăng gấp đôi chỉ trong một năm.",
+            "Nông dân ở nhiều nơi",
+            "trồng lại vườn cũ đã bỏ",
+        ];
+        assert_eq!(told(text, &say, 2), two);
+        // Lines that are not what is said are none.
+        assert_eq!(told(text, &["Giá cà phê", "tăng"], 2), two);
+        // One sentence goes apart at its comma, and not by half.
+        assert_eq!(
+            told("Sau nhiều năm chờ đợi, cây cầu mới được khởi công", &[], 2),
+            ["Sau nhiều năm chờ đợi", "cây cầu mới được khởi công"]
+        );
+        // However many there are to be, all of it is there and in its order.
+        for count in 1..=6 {
+            let all = told(text, &[], count);
+            assert_eq!(all.len(), count, "{all:?}");
+            assert_eq!(all.join(" "), text.replace('.', ""));
+        }
+        assert!(Card::told_on("", &[], 2).is_empty());
+    }
+
+    #[test]
+    fn a_number_is_not_parted_at_its_point() {
+        let card = Card::spoken("Ngân sách gần 1.000 tỷ USD, tăng 2,5 % so với năm trước");
+        let Some(Card::Lines { lines, .. }) = card else {
+            panic!("{card:?}");
+        };
+        let all = lines.join(" ");
+        assert!(all.contains("1.000 tỷ USD") && all.contains("2,5 %"), "{lines:?}");
     }
 
     #[test]

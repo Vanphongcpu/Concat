@@ -357,6 +357,12 @@ export global Footage {
     callback channel-removed(index: int);
     callback avoid-added(text: string);
     callback avoid-removed(index: int);
+    /// All of one list away, the avoided ones with `true`, and back; how many
+    /// there are to be had back.
+    callback channels-clear(avoided: bool);
+    callback channels-back(avoided: bool);
+    in property <int> channels-cleared;
+    in property <int> avoided-cleared;
     callback commons-only-picked(on: bool);
     // Of YouTube's the favourite channels' alone.
     in property <bool> only-channels;
@@ -1681,6 +1687,39 @@ component Heading inherits Text {
     wrap: word-wrap;
 }
 
+// Clears a whole list of channels once it is asked about, and has it back.
+component ClearsAll inherits VerticalLayout {
+    in property <bool> avoided;
+    in property <int> count;
+    in property <int> cleared;
+    property <bool> asks;
+    spacing: 6px;
+    if root.count > 0 && !root.asks: Button {
+        label: I18n.t("footage.clearAll");
+        glyph: Glyph.trash;
+        clicked => { root.asks = true; }
+    }
+    if root.count > 0 && root.asks: Note { text: I18n.t1("footage.clearAllAsk", root.count); }
+    if root.count > 0 && root.asks: HorizontalLayout {
+        spacing: 6px;
+        Button {
+            label: I18n.t("footage.clearAllYes");
+            clicked => {
+                root.asks = false;
+                Footage.channels-clear(root.avoided);
+            }
+        }
+        Button {
+            label: I18n.t("common.cancel");
+            clicked => { root.asks = false; }
+        }
+    }
+    if root.cleared > 0: Button {
+        label: I18n.t1("footage.clearedBack", root.cleared);
+        clicked => { Footage.channels-back(root.avoided); }
+    }
+}
+
 // What YouTube is searched in, and the channels it is searched in first and
 // not at all.
 component WhereToLook inherits VerticalLayout {
@@ -1723,6 +1762,10 @@ component WhereToLook inherits VerticalLayout {
             text: I18n.t("footage.channelsHint");
             color: Theme.fg-dim;
         }
+        ClearsAll {
+            count: Footage.channels.length;
+            cleared: Footage.channels-cleared;
+        }
     }
     Folded {
         label: I18n.t1("footage.avoided", Footage.avoided.length);
@@ -1743,6 +1786,11 @@ component WhereToLook inherits VerticalLayout {
         Words {
             text: I18n.t("footage.avoidedHint");
             color: Theme.fg-dim;
+        }
+        ClearsAll {
+            avoided: true;
+            count: Footage.avoided.length;
+            cleared: Footage.avoided-cleared;
         }
     }
     Choice {
