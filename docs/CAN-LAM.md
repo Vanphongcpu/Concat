@@ -17,6 +17,7 @@
 - [x] Bỏ dòng nhắc "Chưa bật khóa Google Gemini" của bản 39 (người dùng bảo bỏ; bản 41)
 - [x] Rớt mạng thì chờ, mỗi phút tự thử lại, không dừng cả bài (bản 41)
 - [x] Ghi giờ hoàn thành và tổng thời gian đã chạy khi làm xong (bản 41)
+- [ ] (bản sau 41, người dùng yêu cầu) Kênh yêu thích và kênh bị chặn không giới hạn số lượng; đang chặn ở 20 và 200 (`CHANNELS`, `AVOIDED` trong `script.rs`). Nhiều kênh ưa thích thì không được làm bài chậm đi: xem lại chỗ hỏi từng kênh
 - [ ] Đo xong mới thêm, mỗi bản một thứ: phần loại cảnh sai của bản 32
 - [ ] Lọc tốt hơn trước khi cắt: bản 39 cắt 96 cảnh thì loại 64
 - [ ] Bộ khoảng 100 cảnh thật người dùng đã chấm, để thử luật chấm hình trước khi dựng (đề nghị, chưa chốt)
