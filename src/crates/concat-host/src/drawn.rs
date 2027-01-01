@@ -2305,7 +2305,10 @@ mod tests {
             panic!("{card:?}");
         };
         let all = lines.join(" ");
-        assert!(all.contains("1.000 tỷ USD") && all.contains("2,5 %"), "{lines:?}");
+        assert!(
+            all.contains("1.000 tỷ USD") && all.contains("2,5 %"),
+            "{lines:?}"
+        );
     }
 
     #[test]

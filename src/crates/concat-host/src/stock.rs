@@ -1117,8 +1117,9 @@ pub fn ground(dirs: &AppDirs, name: &str, frame: &Frame) -> Result<String, Strin
                 let row: Vec<[f32; 3]> = (0..long).map(|at| all[line * next + at * step]).collect();
                 for at in 0..long {
                     let near = &row[at.saturating_sub(REACH)..(at + REACH + 1).min(long)];
-                    all[line * next + at * step] =
-                        [0, 1, 2].map(|nth| near.iter().map(|one| one[nth]).sum::<f32>() / near.len() as f32);
+                    all[line * next + at * step] = [0, 1, 2].map(|nth| {
+                        near.iter().map(|one| one[nth]).sum::<f32>() / near.len() as f32
+                    });
                 }
             }
         }

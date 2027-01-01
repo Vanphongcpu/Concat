@@ -4951,7 +4951,8 @@ pub fn another_mark(mark: &str, names: &[&str]) -> bool {
         let all: String = (name.to_lowercase().chars())
             .filter(|c| c.is_alphanumeric())
             .collect();
-        all.trim_end_matches(|c: char| c.is_ascii_digit()).to_owned()
+        all.trim_end_matches(|c: char| c.is_ascii_digit())
+            .to_owned()
     };
     let mark = bare(mark);
     mark.chars().count() >= 2

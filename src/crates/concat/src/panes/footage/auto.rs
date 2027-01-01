@@ -1882,7 +1882,12 @@ fn not_too_long(task: &Task, settled: Settled) -> Settled {
     };
     let plain = |one: &Chosen| {
         let still = one.details.video.still.as_ref();
-        still.is_some_and(|still| still.card.as_ref().is_none_or(|card| *card == Card::Struck {}))
+        still.is_some_and(|still| {
+            still
+                .card
+                .as_ref()
+                .is_none_or(|card| *card == Card::Struck {})
+        })
     };
     let held = 1 + more.len();
     let long = seconds / held as f64 > STILL_MOST;
@@ -2166,7 +2171,10 @@ fn other_pieces(task: &Task, placed: &[(Task, Settled)]) -> Vec<Offered> {
             continue;
         }
         let held = other.sought.seconds / (1 + more.len()) as f64;
-        for one in std::iter::once(first).chain(more).filter(|one| !one.still()) {
+        for one in std::iter::once(first)
+            .chain(more)
+            .filter(|one| !one.still())
+        {
             let most = one.details.video.duration - each;
             for at in [one.at + held + APART + 1.0, one.at - each - APART - 1.0] {
                 if !(0.0..=most).contains(&at) {
@@ -2454,8 +2462,9 @@ impl Sieve<'_> {
                 break;
             }
             self.doing(tf("footage.doOpening", &[&scenes.len()]));
-            let mut before: HashMap<i32, Open> =
-                (scenes.iter()).map(|one| (one.task.id, one.clone())).collect();
+            let mut before: HashMap<i32, Open> = (scenes.iter())
+                .map(|one| (one.task.id, one.clone()))
+                .collect();
             let (posed, mut rest): (Vec<Open>, Vec<Open>) = (scenes.into_iter())
                 .map(|mut one| {
                     let posed = match eased {
@@ -2527,8 +2536,9 @@ impl Sieve<'_> {
             .values()
             .cloned()
             .collect();
-        let offered: Vec<Vec<Offered>> =
-            (open.iter()).map(|one| other_pieces(&one.task, &placed)).collect();
+        let offered: Vec<Vec<Offered>> = (open.iter())
+            .map(|one| other_pieces(&one.task, &placed))
+            .collect();
         // It is of the same place: so it may look, some way from the first.
         self.again.store(true, Ordering::Relaxed);
         let dealt = self.deal(&open, &offered);
@@ -4152,7 +4162,9 @@ impl Sieve<'_> {
             // is looked at as strictly as the rest.
             let tried = {
                 let refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
-                (refused.iter()).filter(|(task, ..)| *task == one.task.id).count()
+                (refused.iter())
+                    .filter(|(task, ..)| *task == one.task.id)
+                    .count()
             };
             for one_of in offered.iter_mut() {
                 one_of.worth += self.favour(one_of, tried);
@@ -4999,12 +5011,10 @@ impl Sieve<'_> {
         open: Vec<Open>,
         sort: Sort,
     ) -> Result<Vec<Open>, Failed> {
-        let (scenes, mut lacking): (Vec<Open>, Vec<Open>) = open
-            .into_iter()
-            .partition(|one| {
-                let of = one.task.sort == sort || sort == Sort::Event && !one.task.common;
-                of && !one.task.moves
-            });
+        let (scenes, mut lacking): (Vec<Open>, Vec<Open>) = open.into_iter().partition(|one| {
+            let of = one.task.sort == sort || sort == Sort::Event && !one.task.common;
+            of && !one.task.moves
+        });
         lacking.extend(if sort == Sort::Event {
             // By the words the papers have for it: theirs are the photographs.
             self.posed(asker, scenes, |one| {
@@ -5643,8 +5653,9 @@ impl Sieve<'_> {
                             }
                             one.again = true;
                             said.logo = None;
-                            said.seen
-                                .push_str(", all of its picture: a head was cut off with its edges");
+                            said.seen.push_str(
+                                ", all of its picture: a head was cut off with its edges",
+                            );
                         } else if said.headless && !asker.story {
                             // So it was filmed: another moment of it. Wrong in
                             // other ways as well it is not nearly right.
@@ -5982,11 +5993,13 @@ impl Sieve<'_> {
                     // Right for a part of the time, and turned down for all of
                     // it: that is better than words, and to be looked at.
                     if one.taken.is_empty()
-                        && let Some(at) = (one.passed.keys().copied())
-                            .max_by_key(|at| {
-                                let offered = &one.offered[*at];
-                                (offered.worth + self.favour(offered, 0), std::cmp::Reverse(*at))
-                            })
+                        && let Some(at) = (one.passed.keys().copied()).max_by_key(|at| {
+                            let offered = &one.offered[*at];
+                            (
+                                offered.worth + self.favour(offered, 0),
+                                std::cmp::Reverse(*at),
+                            )
+                        })
                     {
                         if let Shot::Tube(chosen) = &mut one.offered[at].shot {
                             chosen.sure = false;
@@ -6122,7 +6135,11 @@ impl Sieve<'_> {
                 titles: (topic.videos.iter())
                     .map(|video| {
                         let minutes = (video.duration / 60.0).ceil();
-                        let own = if self.favours(video) { ", KÊNH TIN CẬY" } else { "" };
+                        let own = if self.favours(video) {
+                            ", KÊNH TIN CẬY"
+                        } else {
+                            ""
+                        };
                         format!("{} ({}{own}, {minutes} phút)", video.title, video.channel)
                     })
                     .collect(),
@@ -8475,7 +8492,12 @@ mod tests {
     /// The card of each part, where it has one.
     fn cards_of(laid: &[Details]) -> Vec<Option<Card>> {
         (laid.iter())
-            .map(|one| one.video.still.as_ref().and_then(|still| still.card.clone()))
+            .map(|one| {
+                one.video
+                    .still
+                    .as_ref()
+                    .and_then(|still| still.card.clone())
+            })
             .collect()
     }
 
@@ -8552,7 +8574,9 @@ mod tests {
             let laid = laid_out(card, (TEXT, &[]), &[], &[behind.clone()], seconds);
             // What is only to be behind words is never shown by itself.
             assert!(cards_of(&laid).iter().all(Option::is_some), "{seconds}");
-            assert!((laid.iter()).all(|one| one.video.still.as_ref().expect("still").url == "ground:x"));
+            assert!(
+                (laid.iter()).all(|one| one.video.still.as_ref().expect("still").url == "ground:x")
+            );
         }
         // Another country's is behind nothing.
         assert_eq!(same_country("Cuba", "Mỹ"), None);
@@ -8568,7 +8592,9 @@ mod tests {
         assert!(FITS as i32 + favour(0) > 100 + 12);
         assert!(favour(FAVOURED_TRIES) < SURELY as i32 - FITS as i32);
         let of = |name: &str, many: usize| -> Vec<Video> {
-            (0..many).map(|nth| video(&format!("{name}{nth}"), name)).collect()
+            (0..many)
+                .map(|nth| video(&format!("{name}{nth}"), name))
+                .collect()
         };
         let ids = |all: Vec<Video>| all.into_iter().map(|one| one.id).collect::<Vec<_>>();
         // None of theirs falls off the end, and the others keep six places.
@@ -8599,12 +8625,21 @@ mod tests {
             y: 0.0,
             part: Crop::LEAST,
         });
-        assert_eq!(without_logo(&small, Edge::BottomLeft, false, false), Unmarked::Soft);
+        assert_eq!(
+            without_logo(&small, Edge::BottomLeft, false, false),
+            Unmarked::Soft
+        );
         // One side is out of focus already, and a photograph never is.
         small.soft = Some((Edge::Bottom, 0.2));
-        assert_eq!(without_logo(&small, Edge::BottomLeft, false, false), Unmarked::Left);
+        assert_eq!(
+            without_logo(&small, Edge::BottomLeft, false, false),
+            Unmarked::Left
+        );
         small.soft = None;
-        assert_eq!(without_logo(&small, Edge::BottomLeft, false, true), Unmarked::Left);
+        assert_eq!(
+            without_logo(&small, Edge::BottomLeft, false, true),
+            Unmarked::Left
+        );
 
         let mut chosen = Chosen {
             details: Arc::new(Details::kept(plain.clone())),
@@ -8617,7 +8652,10 @@ mod tests {
         assert!(chosen.sure, "nothing was done to it");
         Arc::make_mut(&mut chosen.details).video.soft = Some((Edge::TopRight, LOGO));
         softly(&mut chosen);
-        assert!(!chosen.sure && !chosen.why.is_empty(), "somebody is to see it");
+        assert!(
+            !chosen.sure && !chosen.why.is_empty(),
+            "somebody is to see it"
+        );
     }
 
     #[test]
@@ -8641,7 +8679,12 @@ mod tests {
         };
         let film = || one(None, "film");
         let photo = || one(of(None), "photo");
-        let words = || one(of(Card::spoken("Ông nói hôm qua tại đây, sau trận bão lớn")), "words");
+        let words = || {
+            one(
+                of(Card::spoken("Ông nói hôm qua tại đây, sau trận bão lớn")),
+                "words",
+            )
+        };
         let struck = || one(of(Some(Card::Struck {})), "struck");
         let page = || {
             let card = Card::Page {
@@ -8754,23 +8797,38 @@ mod tests {
         task.text = "Cảng đóng cửa từ sáng, tàu nằm chờ ngoài khơi, hàng hóa ùn lại trên bờ".into();
         let shown = |task: &Task, settled: Settled| match not_too_long(task, settled) {
             Settled::Found(first, more, _) => (std::iter::once(first).chain(more))
-                .map(|one| one.details.video.still.as_ref().and_then(|still| still.card.clone()))
+                .map(|one| {
+                    one.details
+                        .video
+                        .still
+                        .as_ref()
+                        .and_then(|still| still.card.clone())
+                })
                 .collect::<Vec<_>>(),
             _ => Vec::new(),
         };
         task.sought.seconds = 13.7;
         let all = shown(&task, Settled::Found(chosen(), Vec::new(), Vec::new()));
-        assert!(all.len() == 2 && all[0].is_none() && all[1].is_some(), "{all:?}");
+        assert!(
+            all.len() == 2 && all[0].is_none() && all[1].is_some(),
+            "{all:?}"
+        );
         // Short enough, or two of them: as it was.
         task.sought.seconds = 9.8;
-        assert_eq!(shown(&task, Settled::Found(chosen(), Vec::new(), Vec::new())), [None]);
+        assert_eq!(
+            shown(&task, Settled::Found(chosen(), Vec::new(), Vec::new())),
+            [None]
+        );
         task.sought.seconds = 13.7;
         let two = shown(&task, Settled::Found(chosen(), vec![chosen()], Vec::new()));
         assert_eq!(two, [None, None]);
         // What moves may be up for as long as it lasts.
         let mut film = chosen();
         film.details = Arc::new(Details::kept(video("x", "cảng")));
-        assert_eq!(shown(&task, Settled::Found(film, Vec::new(), Vec::new())), [None]);
+        assert_eq!(
+            shown(&task, Settled::Found(film, Vec::new(), Vec::new())),
+            [None]
+        );
     }
 
     #[test]

@@ -1276,9 +1276,9 @@ impl FootagePane {
                         continue;
                     }
                     match footage::channel_in(text) {
-                        Some(channel) => add_channel(channel, studio, |prefs| {
-                            &mut prefs.footage_channels
-                        }),
+                        Some(channel) => {
+                            add_channel(channel, studio, |prefs| &mut prefs.footage_channels)
+                        }
                         None => odd = true,
                     }
                 }
@@ -1807,8 +1807,8 @@ impl FootagePane {
         let free = |shot: &Shot| {
             (!moves || auto::may_open(&shot.details.video))
                 && (taken.iter()).all(|(id, (from, to))| {
-                *id != shot.details.video.id || shot.at >= *to || shot.at + each <= *from
-            })
+                    *id != shot.details.video.id || shot.at >= *to || shot.at + each <= *from
+                })
         };
         let Some(at) = held.spares.iter().position(free) else {
             return false;
@@ -2650,7 +2650,11 @@ impl FootagePane {
                 };
                 let note = match passage.outside(channels) {
                     Some(outside) => {
-                        format!("{} · {}", passage.note, tf("footage.fitOutside", &[&outside]))
+                        format!(
+                            "{} · {}",
+                            passage.note,
+                            tf("footage.fitOutside", &[&outside])
+                        )
                     }
                     None => passage.note.clone(),
                 };
@@ -4244,11 +4248,9 @@ mod tests {
         given_back(&mut held, vec!["@afp".into(), "@vtv24".into()]);
         assert_eq!(held, ["@afp", "@vtv24", "@moi"]);
         // The two lists are apart.
-        let mut prefs = crate::prefs::Preferences {
-            footage_channels: vec!["a".into()],
-            footage_avoided: vec!["b".into()],
-            ..crate::prefs::Preferences::default()
-        };
+        let mut prefs = crate::prefs::Preferences::default();
+        prefs.footage_channels = vec!["a".into()];
+        prefs.footage_avoided = vec!["b".into()];
         list_of(&mut prefs, false).clear();
         assert!(prefs.footage_channels.is_empty() && prefs.footage_avoided == ["b"]);
         list_of(&mut prefs, true).clear();
@@ -4258,7 +4260,10 @@ mod tests {
     #[test]
     fn the_first_minute_is_told_by_when_a_passage_begins() {
         // The one that is being told as the minute is over is in it as well.
-        assert_eq!(in_the_first_minute([20.0, 20.0, 15.0, 30.0, 5.0].into_iter()), 4);
+        assert_eq!(
+            in_the_first_minute([20.0, 20.0, 15.0, 30.0, 5.0].into_iter()),
+            4
+        );
         assert_eq!(in_the_first_minute([30.0, 30.0, 5.0].into_iter()), 2);
         // However many there are.
         assert_eq!(in_the_first_minute([3.0; 40].into_iter()), 20);

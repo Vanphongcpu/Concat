@@ -780,8 +780,11 @@ mod tests {
         assert!(told.contains("ứng viên thứ 1: đạt 0 trên 1"));
         assert!(told.contains("ứng viên thứ 2: đạt 1 trên 1 (100 %)"));
         assert!(told.contains("sai nội dung: 1 cảnh"));
-        assert!(told.contains("kênh yêu thích: dùng 1 cảnh, loại 1; kênh ngoài: dùng 1 cảnh, loại 2"));
-        let worst = told.find("kênh FOX6 (kênh ngoài): loại 2 (sai nội dung 1, trùng hình 1), dùng 0");
+        assert!(
+            told.contains("kênh yêu thích: dùng 1 cảnh, loại 1; kênh ngoài: dùng 1 cảnh, loại 2")
+        );
+        let worst =
+            told.find("kênh FOX6 (kênh ngoài): loại 2 (sai nội dung 1, trùng hình 1), dùng 0");
         let next = told.find("kênh VOV (yêu thích): loại 1 (sai nội dung 1), dùng 1");
         assert!(worst.is_some() && worst < next, "{told}");
         assert!(told.contains("vòng Same") && told.contains("thêm hình cho 1 đoạn"));
