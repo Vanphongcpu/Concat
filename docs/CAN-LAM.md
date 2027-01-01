@@ -7,13 +7,25 @@
 - [ ] Bộ cảnh chuẩn: khoảng 100 cảnh thật kèm lời đọc, người dùng chấm đúng hay sai. Sửa luật chấm cảnh thì chấm lại bộ này và so. Cảnh có bản quyền thì không đưa vào kho công khai này.
 - [ ] Đưa `CLAUDE.md` mới lên `main`, để chat mở từ `main` cũng biết nhánh mới nhất.
 
+## Bản 42 (người dùng yêu cầu 01/01/2027, chờ duyệt danh sách)
+
+Giữ luật chọn cảnh của bản 41. Người dùng xem và nói bài này đăng được.
+
+- [ ] **Một phút đầu chỉ có video và trang báo**, không ảnh, không tấm chữ, bắt buộc với mọi bài. Hiện `OPENS` là 20 giây và `FRONT` là 45 giây, lại chỉ là ưu tiên: hết cách vẫn đặt ảnh hay chữ. Thiếu thì nới dần: video cùng người hoặc nơi, rồi đoạn khác của video đã đạt
+- [ ] Bỏ kiểu chữ khoét ảnh (`Moving::Place`): khó nhìn
+- [ ] Tấm chữ luôn có hình phía sau: ảnh không khớp hẳn thì lấy cảnh đã đạt trong bài, làm mờ và tối. Nay ảnh nền bị đòi khớp cao hơn 15 điểm so với ảnh đứng riêng, lại phải qua thêm một lần soát
+- [ ] Tấm chữ dùng câu AI viết gọn, không cắt vụn lời đọc (đoạn 8, 11, 13, 23 bài Cuba)
+- [ ] Hai lệnh cắt cùng một cảnh ghi chung tệp `.part` làm hỏng ảnh (đoạn 15): mỗi lệnh một tệp tạm, bỏ cảnh trùng trong một đoạn, đọc thử tệp trước khi dùng
+- [ ] Cảnh người không bị cắt mất đầu (đoạn 14)
+- [ ] Ảnh không đứng một mình quá lâu (đoạn 28: 13,7 giây)
+
 ## Bản 40 (người dùng chốt 31/12/2026)
 
 - [x] (40) Luật chọn cảnh của bản 31 làm mặc định, giao diện và chức năng bản 39
 - [x] (40) Chữ động, tách hàng tải và hàng vẽ: giữ
 - [x] (40) Bỏ cách lấy cảnh họp báo của bản 39 (người dùng: không cần thiết)
 - [x] (40) Đo bằng bài Cuba, có Gemini: 47 %
-- [ ] Đo bản 41 (luật chọn cảnh y như 40) bài Cuba với Gemini tắt, cho giống lần đo bản 31; rồi một bài khác
+- [x] Đo bản 41 (luật chọn cảnh y như 40) bài Cuba với Gemini tắt (57 %), cho giống lần đo bản 31; rồi một bài khác
 - [x] Bỏ dòng nhắc "Chưa bật khóa Google Gemini" của bản 39 (người dùng bảo bỏ; bản 41)
 - [x] Rớt mạng thì chờ, mỗi phút tự thử lại, không dừng cả bài (bản 41)
 - [x] Ghi giờ hoàn thành và tổng thời gian đã chạy khi làm xong (bản 41)
