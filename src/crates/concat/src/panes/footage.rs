@@ -1621,9 +1621,9 @@ impl FootagePane {
     }
 
     /// The passages, for the shelf that has them.
-    pub fn passages(&self) -> Vec<crate::ui::PassageData> {
+    pub fn passages(&self, channels: &[String]) -> Vec<crate::ui::PassageData> {
         if self.shelf == SCRIPT {
-            self.passage_rows()
+            self.passage_rows(channels)
         } else {
             Vec::new()
         }

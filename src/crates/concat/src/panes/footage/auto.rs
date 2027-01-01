@@ -162,6 +162,13 @@ const TRIES: usize = 3;
 /// How well a picture is to fit to be used at all, and to be used without
 /// a word.
 const FITS: u32 = 45;
+/// How much more what a favourite channel has is worth: more than the best of
+/// the others, for its sake nobody claims the whole. Once so many of them were
+/// turned down for a passage the rest count for less, or the turns would be
+/// over before anything else was tried.
+const FAVOURED: i32 = 70;
+const FAVOURED_TRIES: usize = 3;
+const FAVOURED_LATER: i32 = 10;
 const SURELY: u32 = 65;
 /// How many passages are between two scenes that look alike, and how many such
 /// there are, where all else would be words and nothing but words.
@@ -1901,6 +1908,27 @@ fn softly(chosen: &mut Chosen) {
     if chosen.details.video.soft.is_some() && !chosen.still() {
         chosen.sure = false;
         chosen.why = format!("{} · {}", t("footage.fitSoft"), chosen.why);
+    }
+}
+
+/// The favourite channels' videos and then the others', sixteen of them, and
+/// six of those the others' where there are so many.
+fn own_first(mut own: Vec<Video>, others: Vec<Video>) -> Vec<Video> {
+    const ALL: usize = 16;
+    const OTHERS: usize = 6;
+    own.truncate(ALL - others.len().min(OTHERS));
+    own.extend(others);
+    own.truncate(ALL);
+    own
+}
+
+/// What a scene of a favourite channel is worth more, where so many scenes
+/// were tried for the passage.
+fn favour(tried: usize) -> i32 {
+    if tried < FAVOURED_TRIES {
+        FAVOURED
+    } else {
+        FAVOURED_LATER
     }
 }
 
@@ -3718,7 +3746,7 @@ impl Sieve<'_> {
         // Those likeliest to do are watched; the others wait.
         let mut first: HashSet<String> = HashSet::new();
         for topic in &lot {
-            first.extend(topic.likely(&seen));
+            first.extend(topic.likely(&seen, &|video| self.favours(video)));
         }
         let (seen, rest): (Vec<_>, Vec<_>) =
             (seen.into_iter()).partition(|one| first.contains(&one.details.video.id));
@@ -3855,6 +3883,15 @@ impl Sieve<'_> {
                     still.worth -= THIRD;
                 }
             }
+            // Nobody claims what is of a favourite channel: it goes first, and
+            // is looked at as strictly as the rest.
+            let tried = {
+                let refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+                (refused.iter()).filter(|(task, ..)| *task == one.task.id).count()
+            };
+            for one_of in offered.iter_mut() {
+                one_of.worth += self.favour(one_of, tried);
+            }
             // Turned down for this passage before; another may have it.
             let mut refused = (self.refused.lock())
                 .unwrap_or_else(PoisonError::into_inner)
@@ -3899,6 +3936,17 @@ impl Sieve<'_> {
     /// Whether `video` is of a favourite channel.
     fn favours(&self, video: &Video) -> bool {
         video.chosen || video.is_by(self.channels)
+    }
+
+    /// How much more `one` is worth for whose it is, where so many were tried
+    /// for the passage.
+    fn favour(&self, one: &Offered, tried: usize) -> i32 {
+        match &one.shot {
+            Shot::Tube(chosen) if !chosen.still() && self.favours(&chosen.details.video) => {
+                favour(tried)
+            }
+            _ => 0,
+        }
     }
 
     fn most(&self) -> usize {
@@ -5419,6 +5467,29 @@ impl Sieve<'_> {
                             if said.ok { "will do" } else { "will not do" },
                             said.seen
                         );
+                        // A favourite channel's film with another house's mark
+                        // on it may be claimed by that one.
+                        if let Shot::Tube(chosen) = &mut one.offered[place.1].shot
+                            && !chosen.still()
+                            && said.ok
+                            && self.favours(&chosen.details.video)
+                            && gemini::another_mark(
+                                &said.whose,
+                                &[&chosen.details.video.channel, &chosen.details.video.handle],
+                            )
+                        {
+                            let told = tf("footage.fitMarked", &[&said.whose]);
+                            log::info!(
+                                "footage: passage {}: {} of a favourite channel has the mark of {:?}",
+                                one.open.task.id,
+                                chosen.details.video.id,
+                                said.whose
+                            );
+                            chosen.sure = false;
+                            if !chosen.why.contains(&told) {
+                                chosen.why = format!("{told} · {}", chosen.why);
+                            }
+                        }
                         // Where there is a turn left to look at it.
                         if let Some(edge) = said.logo
                             && said.ok
@@ -5597,7 +5668,8 @@ impl Sieve<'_> {
                             .max_by_key(|at| {
                                 let offered = &one.offered[*at];
                                 let same = one.same.as_deref() == Some(offered.place().0);
-                                (same, offered.worth_for(each))
+                                let favour = self.favour(offered, one.others);
+                                (same, offered.worth_for(each) + favour)
                             });
                         one.same = None;
                         match next {
@@ -5637,7 +5709,10 @@ impl Sieve<'_> {
                     // it: that is better than words, and to be looked at.
                     if one.taken.is_empty()
                         && let Some(at) = (one.passed.keys().copied())
-                            .max_by_key(|at| (one.offered[*at].worth, std::cmp::Reverse(*at)))
+                            .max_by_key(|at| {
+                                let offered = &one.offered[*at];
+                                (offered.worth + self.favour(offered, 0), std::cmp::Reverse(*at))
+                            })
                     {
                         if let Shot::Tube(chosen) = &mut one.offered[at].shot {
                             chosen.sure = false;
@@ -5773,7 +5848,8 @@ impl Sieve<'_> {
                 titles: (topic.videos.iter())
                     .map(|video| {
                         let minutes = (video.duration / 60.0).ceil();
-                        format!("{} ({}, {minutes} phút)", video.title, video.channel)
+                        let own = if self.favours(video) { ", KÊNH TIN CẬY" } else { "" };
+                        format!("{} ({}{own}, {minutes} phút)", video.title, video.channel)
                     })
                     .collect(),
                 most: topic.most(),
@@ -5888,7 +5964,11 @@ impl Sieve<'_> {
                 }
             }
         }
-        videos.truncate(16);
+        // Those of the favourite channels are not to fall off the end: they
+        // were asked for in one of three ways. Nor are they to be all.
+        let (own, others): (Vec<Video>, Vec<Video>) =
+            videos.into_iter().partition(|video| self.favours(video));
+        let videos = own_first(own, others);
         let finds: Vec<Find> = videos.iter().cloned().map(Find::Tube).collect();
         for one in &mut topic.scenes {
             (one.tried).extend(queries.iter().flatten().map(|(_, words)| words.clone()));
@@ -6347,7 +6427,7 @@ impl Topic {
     /// The videos likeliest to do, of those read: the names looked for are
     /// spoken in them, or are what they are called, and they were liked
     /// before others.
-    fn likely(&self, seen: &[Arc<Seen>]) -> Vec<String> {
+    fn likely(&self, seen: &[Arc<Seen>], favours: &dyn Fn(&Video) -> bool) -> Vec<String> {
         let who = self.who();
         let nations =
             (self.scenes.first()).map_or(Vec::new(), |one| script::nations(&one.task.nation));
@@ -6361,6 +6441,8 @@ impl Topic {
                 let of = script::nations(&told);
                 let there = nations.iter().any(|nation| of.contains(nation));
                 let mut worth = -(nth as i32);
+                // Liked by its name as the others were: watched before them.
+                worth += 8 * i32::from(favours(video));
                 worth += 3 * i32::from(spoken) + 2 * i32::from(named) + 2 * i32::from(there);
                 // Half as long is watched for half as much.
                 worth -= (one.details.video.duration / 240.0) as i32;
@@ -8203,6 +8285,25 @@ mod tests {
         assert_eq!(same_country("Cuba", "Cuba, Mỹ"), Some(true));
         assert_eq!(same_country("Cuba", ""), Some(false));
         assert_eq!(same_country("", ""), Some(true));
+    }
+
+    #[test]
+    fn a_favourite_channel_goes_first_and_not_for_ever() {
+        // The best of the others is not before the least of these, until three
+        // of them would not do.
+        assert!(FITS as i32 + favour(0) > 100 + 12);
+        assert!(favour(FAVOURED_TRIES) < SURELY as i32 - FITS as i32);
+        let of = |name: &str, many: usize| -> Vec<Video> {
+            (0..many).map(|nth| video(&format!("{name}{nth}"), name)).collect()
+        };
+        let ids = |all: Vec<Video>| all.into_iter().map(|one| one.id).collect::<Vec<_>>();
+        // None of theirs falls off the end, and the others keep six places.
+        let all = ids(own_first(of("own", 12), of("other", 24)));
+        assert_eq!(all.len(), 16);
+        assert_eq!(all.iter().filter(|id| id.starts_with("own")).count(), 10);
+        assert!(all[0].starts_with("own") && all[10] == "other0");
+        assert_eq!(ids(own_first(of("own", 20), Vec::new())).len(), 16);
+        assert_eq!(ids(own_first(Vec::new(), of("other", 3))).len(), 3);
     }
 
     #[test]

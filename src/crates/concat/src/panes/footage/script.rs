@@ -157,6 +157,26 @@ pub enum Find {
     Tube(Video),
 }
 
+impl Passage {
+    /// The channels its scenes are from that are none of `channels`, the
+    /// favourites; none where there are no favourites, or no such scenes.
+    fn outside(&self, channels: &[String]) -> Option<String> {
+        let first = match &self.picked {
+            Some(Find::Tube(video)) => Some(video),
+            _ => None,
+        };
+        let more = self.more.iter().map(|shot| &shot.details.video);
+        let mut names: Vec<&str> = Vec::new();
+        for video in first.into_iter().chain(more) {
+            let own = video.still.is_some() || video.chosen || video.is_by(channels);
+            if !own && !names.contains(&video.channel.as_str()) {
+                names.push(&video.channel);
+            }
+        }
+        (!channels.is_empty() && !names.is_empty()).then(|| names.join(", "))
+    }
+}
+
 impl Find {
     fn card(&self) -> String {
         match self {
@@ -2550,7 +2570,7 @@ impl FootagePane {
             .collect()
     }
 
-    pub(super) fn passage_rows(&self) -> Vec<PassageData> {
+    pub(super) fn passage_rows(&self, channels: &[String]) -> Vec<PassageData> {
         (self.script.passages.iter())
             .enumerate()
             .map(|(nth, passage)| {
@@ -2580,6 +2600,12 @@ impl FootagePane {
                         )
                     }
                 };
+                let note = match passage.outside(channels) {
+                    Some(outside) => {
+                        format!("{} · {}", passage.note, tf("footage.fitOutside", &[&outside]))
+                    }
+                    None => passage.note.clone(),
+                };
                 PassageData {
                     id: passage.id,
                     number: nth as i32 + 1,
@@ -2591,9 +2617,9 @@ impl FootagePane {
                     busy: passage.busy,
                     found: (passage.finds.as_ref()).map_or(-1, |finds| finds.len() as i32),
                     note: if passage.early {
-                        tf("footage.early", &[&passage.note]).into()
+                        tf("footage.early", &[&note]).into()
                     } else {
-                        passage.note.as_str().into()
+                        note.into()
                     },
                     picked: passage.picked.is_some(),
                     unsure: passage.unsure,

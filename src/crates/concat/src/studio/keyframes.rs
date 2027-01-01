@@ -2086,7 +2086,7 @@ impl Studio {
             sync(&models.footage_videos, self.footage.video_rows());
             sync(&models.footage_scenes, self.footage.scene_rows());
             sync(&models.footage_marks, self.footage.marks());
-            sync(&models.footage_passages, self.footage.passages());
+            sync(&models.footage_passages, self.footage.passages(&self.prefs.footage_channels));
             self.footage
                 .publish(&app.global::<crate::ui::Footage>(), self);
         }
