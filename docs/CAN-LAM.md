@@ -442,6 +442,17 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
 - [ ] Ảnh Pixabay chỉ rộng 1280, hơi mờ ở 1080p
 - [ ] Wikimedia có lần trả 0 kết quả, chưa rõ vì sao
 
+## Bản 43 (người dùng dặn nhớ làm, sau khi đo bản 42)
+
+Đề bài đầy đủ: [BAN-43-THUAT-TOAN.md](BAN-43-THUAT-TOAN.md). Đọc hết trước khi viết mã, thử từng nấc đã ghi trong đó.
+
+- [ ] Chọn hình theo câu chuyện: tìm video xương sống, lập kho cảnh một lần, rồi chia cảnh cho lời đọc
+- [ ] Câu cốt lõi phải đúng người, đúng việc; câu tự do chỉ cần hợp ý, đúng nước. Không chắc thì là cốt lõi
+- [ ] Bậc thay thế viết sẵn trước khi tìm; nới ngày trước, không nới người, nước, sự kiện
+- [ ] Hộp trích dẫn đè lên người đang nói, thay tấm chữ đứng riêng
+- [ ] Video ghép nhiều cảnh thì cắt một cảnh bên trong; video bị loại nhiều lần vì cùng lý do thì thôi thử lại (A3, chuyển từ bản 42)
+- [ ] Ghi lại cảnh người dùng tự thay để app học dần
+
 ## Để sau, chưa hẹn bản
 
 - [ ] Lời đọc nói số khác số trên báo thì báo cho người dùng

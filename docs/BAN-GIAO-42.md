@@ -29,7 +29,7 @@ Mã ở `src/crates/concat/src/panes/footage/` (`auto.rs`, `script.rs`) và `src
 - Lần đo 41: 80 lượt tìm trong kênh yêu thích, chỉ 2 trong 19 cảnh YouTube được dùng.
 - Giao diện đánh dấu cảnh lấy từ kênh ngoài, và cảnh hãng khác in logo trong video của kênh yêu thích.
 
-**A3. Video ghép nhiều cảnh thì cắt một cảnh bên trong**, không bỏ cả đoạn. Nay lý do loại `mixed` làm mất nhiều video của kênh yêu thích (một video VOV bị loại 5 lượt, CBS Miami 6 lượt). Nhớ luôn: video đã bị loại nhiều lần vì cùng lý do thì đừng thử lại hoài.
+(Chuyển sang bản 43 theo trao đổi ngày 01/01/2027, xem BAN-43-THUAT-TOAN.md.) **A3. Video ghép nhiều cảnh thì cắt một cảnh bên trong**, không bỏ cả đoạn. Nay lý do loại `mixed` làm mất nhiều video của kênh yêu thích (một video VOV bị loại 5 lượt, CBS Miami 6 lượt). Nhớ luôn: video đã bị loại nhiều lần vì cùng lý do thì đừng thử lại hoài.
 
 ### B. Hình và chữ
 
