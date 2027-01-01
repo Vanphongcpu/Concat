@@ -418,6 +418,8 @@ Thêm nhiều luật chặt một lúc mà không đo riêng từng luật thì 
   Thêm đường chọn hình mới thì cho đi qua chốt này. Kiểm tra: `the_first_minute_has_films_and_pages_and_nothing_else`, `nothing_that_stands_still_is_put_into_the_first_minute`, và bài thử app soi nhật ký mọi bài.
 - **Chốt phút đầu làm mất luôn đoạn** (bắt được khi thử bản 42, đã sửa). Ảnh tìm cho đoạn khác được AI chọn cho đoạn 6, chốt cuối bỏ ảnh đó nhưng đoạn đã hết lượt tìm nên trống. Chặn ở cuối là chưa đủ, phải cấm từ lúc chia cảnh (`dealt`).
   Bài thử app lúc đầu không thấy vì chỉ dò dòng "nothing will do"; nay dò cả dòng của chốt. Kiểm tra: `a_photograph_does_where_it_is_right_and_there_is_room`.
+- **Dấu "nên xem lại" làm cảnh đúng bị coi là chưa chắc** (bắt được khi thử bản 42, đã sửa). Cảnh làm mờ logo phải mang dấu này, mà lúc đầu dấu được gắn bằng cách hạ `sure`. Vì thế cảnh không được xếp xuống ngay, và Claude soát bài không dùng nó thay cảnh sai.
+  Nay `sure` chỉ nói hình có đúng không, còn `blurred` nói có chỗ làm mờ cần người xem. Kiểm tra: `nothing_that_stands_still_is_put_into_the_first_minute`, và `thu_app.py --review`.
 - **Kênh yêu thích bị app tự bỏ** sau hai lượt không có gì, và video của họ rơi khỏi danh sách vì chỉ được hỏi ở một trong ba câu tìm. Nay không kênh nào bị bỏ hẳn. Kiểm tra: `every_favourite_channel_has_its_turn...`, `a_favourite_channel_goes_first_and_not_for_ever`.
 
 ## Cách làm việc

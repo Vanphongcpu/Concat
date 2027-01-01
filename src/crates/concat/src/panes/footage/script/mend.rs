@@ -216,6 +216,7 @@ impl Picks {
                 let fits = |one: &auto::Chosen| {
                     one.sure && !words(one) && !not.contains(&one.details.video.id)
                 };
+                let unsure = auto::blurred(&first.details.video);
                 (fits(&first) && more.iter().all(fits)).then(|| Picks {
                     picked: Some(Find::Tube(first.details.video.clone())),
                     at: first.at,
@@ -226,7 +227,7 @@ impl Picks {
                         .filter(|one| !not.contains(&one.details.video.id))
                         .map(shot)
                         .collect(),
-                    unsure: false,
+                    unsure,
                     asked,
                 })
             }
@@ -1358,6 +1359,13 @@ mod tests {
         let kept = kept.expect("the film");
         assert!(kept.more.is_empty() && kept.spares.len() == 1);
         assert!(of(chosen("page", true, Some(page)), Vec::new(), Vec::new()).is_some());
+        // A film with a mark out of focus is as right as it was: it takes the
+        // place, and somebody is to see it.
+        let mut soft = chosen("soft", true, None);
+        Arc::make_mut(&mut soft.details).video.soft =
+            Some((concat_host::footage::Edge::TopRight, 0.16));
+        let soft = of(soft, Vec::new(), Vec::new()).expect("as right as it was");
+        assert!(soft.unsure && !kept.unsure);
         // Later on it may be.
         let later = Settled::Found(still("photo"), Vec::new(), Vec::new());
         assert!(Picks::found(later, None, &[], false).is_some());

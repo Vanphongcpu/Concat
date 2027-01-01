@@ -1089,7 +1089,7 @@ impl FootagePane {
                         && (chosen.at - passage.at).abs() < 0.05
                         && more.len() == passage.more.len();
                     passage.note = chosen.why;
-                    passage.unsure = !chosen.sure;
+                    passage.unsure = !chosen.sure || auto::blurred(&chosen.details.video);
                     passage.spares = spares.into_iter().map(shot).collect();
                     if !same {
                         passage.picked = Some(Find::Tube(chosen.details.video.clone()));
@@ -1169,12 +1169,18 @@ impl FootagePane {
                     at: one.at,
                     sure: one.sure,
                 };
+                // Of what is right and only to be seen nothing waits.
+                let right = match &settled {
+                    Settled::Found(chosen, ..) => chosen.sure,
+                    Settled::Free(_, sure) => *sure,
+                    Settled::Nothing => false,
+                };
                 match settled {
                     Settled::Found(chosen, more, spares) => {
                         passage.note = chosen.why;
                         passage.picked = Some(Find::Tube(chosen.details.video.clone()));
                         passage.at = chosen.at;
-                        passage.unsure = !chosen.sure;
+                        passage.unsure = !chosen.sure || auto::blurred(&chosen.details.video);
                         passage.details = Some(chosen.details);
                         passage.laid = false;
                         passage.more = more.into_iter().map(shot).collect();
@@ -1200,7 +1206,7 @@ impl FootagePane {
                 };
                 let words = passage.details.iter().any(drawn)
                     || passage.more.iter().any(|shot| drawn(&shot.details));
-                let sure = passage.picked.is_some() && !passage.unsure && !words;
+                let sure = right && !words;
                 // The rest once the whole was looked over. What there is no other
                 // for stays whatever is said then, so it is drawn meanwhile: all
                 // that is drawn in a row at the end took five minutes.
@@ -1814,7 +1820,7 @@ impl FootagePane {
             return false;
         };
         let shot = held.spares.remove(at);
-        held.unsure = !shot.sure;
+        held.unsure = !shot.sure || auto::blurred(&shot.details.video);
         let nth = card.rsplit('-').next().and_then(|nth| nth.parse().ok());
         match nth.filter(|_| card.matches('-').count() == 2) {
             None => {
@@ -1855,7 +1861,7 @@ impl FootagePane {
         });
         held.picked = Some(Find::Tube(next.details.video.clone()));
         held.at = next.at;
-        held.unsure = !next.sure;
+        held.unsure = !next.sure || auto::blurred(&next.details.video);
         held.details = Some(next.details);
         held.laid = false;
         held.settled();

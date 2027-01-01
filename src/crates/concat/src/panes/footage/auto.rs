@@ -1947,10 +1947,16 @@ fn without_logo(video: &Video, edge: Edge, named: bool, still: bool) -> Unmarked
     }
 }
 
-/// Tells of a scene part of which is out of focus: somebody is to see it.
+/// Whether part of it was put out of focus, which somebody is to see however
+/// right it is.
+pub(super) fn blurred(video: &Video) -> bool {
+    video.soft.is_some() && video.still.is_none()
+}
+
+/// Tells of a scene part of which is out of focus. It is as surely right as it
+/// was: for that alone it is neither held back nor passed over.
 fn softly(chosen: &mut Chosen) {
-    if chosen.details.video.soft.is_some() && !chosen.still() {
-        chosen.sure = false;
+    if blurred(&chosen.details.video) {
         chosen.why = format!("{} · {}", t("footage.fitSoft"), chosen.why);
     }
 }
@@ -8659,8 +8665,8 @@ mod tests {
         Arc::make_mut(&mut chosen.details).video.soft = Some((Edge::TopRight, LOGO));
         softly(&mut chosen);
         assert!(
-            !chosen.sure && !chosen.why.is_empty(),
-            "somebody is to see it"
+            chosen.sure && !chosen.why.is_empty() && blurred(&chosen.details.video),
+            "as right as before, and somebody is to see it"
         );
     }
 

@@ -63,11 +63,8 @@ FILMED = (
     "Tối hôm đó, chủ nhà mở tiệc chiêu đãi, hai bên nâng ly chúc mừng rồi cùng xem một chương trình văn nghệ kéo dài gần một giờ. | tiệc chiêu đãi đoàn Nhật Bản | Japan delegation banquet | SỰ KIỆN"
 ).split("\n")
 LONG = "\n".join([LINES[0], LINES[5], LINES[4], *FILMED, LINES[1], LINES[2], LINES[3], LINES[6]])
-# Seven of them, which are looked over. The sixth begins after the first minute:
-# what is condemned there may be replaced by a photograph as well, and it is the
-# one that is to have another scene for sure.
-BOTH = lambda one, other: " ".join((one.split(" | ")[0], one.replace(one.split(" | ")[0], other.split(" | ")[0], 1)))
-SEVEN = "\n".join([*LINES[:2], BOTH(FILMED[0], FILMED[3]), BOTH(LINES[3], FILMED[4]), BOTH(LINES[4], FILMED[2]), LINES[5], FILMED[1]])
+# Seven of them, every one with a film: this is what is looked over.
+SEVEN = "\n".join([*LINES[:2], FILMED[0], *LINES[3:6], FILMED[1]])
 # The pictures the app tries models with, which anybody may use.
 EXAM = pathlib.Path(__file__).resolve().parents[3] / "src/crates/concat-host/assets/exam"
 FREE = ("ship", "square", "rocket", "control", "storm", "propeller", "spacewalk", "airfield", "medal", "shuttle", "plane", "speech", "visit", "advert")
