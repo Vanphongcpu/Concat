@@ -18,6 +18,11 @@ Giữ luật chọn cảnh của bản 41. Người dùng xem và nói bài này
 - [ ] Hai lệnh cắt cùng một cảnh ghi chung tệp `.part` làm hỏng ảnh (đoạn 15): mỗi lệnh một tệp tạm, bỏ cảnh trùng trong một đoạn, đọc thử tệp trước khi dùng
 - [ ] Cảnh người không bị cắt mất đầu (đoạn 14)
 - [ ] Ảnh không đứng một mình quá lâu (đoạn 28: 13,7 giây)
+- [ ] Kênh yêu thích và kênh bị chặn không giới hạn số lượng; đang chặn ở 20 và 200 (`CHANNELS`, `AVOIDED` trong `script.rs`). Nhiều kênh ưa thích thì không được làm bài chậm đi: xem lại chỗ hỏi từng kênh
+- [ ] Nút "Xóa hết" riêng cho kênh yêu thích và cho kênh cần tránh; hỏi lại trước khi xóa, xóa nhầm thì lấy lại được
+- [ ] Nhật ký ghi tên kênh của từng cảnh, đạt hay loại, và có phải kênh yêu thích không; cuối bài có bảng kênh bị loại nhiều nhất (lần đo 41 không tách được)
+
+Để sau bản 42, mỗi bản một thứ: hỏi kênh yêu thích trước rồi mới tìm ra ngoài (chờ bảng kênh); lọc tốt hơn trước khi cắt (bản 41 cắt 114 cảnh, loại 88, trong đó 35 vì trùng hình); phần loại cảnh sai của bản 32; clip bắt ông Maduro bị từ chối nhầm; bộ 100 cảnh chuẩn.
 
 ## Bản 40 (người dùng chốt 31/12/2026)
 
@@ -29,8 +34,6 @@ Giữ luật chọn cảnh của bản 41. Người dùng xem và nói bài này
 - [x] Bỏ dòng nhắc "Chưa bật khóa Google Gemini" của bản 39 (người dùng bảo bỏ; bản 41)
 - [x] Rớt mạng thì chờ, mỗi phút tự thử lại, không dừng cả bài (bản 41)
 - [x] Ghi giờ hoàn thành và tổng thời gian đã chạy khi làm xong (bản 41)
-- [ ] (bản sau 41, người dùng yêu cầu) Kênh yêu thích và kênh bị chặn không giới hạn số lượng; đang chặn ở 20 và 200 (`CHANNELS`, `AVOIDED` trong `script.rs`). Nhiều kênh ưa thích thì không được làm bài chậm đi: xem lại chỗ hỏi từng kênh
-- [ ] (bản sau 41, người dùng yêu cầu) Nút "Xóa hết" riêng cho kênh yêu thích và cho kênh cần tránh; hỏi lại trước khi xóa, xóa nhầm thì lấy lại được
 - [ ] Đo xong mới thêm, mỗi bản một thứ: phần loại cảnh sai của bản 32
 - [ ] Lọc tốt hơn trước khi cắt: bản 39 cắt 96 cảnh thì loại 64
 - [ ] Bộ khoảng 100 cảnh thật người dùng đã chấm, để thử luật chấm hình trước khi dựng (đề nghị, chưa chốt)
