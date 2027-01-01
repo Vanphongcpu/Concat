@@ -189,7 +189,18 @@ impl Picks {
 
     /// What was found, where it is surely right, moves or is a picture, and is
     /// of none of the videos `not`.
-    fn found(settled: Settled, asked: Option<auto::AskedBy>, not: &[String]) -> Option<Picks> {
+    /// In the first minute, with `moves`, no photograph is among it.
+    fn found(
+        settled: Settled,
+        asked: Option<auto::AskedBy>,
+        not: &[String],
+        moves: bool,
+    ) -> Option<Picks> {
+        let settled = if moves {
+            auto::only_moving(settled)
+        } else {
+            settled
+        };
         let words = |one: &auto::Chosen| {
             (one.details.video.still.as_ref())
                 .and_then(|still| still.card.as_ref())
@@ -795,11 +806,12 @@ impl FootagePane {
         let asked = std::mem::take(&mut self.script.review.finding);
         let mut next: Vec<Next> = Vec::new();
         for (id, settled, by) in found {
+            let moves = self.script.moves(id);
             let Some(passage) = self.passage(id) else {
                 continue;
             };
             let not: Vec<String> = passage.used().into_iter().map(|(video, _)| video).collect();
-            match Picks::found(settled, by, &not) {
+            match Picks::found(settled, by, &not, moves) {
                 Some(picks) => next.push(Next { passage: id, picks }),
                 None => log::info!("review: passage {id}: nothing better, the old scene stays"),
             }
@@ -1296,6 +1308,7 @@ mod tests {
                 Settled::Found(first, Vec::new(), spares),
                 None,
                 &["old".to_owned()],
+                false,
             )
         };
         let new = found(
@@ -1315,14 +1328,46 @@ mod tests {
             figure: "5".to_owned(),
         };
         assert!(found(chosen("card", true, Some(words)), Vec::new()).is_none());
-        assert!(Picks::found(Settled::Nothing, None, &[]).is_none());
+        assert!(Picks::found(Settled::Nothing, None, &[], false).is_none());
+    }
+
+    /// Claude said that a passage of the first minute is to have another: no
+    /// photograph comes of it, in its place, beside it or held for it.
+    #[test]
+    fn nothing_that_stands_still_is_put_into_the_first_minute() {
+        use concat_host::drawn::Card;
+        let still = |id: &str| {
+            let mut one = chosen(id, true, None);
+            Arc::make_mut(&mut one.details).video.still =
+                Some(concat_host::footage::Still::default());
+            one
+        };
+        let page = Card::Page {
+            link: "https://a.example/1".to_owned(),
+            quote: "một hai ba bốn".to_owned(),
+        };
+        let of = |first, more, spares| {
+            Picks::found(Settled::Found(first, more, spares), None, &[], true)
+        };
+        assert!(of(still("photo"), Vec::new(), Vec::new()).is_none());
+        let kept = of(
+            chosen("film", true, None),
+            vec![still("photo")],
+            vec![still("other"), chosen("more", true, None)],
+        );
+        let kept = kept.expect("the film");
+        assert!(kept.more.is_empty() && kept.spares.len() == 1);
+        assert!(of(chosen("page", true, Some(page)), Vec::new(), Vec::new()).is_some());
+        // Later on it may be.
+        let later = Settled::Found(still("photo"), Vec::new(), Vec::new());
+        assert!(Picks::found(later, None, &[], false).is_some());
     }
 
     #[test]
     fn what_a_passage_was_shown_by_is_kept_and_comes_back() {
         let first = chosen("a", true, None);
         let settled = Settled::Found(first, vec![chosen("b", true, None)], Vec::new());
-        let picks = Picks::found(settled, None, &[]).expect("good");
+        let picks = Picks::found(settled, None, &[], false).expect("good");
         let change = Change {
             n: 4,
             why: "sai người".to_owned(),

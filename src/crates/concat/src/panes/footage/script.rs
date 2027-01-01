@@ -142,9 +142,11 @@ const STILLS_AT_FIRST: usize = 2;
 /// How many passages the whole is judged by: whoever does not stay past them
 /// sees nothing else.
 const EARLY: usize = 10;
-/// How many seconds at the beginning are to move: a photograph or words there
-/// only where nothing else was found.
-const OPENS: f64 = 20.0;
+/// How many seconds at the beginning are to move. What is told there is shown
+/// by films and the pages of papers alone, or by nothing: no photograph and no
+/// words drawn here, in any narration. By when a passage begins, and not by
+/// how many there are before it.
+const MOVES: f64 = 60.0;
 /// And within how many the news is told that a paper may bear out.
 const FRONT: f64 = 45.0;
 /// How many of YouTube's are offered for a passage in one language.
@@ -473,6 +475,28 @@ fn in_turn(channels: &[String], cold: &HashMap<String, usize>, turn: usize) -> V
     let mut asked = round(&warm, of_warm);
     asked.extend(round(&colder, of_colder));
     asked
+}
+
+/// Which of passages so many seconds long begin in the first minute, by their
+/// place: those before it are as long as they are.
+fn in_the_first_minute(seconds: impl Iterator<Item = f64>) -> usize {
+    let mut begins = 0.0;
+    seconds
+        .take_while(|seconds| {
+            let first = begins < MOVES;
+            begins += seconds;
+            first
+        })
+        .count()
+}
+
+impl Script {
+    /// Whether passage `id` begins in the first minute, where nothing is up
+    /// that does not move but a page.
+    fn moves(&self, id: i32) -> bool {
+        let first = in_the_first_minute(self.passages.iter().map(|passage| passage.seconds));
+        (self.passages.iter().take(first)).any(|passage| passage.id == id)
+    }
 }
 
 /// `channel` onto a list the settings hold, once.
@@ -1041,6 +1065,11 @@ impl FootagePane {
                 if run != self.script.run {
                     return;
                 }
+                let settled = if self.script.moves(id) {
+                    auto::only_moving(settled)
+                } else {
+                    settled
+                };
                 let Settled::Found(chosen, more, spares) = settled else {
                     return;
                 };
@@ -1114,6 +1143,13 @@ impl FootagePane {
                 if run != self.script.run {
                     return;
                 }
+                // Whoever chose it: none gets round this.
+                let moves = self.script.moves(id);
+                let settled = if moves {
+                    auto::only_moving(settled)
+                } else {
+                    settled
+                };
                 if let Some((done, _)) = &mut self.script.auto {
                     *done += 1;
                 }
@@ -1154,6 +1190,7 @@ impl FootagePane {
                         passage.unsure = !sure;
                         passage.laid = false;
                     }
+                    Settled::Nothing if moves => passage.note = t("footage.openingNone"),
                     Settled::Nothing => passage.note = t("footage.autoNone"),
                 }
                 // What is surely right is on the timeline at once, to be looked
@@ -1658,6 +1695,15 @@ impl FootagePane {
         let unsure = count(&|passage| passage.picked.is_some() && passage.unsure);
         let none = count(&|passage| passage.picked.is_none());
         self.script.note = tf("footage.autoDone", &[&chosen, &unsure, &none]);
+        let empty: Vec<String> = (self.script.passages.iter().enumerate())
+            .filter(|(_, passage)| passage.picked.is_none() && self.script.moves(passage.id))
+            .map(|(nth, _)| (nth + 1).to_string())
+            .collect();
+        if !empty.is_empty() {
+            self.script.note.push(' ');
+            let told = tf("footage.openingLeft", &[&empty.join(", ")]);
+            self.script.note.push_str(&told);
+        }
         let mut often: HashMap<String, usize> = HashMap::new();
         for (video, _) in self.script.passages.iter().flat_map(Passage::used) {
             *often.entry(video).or_default() += 1;
@@ -1749,6 +1795,7 @@ impl FootagePane {
         let taken: Vec<(String, (f64, f64))> = (self.script.passages.iter())
             .flat_map(Passage::used)
             .collect();
+        let moves = self.script.moves(*passage);
         let Some(held) = self.passage(*passage) else {
             return false;
         };
@@ -1758,7 +1805,8 @@ impl FootagePane {
         }
         let each = held.each();
         let free = |shot: &Shot| {
-            (taken.iter()).all(|(id, (from, to))| {
+            (!moves || auto::may_open(&shot.details.video))
+                && (taken.iter()).all(|(id, (from, to))| {
                 *id != shot.details.video.id || shot.at >= *to || shot.at + each <= *from
             })
         };
@@ -2711,7 +2759,7 @@ fn task_of(passage: &Passage, nth: usize, begins: f64) -> auto::Task {
         never: passage.never.clone(),
         level: passage.level,
         early: nth < EARLY,
-        opens: begins < OPENS,
+        moves: begins < MOVES,
         front: nth < EARLY && begins < FRONT,
         steered: false,
         stands: None,
@@ -4205,6 +4253,16 @@ mod tests {
         assert!(prefs.footage_channels.is_empty() && prefs.footage_avoided == ["b"]);
         list_of(&mut prefs, true).clear();
         assert!(prefs.footage_avoided.is_empty());
+    }
+
+    #[test]
+    fn the_first_minute_is_told_by_when_a_passage_begins() {
+        // The one that is being told as the minute is over is in it as well.
+        assert_eq!(in_the_first_minute([20.0, 20.0, 15.0, 30.0, 5.0].into_iter()), 4);
+        assert_eq!(in_the_first_minute([30.0, 30.0, 5.0].into_iter()), 2);
+        // However many there are.
+        assert_eq!(in_the_first_minute([3.0; 40].into_iter()), 20);
+        assert_eq!(in_the_first_minute(std::iter::empty()), 0);
     }
 
     #[test]

@@ -224,8 +224,9 @@ pub(super) struct Task {
     pub never: String,
     pub level: Level,
     pub early: bool,
-    /// Whether it is said within the first seconds.
-    pub opens: bool,
+    /// Whether it is said within the first minute: nothing is up there but
+    /// what moves and the pages of papers, whatever else there is.
+    pub moves: bool,
     /// Whether it is said while the news is told, where a paper may bear it
     /// out.
     pub front: bool,
@@ -1125,6 +1126,10 @@ fn by_sight(
             all.len()
         );
     }
+    let opens: Vec<i32> = (all.iter().filter(|one| one.task.moves))
+        .map(|one| one.task.id)
+        .collect();
+    log::info!("footage: in the first minute, by films and pages alone: {opens:?}");
     for Open { task, .. } in &all {
         log::info!(
             "footage: passage {}: {:?}, {:?}, by {:?} / {:?} / {:?}, for {:?}",
@@ -1306,8 +1311,12 @@ fn by_sight(
     }
     // Nothing is told by words alone as it opens: a paper, though it was
     // passed over then.
-    if open.iter().any(|one| one.task.front) {
+    if open.iter().any(|one| one.task.front || one.task.moves) {
         open = sieve.papered(asker, open, true)?;
+    }
+    if open.iter().any(|one| one.task.moves) {
+        let _stage = clock::stage("phút đầu chỉ có video");
+        open = sieve.sooner_moving(asker, open)?;
     }
     // What the whole is of, sooner than words.
     if !open.is_empty() {
@@ -1341,7 +1350,15 @@ fn by_sight(
     );
     halted(asker)?;
     for one in open {
-        log::info!("footage: passage {}: nothing will do", one.task.id);
+        log::info!(
+            "footage: passage {}: nothing will do{}",
+            one.task.id,
+            if one.task.moves {
+                ": no film and no page for it in the first minute, left empty"
+            } else {
+                ""
+            }
+        );
         sieve.settle(&one.task, Settled::Nothing);
     }
     Ok(())
@@ -1832,6 +1849,28 @@ fn words_in(laid: &[Details], seconds: f64) -> f64 {
     seconds * words as f64 / laid.len().max(1) as f64
 }
 
+/// Whether `video` may be up in the first minute: a film, or the page of a
+/// paper. No photograph, and no words drawn here.
+pub(super) fn may_open(video: &Video) -> bool {
+    (video.still.as_ref()).is_none_or(|still| matches!(still.card, Some(Card::Page { .. })))
+}
+
+/// `settled` as it may be in the first minute: this is what nothing gets
+/// round, whoever chose it. What may not be there is left out, among the
+/// others held for it as well, and where that was all there is nothing.
+pub(super) fn only_moving(settled: Settled) -> Settled {
+    let Settled::Found(first, more, mut spares) = settled else {
+        return settled;
+    };
+    let may = |one: &Chosen| may_open(&one.details.video);
+    let mut kept: Vec<Chosen> = std::iter::once(first).chain(more).filter(may).collect();
+    spares.retain(may);
+    if kept.is_empty() {
+        return Settled::Nothing;
+    }
+    Settled::Found(kept.remove(0), kept, spares)
+}
+
 /// `settled` with no photograph up by itself for longer than it may be: a
 /// passage with one left of two it was to have was shown by that alone, for
 /// fourteen seconds by a real narration. What is said in the latter part goes
@@ -2069,6 +2108,88 @@ fn portray(one: &mut Open) {
     one.near = Near::Akin;
 }
 
+/// How far a film in the first minute may be from what is told, one after
+/// another.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Eased {
+    /// A library's film of the thing.
+    Kind,
+    /// Whom it names, or the country it is of, on any day.
+    Whom,
+    /// What the whole is of.
+    Whole,
+    /// Another piece of a film that is up.
+    Piece,
+}
+
+/// Has a passage of nobody and of nothing that happened take any film of what
+/// stands for it. Whether it may.
+fn of_the_kind(one: &mut Open) -> bool {
+    let task = &mut one.task;
+    let may = task.sort != Sort::Event && task.who.trim().is_empty() && !task.signs.is_empty();
+    if may {
+        task.common = true;
+        one.near = Near::Kind;
+    }
+    may
+}
+
+/// Has a passage show whom it names, or else the country it is of, whenever
+/// that was. Whether it names any.
+fn of_any_day(one: &mut Open) -> bool {
+    if named(&one.task.who).is_some() {
+        portray(one);
+        return true;
+    }
+    // Of somebody else than is told of it would say something wrong.
+    let nation = one.task.nation.split(',').next().unwrap_or_default().trim();
+    if nation.is_empty() || !one.task.who.trim().is_empty() {
+        return false;
+    }
+    let nation = nation.to_owned();
+    *one = of_a_side(one, &nation);
+    one.task.any_day = true;
+    one.near = Near::Akin;
+    true
+}
+
+/// Other moments of the films in `placed` for `task`, the nearest first, and
+/// none of another country.
+fn other_pieces(task: &Task, placed: &[(Task, Settled)]) -> Vec<Offered> {
+    let each = task.each();
+    let mut found: Vec<Offered> = Vec::new();
+    for (other, settled) in placed {
+        let Settled::Found(first, more, _) = settled else {
+            continue;
+        };
+        if other.id == task.id || same_country(&task.nation, &other.nation).is_none() {
+            continue;
+        }
+        let held = other.sought.seconds / (1 + more.len()) as f64;
+        for one in std::iter::once(first).chain(more).filter(|one| !one.still()) {
+            let most = one.details.video.duration - each;
+            for at in [one.at + held + APART + 1.0, one.at - each - APART - 1.0] {
+                if !(0.0..=most).contains(&at) {
+                    continue;
+                }
+                found.push(Offered {
+                    worth: 90 - other.id.abs_diff(task.id).min(40) as i32,
+                    what: String::new(),
+                    shot: Shot::Tube(Chosen {
+                        details: Arc::clone(&one.details),
+                        at,
+                        until: 0.0,
+                        sure: false,
+                        why: t("footage.fitPiece"),
+                    }),
+                });
+            }
+        }
+    }
+    found.sort_by_key(|one| std::cmp::Reverse(one.worth));
+    found
+}
+
 /// `one` as looked for by one of the two it tells of, `name`.
 fn of_a_side(one: &Open, name: &str) -> Open {
     let mut one = one.clone();
@@ -2100,6 +2221,16 @@ fn paged_for(seconds: f64) -> f64 {
         seconds / 2.0
     } else {
         seconds
+    }
+}
+
+/// For how long its page is up in `task`: there is nothing to go with one in
+/// the first minute.
+fn paged_in(task: &Task) -> f64 {
+    if task.moves {
+        task.sought.seconds
+    } else {
+        paged_for(task.sought.seconds)
     }
 }
 
@@ -2136,7 +2267,10 @@ fn paper_by_words(one: &mut Open) {
 /// answered: one of the first passages, of those long enough to read it in.
 fn paper_to_open(open: &mut [Open]) {
     let begins = |one: &Open| one.task.front;
-    let fits = |one: &Open| (PAGES.0..=PAGED).contains(&one.task.sought.seconds);
+    let fits = |one: &Open| {
+        let most = if one.task.moves { PAGES.1 } else { PAGED };
+        (PAGES.0..=most).contains(&one.task.sought.seconds)
+    };
     let has = |one: &Open| !one.plan.paper.is_empty();
     if (open.iter()).any(|one| begins(one) && fits(one) && has(one) && one.plan.first) {
         return;
@@ -2286,7 +2420,7 @@ impl Sieve<'_> {
         open.sort_by_key(|one| (one.plan.card.is_none(), one.task.id));
         let (words, over): (Vec<Open>, Vec<Open>) = open.into_iter().partition(|one| {
             let seconds = of_words(one.task.sought.seconds);
-            let fits = room >= seconds;
+            let fits = room >= seconds && !one.task.moves;
             if fits {
                 room -= seconds;
             }
@@ -2305,6 +2439,102 @@ impl Sieve<'_> {
         }
         open.sort_by_key(|one| one.task.id);
         Ok(open)
+    }
+
+    /// Films for what is still open in the first minute, each time of
+    /// something further from what is told: of the kind, of whom or where it
+    /// is of on any day, of what the whole is of, and at last another piece of
+    /// a film that is up already. Every one of them is looked at as the others
+    /// are. What none is found for is given back as it was, and stays empty.
+    fn sooner_moving(&self, asker: &mut Asker, open: Vec<Open>) -> Result<Vec<Open>, Failed> {
+        let (mut scenes, mut lacking): (Vec<Open>, Vec<Open>) =
+            open.into_iter().partition(|one| one.task.moves);
+        for eased in [Eased::Kind, Eased::Whom, Eased::Whole, Eased::Piece] {
+            if scenes.is_empty() {
+                break;
+            }
+            self.doing(tf("footage.doOpening", &[&scenes.len()]));
+            let mut before: HashMap<i32, Open> =
+                (scenes.iter()).map(|one| (one.task.id, one.clone())).collect();
+            let (posed, mut rest): (Vec<Open>, Vec<Open>) = (scenes.into_iter())
+                .map(|mut one| {
+                    let posed = match eased {
+                        Eased::Kind => of_the_kind(&mut one),
+                        Eased::Whom => of_any_day(&mut one),
+                        Eased::Whole => self.as_the_whole(&mut one),
+                        // Its own words, where nobody said what the whole is of.
+                        Eased::Piece => {
+                            self.as_the_whole(&mut one);
+                            true
+                        }
+                    };
+                    // By other words what was named before may be right.
+                    one.titles.clear();
+                    (posed, one)
+                })
+                .fold((Vec::new(), Vec::new()), |mut both, (posed, one)| {
+                    if posed {
+                        both.0.push(one);
+                    } else {
+                        both.1.push(one);
+                    }
+                    both
+                });
+            if !posed.is_empty() {
+                log::info!(
+                    "footage: first minute: {} passages are looked for by {eased:?}",
+                    posed.len()
+                );
+                rest.extend(match eased {
+                    Eased::Kind => self.symbols(asker, posed, true)?,
+                    Eased::Whom | Eased::Whole => {
+                        self.on_any_day(&posed);
+                        self.all(asker, topics(posed))?
+                    }
+                    Eased::Piece => self.another_piece(asker, posed)?,
+                });
+            }
+            scenes = (rest.into_iter())
+                .map(|one| before.remove(&one.task.id).unwrap_or(one))
+                .collect();
+            scenes.sort_by_key(|one| one.task.id);
+        }
+        lacking.extend(scenes);
+        lacking.sort_by_key(|one| one.task.id);
+        Ok(lacking)
+    }
+
+    /// Turned down for being of another day alone, a film may show `scenes`
+    /// now that any day will do.
+    fn on_any_day(&self, scenes: &[Open]) {
+        let faults = self.faults.lock().unwrap_or_else(PoisonError::into_inner);
+        (self.refused.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(id, video, _)| {
+                let by = |list: &HashMap<String, HashSet<i32>>| {
+                    list.get(video).is_some_and(|by| by.contains(id))
+                };
+                let of = scenes.iter().any(|one| one.task.id == *id);
+                !(of && by(&faults.elsewhen) && !by(&faults.spoilt))
+            });
+    }
+
+    /// Shows `open` by other moments of the films that are up, the nearest to
+    /// each first.
+    fn another_piece(&self, asker: &mut Asker, open: Vec<Open>) -> Result<Vec<Open>, Failed> {
+        let placed: Vec<(Task, Settled)> = (self.placed.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect();
+        let offered: Vec<Vec<Offered>> =
+            (open.iter()).map(|one| other_pieces(&one.task, &placed)).collect();
+        // It is of the same place: so it may look, some way from the first.
+        self.again.store(true, Ordering::Relaxed);
+        let dealt = self.deal(&open, &offered);
+        let back = self.cut(asker, open, offered, dealt);
+        self.again.store(false, Ordering::Relaxed);
+        back
     }
 
     /// Takes `look` for `one`, where nothing like it is up.
@@ -2349,15 +2579,35 @@ impl Sieve<'_> {
     }
 
     fn settle(&self, task: &Task, settled: Settled) {
-        let settled = not_too_long(task, settled);
+        let found = !matches!(settled, Settled::Nothing);
+        let settled = if task.moves {
+            only_moving(settled)
+        } else {
+            not_too_long(task, settled)
+        };
+        if found && matches!(settled, Settled::Nothing) {
+            log::warn!(
+                "footage: passage {}: in the first minute: what was chosen does not move, and is left out",
+                task.id
+            );
+        }
         let mut now = Came::default();
         now.add(task.sought.seconds, &settled);
         if !matches!(settled, Settled::Nothing) {
             clock::shown(task.id);
         }
         if let Settled::Found(first, more, _) = &settled {
-            for chosen in std::iter::once(first).chain(more).filter(|one| !one.still()) {
+            for chosen in std::iter::once(first).chain(more) {
                 let video = &chosen.details.video;
+                if let Some(still) = &video.still {
+                    let what = match &still.card {
+                        None | Some(Card::Struck {}) => "a photograph",
+                        Some(Card::Page { .. }) => "a page",
+                        Some(_) => "words",
+                    };
+                    log::info!("footage: passage {}: shown by {what}", task.id);
+                    continue;
+                }
                 let own = self.favours(video);
                 log::info!(
                     "footage: passage {}: shown by {} of {} ({})",
@@ -2728,19 +2978,27 @@ impl Sieve<'_> {
             if !first {
                 for one in open
                     .iter_mut()
-                    .filter(|one| one.task.front && !one.task.common)
+                    .filter(|one| one.task.front || late && one.task.moves)
+                    .filter(|one| !one.task.common)
                 {
                     paper_by_words(one);
                 }
             }
             let fits = |one: &Open| {
                 let seconds = one.task.sought.seconds;
-                let asked = one.task.front && !one.papered && !one.plan.paper.is_empty();
+                let there = one.task.front || late && one.task.moves;
+                let asked = there && !one.papered && !one.plan.paper.is_empty();
                 if !asked || first && !one.plan.first {
                     return false;
                 }
                 if !(PAGES.0..=PAGED).contains(&seconds) {
                     why_not(one, &format!("{seconds:.1} s is no time for it"));
+                    return false;
+                }
+                // In the first minute there is no photograph to go with it: for
+                // all of a long one only where no film was found.
+                if one.task.moves && !late && seconds > PAGES.1 {
+                    why_not(one, "it is long, and a film is looked for first");
                     return false;
                 }
                 if !self.room_to_draw(one.task.id) {
@@ -2910,7 +3168,7 @@ impl Sieve<'_> {
                         link: piece.link.clone(),
                         quote: quote.clone(),
                     }
-                    .fitted(paged_for(one.task.sought.seconds));
+                    .fitted(paged_in(&one.task));
                     let Some(card) = card else {
                         why_not(&one, "more words than there is time to read");
                         return None;
@@ -2944,7 +3202,7 @@ impl Sieve<'_> {
                 };
                 // One page is not up for all of a long one.
                 let mut after = Vec::new();
-                if paged_for(one.task.sought.seconds) < one.task.sought.seconds {
+                if paged_in(&one.task) < one.task.sought.seconds {
                     match self.beside_a_page(asker, &one)? {
                         Some(photo) => after.push(Details::kept(photo)),
                         None => {
@@ -3101,7 +3359,9 @@ impl Sieve<'_> {
         open: Vec<Open>,
         which: Cards,
     ) -> Result<Vec<Open>, Failed> {
-        let mut lacking = Vec::new();
+        // Nothing is told by words alone in the first minute, were it empty.
+        let (mut lacking, open): (Vec<Open>, Vec<Open>) =
+            open.into_iter().partition(|one| one.task.moves);
         // And whether there is no room for words beside it, or none any more:
         // photographs alone, then.
         let mut cards: Vec<(Open, Card, bool)> = Vec::new();
@@ -3116,7 +3376,7 @@ impl Sieve<'_> {
             let seconds = one.task.sought.seconds;
             let room = self.room_to_draw(one.task.id) && self.has_words(of_words(seconds));
             // None as it opens: nobody believes news that is only written.
-            let may = last || !one.task.front && !one.task.opens && room;
+            let may = last || !one.task.front && room;
             // Sooner than nothing at all, what is said itself.
             let spoken =
                 || Card::lined(one.plan.say.clone()).or_else(|| Card::spoken(&one.task.text));
@@ -3790,10 +4050,15 @@ impl Sieve<'_> {
                     || !(offered[*nth].iter()).any(|one| one.worth_for(each) >= PLENTY)
             })
             .collect();
-        let (photos, stills) = if poor.is_empty() || !wide {
+        // None for the first minute, which has no photographs.
+        let for_photos: Vec<&Open> = (poor.iter())
+            .map(|nth| &scenes[*nth])
+            .filter(|one| !one.task.moves)
+            .collect();
+        let (photos, stills) = if for_photos.is_empty() || !wide {
             (Vec::new(), Vec::new())
         } else {
-            let poor: Vec<&Open> = poor.iter().map(|nth| &scenes[*nth]).collect();
+            let poor = for_photos;
             self.sheets(asker, &poor, false, true, false)?
         };
         // The videos that were read before the photographs, who keep a few
@@ -3870,7 +4135,7 @@ impl Sieve<'_> {
                     film.worth -= MOVED;
                 }
             }
-            if one.task.opens && one.near != Near::Kind && one.task.stands.is_none() {
+            if one.task.moves {
                 for still in offered.iter_mut().filter(|one| one.still()) {
                     still.worth -= 100;
                     if let Shot::Tube(chosen) = &mut still.shot {
@@ -4736,7 +5001,10 @@ impl Sieve<'_> {
     ) -> Result<Vec<Open>, Failed> {
         let (scenes, mut lacking): (Vec<Open>, Vec<Open>) = open
             .into_iter()
-            .partition(|one| one.task.sort == sort || sort == Sort::Event && !one.task.common);
+            .partition(|one| {
+                let of = one.task.sort == sort || sort == Sort::Event && !one.task.common;
+                of && !one.task.moves
+            });
         lacking.extend(if sort == Sort::Event {
             // By the words the papers have for it: theirs are the photographs.
             self.posed(asker, scenes, |one| {
@@ -4763,9 +5031,12 @@ impl Sieve<'_> {
     fn posed(
         &self,
         asker: &mut Asker,
-        mut open: Vec<Open>,
+        open: Vec<Open>,
         pose: impl Fn(&mut Open),
     ) -> Result<Vec<Open>, Failed> {
+        // No photograph is up in the first minute: none is looked for.
+        let (moving, mut open): (Vec<Open>, Vec<Open>) =
+            open.into_iter().partition(|one| one.task.moves);
         let before: HashMap<i32, (Task, Near)> = (open.iter())
             .map(|one| (one.task.id, (one.task.clone(), one.near)))
             .collect();
@@ -4787,6 +5058,7 @@ impl Sieve<'_> {
                 one.near = *near;
             }
         }
+        back.extend(moving);
         Ok(back)
     }
 
@@ -4903,7 +5175,8 @@ impl Sieve<'_> {
                 *left = left.max(seconds);
             }
             let least = if last { FITS + 15 } else { PLENTY as u32 };
-            let back = self.held_against(asker, few, last, least)?;
+            let photographs = last && few.iter().any(|one| !one.task.moves);
+            let back = self.held_against(asker, few, photographs, least)?;
             // What was not shown by one leaves its room to another.
             let seconds: f64 = back.iter().map(|one| one.task.sought.seconds).sum();
             *self.films.lock().unwrap_or_else(PoisonError::into_inner) += seconds;
@@ -5661,6 +5934,7 @@ impl Sieve<'_> {
                                 one.taken.is_empty() || !film
                             })
                             .filter(|at| !one.offered[*at].still() || *self.left() > 0.5)
+                            .filter(|at| !(one.open.task.moves && one.offered[*at].still()))
                             .filter(|at| {
                                 let place = one.offered[*at].place();
                                 free(&used, place, each) && !often(&used, place.0, self.most())
@@ -7519,7 +7793,7 @@ mod tests {
             never: String::new(),
             level: Level::Middle,
             early: false,
-            opens: false,
+            moves: false,
             front: false,
             steered: false,
             stands: None,
@@ -7567,7 +7841,7 @@ mod tests {
                 never: String::new(),
                 level: Level::Middle,
                 early: false,
-                opens: false,
+                moves: false,
                 front: false,
                 steered: false,
                 stands: None,
@@ -8344,6 +8618,127 @@ mod tests {
         Arc::make_mut(&mut chosen.details).video.soft = Some((Edge::TopRight, LOGO));
         softly(&mut chosen);
         assert!(!chosen.sure && !chosen.why.is_empty(), "somebody is to see it");
+    }
+
+    #[test]
+    fn the_first_minute_has_films_and_pages_and_nothing_else() {
+        let one = |still: Option<footage::Still>, id: &str| {
+            let mut video = video(id, id);
+            video.still = still;
+            Chosen {
+                details: Arc::new(Details::kept(video)),
+                at: 0.0,
+                until: 0.0,
+                sure: true,
+                why: String::new(),
+            }
+        };
+        let of = |card: Option<Card>| {
+            Some(footage::Still {
+                card,
+                ..footage::Still::default()
+            })
+        };
+        let film = || one(None, "film");
+        let photo = || one(of(None), "photo");
+        let words = || one(of(Card::spoken("Ông nói hôm qua tại đây, sau trận bão lớn")), "words");
+        let struck = || one(of(Some(Card::Struck {})), "struck");
+        let page = || {
+            let card = Card::Page {
+                link: "https://a.example/1".into(),
+                quote: "giá gạo tăng mạnh".into(),
+            };
+            one(of(Some(card)), "page")
+        };
+        let ids = |settled: Settled| match settled {
+            Settled::Found(first, more, spares) => {
+                let name = |one: &Chosen| one.details.video.id.clone();
+                let shown: Vec<String> = std::iter::once(&first).chain(&more).map(name).collect();
+                let held: Vec<String> = spares.iter().map(name).collect();
+                format!("{} / {}", shown.join(" "), held.join(" "))
+            }
+            Settled::Free(..) => "free".to_owned(),
+            Settled::Nothing => "nothing".to_owned(),
+        };
+        // Alone, whatever it is that does not move.
+        for still in [photo(), words(), struck()] {
+            let found = Settled::Found(still, vec![words()], vec![photo()]);
+            assert_eq!(ids(only_moving(found)), "nothing");
+        }
+        // Beside a page, beside a film, before one, and held for when it will
+        // not come: a page had the words it was to prove for that.
+        let found = Settled::Found(page(), vec![photo()], vec![words()]);
+        assert_eq!(ids(only_moving(found)), "page / ");
+        let found = Settled::Found(film(), vec![words(), film()], vec![photo(), film()]);
+        assert_eq!(ids(only_moving(found)), "film film / film");
+        let found = Settled::Found(photo(), vec![film()], Vec::new());
+        assert_eq!(ids(only_moving(found)), "film / ");
+        assert_eq!(ids(only_moving(Settled::Nothing)), "nothing");
+    }
+
+    #[test]
+    fn what_may_open_it_is_eased_one_step_after_another() {
+        let mut thing = open(1, "mía", "");
+        thing.task.sort = Sort::Place;
+        (thing.task.who, thing.task.common) = (String::new(), false);
+        thing.task.signs = "sugar cane, old car".into();
+        thing.task.nation = "Cuba".into();
+        thing.task.moves = true;
+        let mut kind = thing.clone();
+        assert!(of_the_kind(&mut kind) && kind.task.common && kind.near == Near::Kind);
+        // What happened is shown by no library's film, nor is who has a name.
+        let mut event = thing.clone();
+        event.task.sort = Sort::Event;
+        assert!(!of_the_kind(&mut event));
+        let mut country = event.clone();
+        assert!(of_any_day(&mut country) && country.task.any_day);
+        assert_eq!(country.task.sought.en, "Cuba");
+        assert!(country.task.moves, "the rule goes with it");
+        let mut whom = event.clone();
+        whom.task.who = "Donald Trump".into();
+        assert!(!of_the_kind(&mut whom));
+        assert!(of_any_day(&mut whom) && whom.task.sought.en == "Donald Trump");
+        // Somebody nobody could look for is not shown by a country.
+        event.task.who = "ngư dân".into();
+        assert!(!of_any_day(&mut event));
+    }
+
+    #[test]
+    fn another_piece_is_of_a_film_that_is_up_and_of_no_other_country() {
+        let mut task = open(3, "họp", "").task;
+        task.sought.seconds = 6.0;
+        task.nation = "Cuba".into();
+        let placed = |id: i32, nation: &str, at: f64, still: bool| {
+            let mut of = open(id, "họp", "").task;
+            of.sought.seconds = 6.0;
+            of.nation = nation.into();
+            let mut video = video(&format!("v{id}"), "họp");
+            video.duration = 60.0;
+            video.still = still.then(footage::Still::default);
+            let chosen = Chosen {
+                details: Arc::new(Details::kept(video)),
+                at,
+                until: 0.0,
+                sure: true,
+                why: String::new(),
+            };
+            (of, Settled::Found(chosen, Vec::new(), Vec::new()))
+        };
+        let all = [
+            placed(9, "Cuba", 30.0, false),
+            placed(2, "Cuba", 0.0, false),
+            placed(4, "Mỹ", 30.0, false),
+            placed(1, "Cuba", 30.0, true),
+        ];
+        let found = other_pieces(&task, &all);
+        let places: Vec<(&str, f64)> = found.iter().map(Offered::place).collect();
+        assert_eq!(places, [("v2", 11.0), ("v9", 41.0), ("v9", 19.0)]);
+        // None of it touches what is up.
+        let used = HashMap::from([
+            ("v2".to_owned(), vec![(0.0, 6.0)]),
+            ("v9".to_owned(), vec![(30.0, 36.0)]),
+        ]);
+        assert!(places.iter().all(|place| free(&used, *place, 6.0)));
     }
 
     #[test]
