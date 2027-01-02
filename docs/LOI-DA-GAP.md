@@ -11,6 +11,11 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 Áp dụng cho **mọi lần dựng**, kể cả bản thử dựng từ nhánh. Chưa đủ các ô này thì chưa dựng và chưa đẩy lên `main`.
 Soát xong thì ghi một đoạn "Bản N (ngày/tháng/năm): ..." ngay dưới đây: đạt gì, chưa thử gì. Thiếu đoạn này GitHub không cho ra file cài (`scripts/ci/soat_so.py`).
 
+Bản 44 (02/01/2027): kiểm tra mã đạt hết trên GitHub (phần lõi và phần app). Bài thử thường với mã cuối đạt 224 mục, hỏng đúng một mục tải TinyASR vì máy dựng cắt mạng; chạy riêng có mạng thì TinyASR đạt cả hai kiểu.
+Bài dài đạt hết: 62/62 đoạn có cảnh, 35 phút, 48 nền chữ mượn từ cảnh của bài đều rõ, không nền mờ hay trống (tấm chữ 42,5 % vì kho giả ít hình). Đã mở ảnh tấm chữ ra xem: nhận ra được hình, đọc được chữ.
+Nền tấm con số bị khâu vẽ làm nhòe được thấy nhờ mở ảnh ra xem, không phải nhờ bài thử. Dựng app chồng lên ba lượt thử thì hết bộ nhớ: chờ thử xong mới dựng.
+**Chưa thử**: AI và YouTube thật. Bài thử thường có tích không có chỗ nào cần "video thay tấm chữ", nên phần đó mới có bài kiểm tra mã. Nền chữ là hình của đoạn khác nên có thể không khớp câu đang đọc.
+
 Bản 43 (02/01/2027): nấc 1, chỉ lập bảng, không đổi cách chọn hình. Kiểm tra mã đạt hết (424 phần lõi, 369 phần app).
 Bài thử bấm nút thật (`thu_app.py --needs`) đạt hết: bảng đủ mọi câu, câu có con số mà AI xếp tự do thì máy đổi lại, từ khóa của bảng tách sẵn không lẫn vào, không tìm và không cắt gì, bảng tự mở trong trình duyệt.
 Mục mới này cũng nằm cuối bài thử trên Windows. Thử cài trên Windows (lượt dựng 43): đạt hết 239 mục, chạy trọn cả các bài thử cũ. Bản 42 đã đo: 53 %.

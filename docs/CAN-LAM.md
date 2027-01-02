@@ -445,6 +445,7 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
 ## Bản 44 (người dùng chốt 02/01/2027: bỏ bản 43, đi tiếp cách "tích" của bản 42)
 
 - [x] (44, chờ đo) Nước khách trong sự kiện; người phát biểu khác ngày; cùng người trở lại sau 3 đoạn; video thay chữ đứng liền nhau; nền chữ rõ; không ngắt giữa từ
+- [x] (44, chờ đo) Nền chữ không bao giờ quay về nền mờ khi bài còn cảnh rõ; tấm con số thôi làm nhòe ảnh (người dùng nhắc lại 02/01/2027)
 - [ ] Người dùng chạy bài Cuba và bài DFEE có tích, chấm như lần trước. Hơn ở cả hai bài thì mới bàn việc tích sẵn
 - [ ] Lượt "duyệt cả bài" phải xem hình, không chỉ đọc tên video
 - [ ] Trang báo mở bài đứng 16,5 giây (Cuba có tích): cho động hoặc cắt ngắn
