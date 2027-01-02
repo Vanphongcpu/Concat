@@ -30,6 +30,7 @@ use crate::motion::Moving;
 use crate::press::Piece;
 use crate::script::{self, Block, Claim, Level, Passage, Sort, Unit};
 
+pub mod needs;
 mod story;
 pub mod v31;
 
@@ -6702,6 +6703,31 @@ mod tests {
             asked[1].contains("mới tới mẩu 1"),
             "it is told what was wrong"
         );
+    }
+
+    #[test]
+    fn what_each_sentence_needs_is_told_before_anything_is_looked_for() {
+        let count = script::pieces(SCRIPT).len();
+        let needed = |n: usize| {
+            json!({"n": n, "loai": "vat_noi", "who": "", "land": "Mỹ", "event": "", "thing": "tàu sân bay",
+                "when": "", "giu_ngay": false, "vi_sao": "", "bac": [
+                    {"kieu": "khac_ngay", "see": "tàu sân bay Mỹ dịp khác", "vi": "tàu sân bay Mỹ", "en": "US carrier"}]})
+        };
+        let (at, asked) = server(vec![
+            cut_by_story(count),
+            says((1..=3).map(needed).collect()),
+        ]);
+        let stop = AtomicBool::new(false);
+        let table = needs::needs_at(&at, &["needs-key".into()], SCRIPT, &stop).expect("told");
+        let words =
+            |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_owned).collect() };
+        let back: Vec<&str> = table.said.iter().map(|one| one.text.as_str()).collect();
+        assert_eq!(words(&back.join(" ")), words(SCRIPT), "not a word is lost");
+        assert_eq!(table.stories.len(), 1);
+        assert!(table.said.iter().all(|one| one.steps.len() == 2), "{table:?}");
+        let asked = asked.lock().expect("held");
+        assert_eq!(asked.len(), 2);
+        assert!(asked[1].contains("CÁC CÂU CẦN XẾP LOẠI"));
     }
 
     #[test]

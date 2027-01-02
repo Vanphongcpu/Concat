@@ -518,6 +518,7 @@ def main():
     said.add_argument("--bad-day", action="store_true", help="only a long narration, with a shop that is slow again and again")
     said.add_argument("--go-on", action="store_true", help="only a run that is stopped and gone on with, again and again")
     said.add_argument("--review", action="store_true", help="only a narration that is looked over by Claude's stand-in and mended")
+    said.add_argument("--needs", action="store_true", help="only the table of what each sentence needs")
     said = said.parse_args()
     # On Windows the app keeps what it has where the user's own is: this
     # writes settings over it, and is for GitHub's throwaway machines alone.
@@ -568,7 +569,10 @@ def main():
         elif child.poll() is None:
             child.kill()
 
-        media(cutter, work / "youtube")
+        (work / "youtube").mkdir(parents=True, exist_ok=True)
+        # Nothing is looked for there: the films take a minute to make.
+        if not said.needs:
+            media(cutter, work / "youtube")
         stand_in(data / "tools")
         may_chu_gia.files(str(work / "youtube"), 8770)
         may_chu_gia.gemini(8765, str(out / "gemini-gia.log"))
@@ -576,6 +580,9 @@ def main():
         (config / "settings.json").write_text(json.dumps(SETTINGS), encoding="utf-8")
         if said.go_on:
             goes_on(screen, exe, work, out, logs, said.minutes)
+            return
+        if said.needs:
+            needed(screen, exe, work, out, logs)
             return
         if said.review:
             reviewed(screen, exe, work, out, logs, config, said.minutes)
@@ -696,6 +703,8 @@ def main():
         goes_on(screen, exe, work, out, logs, said.minutes)
         shop_days(screen, exe, work / "bai-ba", out, logs, config)
         reviewed(screen, exe, work, out, logs, config, said.minutes)
+        # The last of all: what opens the table may stand over the app.
+        needed(screen, exe, work, out, logs)
     finally:
         for log in glob.glob(str(logs / "*.log")):
             shutil.copy(log, out)
@@ -914,6 +923,60 @@ def goes_on(screen, exe, work, out, logs, minutes):
     done = [passage for passage in script()["passages"] if passage.get("scenes") or passage.get("item")]
     check(len(done) == len(script()["passages"]), f"{len(done)}/{len(script()['passages'])} đoạn có cảnh sau bốn lượt")
     say(f"    kế hoạch hỏi {asked()[begun:].count('PLAN')} lần, tách bài {asked()[begun:].count('SCENES')} lần")
+
+
+# Where the button is once the page is at its end; a line of the words under it
+# more or less on another system puts it a little higher or lower.
+NEEDS_AT = (139, 156, 122, 173)
+
+
+def needed(screen, exe, work, out, logs):
+    """A table of what each sentence needs, and nothing looked for or cut."""
+    say("bấm Xem bảng hình cần tìm: lập bảng, không tìm, không cắt")
+    where = work / "Bài bảng"
+    project(where)
+    env = {"CONCAT_GEMINI_TEST_SERVER": "http://127.0.0.1:8765", "CONCAT_PRESS_TEST_SERVER": "http://127.0.0.1:8770"}
+    child, there = opened(screen, exe, ["--project", str(where)], env)
+    if not there:
+        child.poll() is None and child.kill()
+        return
+    try:
+        time.sleep(5)
+        screen.click(119, 66)
+        screen.click(60, 160)
+        screen.click(60, 160)
+        screen.click(230, 250)
+        screen.paste(SEVEN, out)
+        for _ in range(40):
+            screen.wheel(230, 500)
+        time.sleep(1)
+        screen.picture(out / "10-truoc-bang.png")
+        table = where / "bang-hinh-can-tim.html"
+        questions = lambda: len(read(out / "gemini-gia.log").splitlines())
+        before = questions()
+        for y in NEEDS_AT:
+            screen.click(230, y)
+            # Once it is at it, another press would stop it.
+            if until(lambda: table.is_file() or questions() > before, 10):
+                break
+        if not check(until(table.is_file, 60), "có tệp bảng cạnh dự án"):
+            screen.picture(out / "10-khong-bang.png")
+            return
+        time.sleep(2)
+        screen.picture(out / "10-co-bang.png")
+        page, text = read(table), read(newest(logs))
+        shutil.copy(table, out)
+        plain = " ".join(re.sub(r"<[^>]+>", " ", page).split())
+        lost = [line for line in SEVEN.splitlines() if line.strip() and " ".join(line.split("|")[0].split()[:6]) not in plain]
+        check(not lost, f"bảng có đủ mọi câu, thiếu: {lost}")
+        words = [cell.strip() for line in SEVEN.splitlines() for cell in line.split("|")[2:3] if cell.strip()]
+        check(words and not any(word in plain for word in words), "từ khóa của bảng tách sẵn không lẫn vào lời đọc")
+        check("Các bậc hình" in page and "Đúng sự kiện" in page, "mỗi câu có loại và các bậc")
+        check("đổi từ Tự do" in page, "câu có con số mà AI xếp tự do thì máy đổi lại")
+        check("needs Figures" in text or "needs Person" in text, "nhật ký ghi từng câu cần gì")
+        check("shown by " not in text and not list((where / "footage").glob("*.mp4")), "chưa tìm, chưa cắt cảnh nào")
+    finally:
+        ended(screen, child)
 
 
 def reviewed(screen, exe, work, out, logs, config, minutes):

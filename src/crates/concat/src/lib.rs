@@ -2071,6 +2071,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             let msg = ScriptMsg::Words(id, Tongue::Vietnamese, text.to_string());
             state.handle(Msg::Footage(FootageMsg::Script(msg)));
         }));
+        page.on_script_needs(on_window!(|state| {
+            state.handle(Msg::Footage(FootageMsg::Script(ScriptMsg::Needs)));
+        }));
         page.on_split_stop(on_window!(|state| {
             state.handle(Msg::Footage(FootageMsg::Script(ScriptMsg::SplitStop)));
         }));

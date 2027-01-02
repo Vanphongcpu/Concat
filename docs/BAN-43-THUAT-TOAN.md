@@ -1,6 +1,6 @@
 # Bản 43: chọn hình theo câu chuyện
 
-Soạn 01/01/2027, sau buổi trao đổi với người dùng. **Chưa viết dòng mã nào.** Chỉ bắt đầu khi bản 42 đã đo trên bài thật.
+Soạn 01/01/2027, sau buổi trao đổi với người dùng. Bản 42 đã đo: 53 %. Nấc 1 đã viết mã, các nấc sau thì chưa.
 Mục nào ghi "đề nghị" là ý của người soạn, người dùng chưa chốt từng con số.
 
 ## Nguyên tắc
@@ -122,6 +122,8 @@ Bản 39 cũng chia theo chuyện và có ba mức hình, mà chỉ 32 % dùng �
 Khác ở bản 43: **gom để tìm, không gom để xếp**. Một khối có nhiều cảnh từ kho, đổi khi thứ cần thấy đổi; bậc viết sẵn theo từng câu chứ không theo khối.
 
 ## Thử từng nấc
+(02/01/2027: nấc 1 đã viết mã, ở `gemini/needs.rs` và `gemini/cau-can-gi.txt`, chờ người dùng xem bảng.)
+
 1. Chỉ làm bước 1 đến 3, chạy trên kịch bản Cuba, in bảng: câu, loại, bắt buộc, các bậc. **Người dùng xem bảng trước.** Xếp nhầm nhiều thì sửa câu hỏi, chưa viết bước 4.
 2. Bước 4, 5: in danh sách video và kho cảnh, đo thời gian.
 3. Bước 6 đến 9, sau một công tắc trong cài đặt. Cách của bản 42 vẫn là mặc định cho tới khi cách mới đo tốt hơn.

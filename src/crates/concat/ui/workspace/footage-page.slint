@@ -335,6 +335,9 @@ export global Footage {
     in property <int> picked;
     callback script-edited(text: string);
     callback script-split();
+    /// What each sentence needs, written down to be read; again to stop that.
+    callback script-needs();
+    in property <bool> needing;
     callback script-rewrite();
     // The scenes off the timeline, and all of it from the beginning.
     callback script-anew();
@@ -2559,6 +2562,16 @@ component ScriptShelf inherits VerticalLayout {
             label: I18n.t("footage.splitOnly");
             enabled: Footage.script != "" && !Footage.cutting;
             clicked => { Footage.script-split(); }
+        }
+        Button {
+            block: true;
+            label: Footage.needing ? I18n.t("footage.stop") : I18n.t("footage.needs");
+            enabled: Footage.needing || (Footage.script != "" && !Footage.cutting && !Footage.looking);
+            clicked => { Footage.script-needs(); }
+        }
+        Words {
+            text: Footage.needing ? I18n.t("footage.geminiReading") : I18n.t("footage.needsHint");
+            color: Theme.fg-dim;
         }
         Button {
             block: true;

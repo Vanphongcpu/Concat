@@ -18,7 +18,7 @@ use std::time::Instant;
 
 /// Which build it is that was timed, beside its version: logs of two are held
 /// against each other.
-pub const EDITION: &str = "bản 42";
+pub const EDITION: &str = "bản 43";
 
 /// What a piece of work is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

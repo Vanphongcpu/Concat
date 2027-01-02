@@ -24,7 +24,7 @@ use crate::script::{self, Air, Block, Claim, Kind, Level, Passage, Sort};
 const CUT: &str = include_str!("chia-khoi.txt");
 const SHOW: &str = include_str!("ta-hinh.txt");
 /// How many words are said in a second: what the pieces are told to be long.
-const PACE: f64 = 4.1;
+pub(super) const PACE: f64 = 4.1;
 /// More pieces than this are too many for one answer.
 const PIECES: usize = 900;
 /// A block longer than so many words, some thirty-five seconds, is parted at
@@ -33,12 +33,12 @@ const LONG: usize = 145;
 
 /// What some of the blocks are looked for by.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Event {
-    id: u64,
-    name: String,
+pub(super) struct Event {
+    pub(super) id: u64,
+    pub(super) name: String,
     source: String,
-    vi: String,
-    en: String,
+    pub(super) vi: String,
+    pub(super) en: String,
     wide: String,
     stock: String,
 }
@@ -46,10 +46,10 @@ struct Event {
 /// Some pieces after one another that are of one thing to be seen, by their
 /// numbers from one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Cut {
-    from: usize,
-    to: usize,
-    event: u64,
+pub(super) struct Cut {
+    pub(super) from: usize,
+    pub(super) to: usize,
+    pub(super) event: u64,
     subject: String,
     /// None for a word that is no kind, as with the next.
     kind: Option<Kind>,
@@ -66,14 +66,7 @@ pub(super) fn split(
     stop: &AtomicBool,
 ) -> Result<Split, Trouble> {
     let pieces: Vec<(usize, String)> = script::pieces(script);
-    if pieces.is_empty() || pieces.len() > PIECES {
-        log::info!(
-            "gemini: {} pieces are not cut by what is seen",
-            pieces.len()
-        );
-        return Err(Trouble::Wrong);
-    }
-    let (events, cuts) = cut(server, keys, &pieces, stop)?;
+    let (events, cuts) = stories(server, keys, &pieces, stop)?;
     let cuts = parted(cuts, &pieces);
     let heard = crate::footage::heard(script);
     let shows = shown(server, keys, script, (&pieces, &events, &cuts), stop)?;
@@ -103,6 +96,24 @@ pub(super) fn split(
         passages,
         short: None,
     })
+}
+
+/// What a narration is of, and which of its `pieces` are of which: the blocks
+/// cover every one of them, in order.
+pub(super) fn stories(
+    server: &str,
+    keys: &[Key],
+    pieces: &[(usize, String)],
+    stop: &AtomicBool,
+) -> Result<(Vec<Event>, Vec<Cut>), Trouble> {
+    if pieces.is_empty() || pieces.len() > PIECES {
+        log::info!(
+            "gemini: {} pieces are not cut by what is seen",
+            pieces.len()
+        );
+        return Err(Trouble::Wrong);
+    }
+    cut(server, keys, pieces, stop)
 }
 
 fn numbered(pieces: &[(usize, String)]) -> String {
@@ -409,17 +420,36 @@ fn shown(
         head.push_str(&format!("{}. {} ({})\n", event.id, event.name, event.vi));
     }
     head.push_str("\nCÁC KHỐI:\n");
-    let parts: Vec<&[Cut]> = cuts
-        .chunks(cuts.len().div_ceil(cuts.len().div_ceil(most)))
+    in_parts(cuts, most, lanes, |part| {
+        show_part(server, keys, &head, pieces, part, stop)
+    })
+}
+
+/// What `ask` answers of `items`, some `most` at a time and `lanes` of those at
+/// once, in their order; halves of a part that was too much. The first that
+/// stays without an answer ends it.
+pub(super) fn in_parts<C: Sync, T: Send>(
+    items: &[C],
+    most: usize,
+    lanes: usize,
+    ask: impl Fn(&[C]) -> Result<Vec<T>, Trouble> + Sync,
+) -> Result<Vec<T>, Trouble> {
+    if items.is_empty() {
+        return Ok(Vec::new());
+    }
+    let parts: Vec<&[C]> = items
+        .chunks(items.len().div_ceil(items.len().div_ceil(most)))
         .collect();
     let next = AtomicUsize::new(0);
     let answers = std::sync::Mutex::new(Vec::new());
-    let ask = |part: &[Cut]| show_part(server, keys, &head, pieces, part, stop);
     std::thread::scope(|scope| {
         for _ in 0..lanes.min(parts.len()) {
             scope.spawn(crate::clock::carried(|| {
-                while let Some(part) = parts.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let nth = part.as_ptr() as usize;
+                loop {
+                    let nth = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(part) = parts.get(nth) else {
+                        return;
+                    };
                     let mut found = ask(part);
                     // Too much at once for whoever was asked.
                     if matches!(found, Err(Trouble::Busy | Trouble::Wrong)) && part.len() > 6 {
@@ -447,11 +477,11 @@ fn shown(
         .into_inner()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     answers.sort_by_key(|(nth, _)| *nth);
-    let mut shows = Vec::new();
+    let mut all = Vec::new();
     for (_, found) in answers {
-        shows.extend(found?);
+        all.extend(found?);
     }
-    Ok(shows)
+    Ok(all)
 }
 
 fn show_part(

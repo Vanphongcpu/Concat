@@ -192,6 +192,16 @@ def gemini(port, log):
             return "CUT", [{"blocks": blocks, "events": [
                 {"id": n + 1, "name": name, "source": source, "vi": name, "en": "Japan Vietnam", "wide": "Japan Vietnam relations", "stock": "japan flag"}
                 for n, (name, source) in enumerate(events)]}]
+        if "CÁC CÂU CẦN XẾP LOẠI:" in question:
+            # Every third is told to be free, whatever it speaks of: the app is
+            # to find out which of those are not.
+            listed = question.rsplit("CÁC CÂU CẦN XẾP LOẠI:", 1)[1]
+            return "NEEDS", [
+                {"n": int(n), "loai": "tu_do" if int(n) % 3 == 0 else "su_kien", "who": "", "land": "Nhật Bản", "event": "chuyến thăm",
+                 "thing": "", "when": "", "giu_ngay": False, "vi_sao": "thử",
+                 "bac": [{"kieu": "khong_khi" if int(n) % 3 == 0 else "dung", "see": "đoàn Nhật Bản thăm Việt Nam", "vi": "đoàn Nhật Bản", "en": "Japan delegation"}]}
+                for n in re.findall(r"^\[(\d+)\] \(chuyện ", listed, re.M)
+            ]
         if "CÁC KHỐI:" in question:
             return "TELL", [
                 {"n": int(n), "A": "hai đoàn bắt tay", "B": "đoàn Nhật Bản ở dịp khác", "C": "cờ Nhật Bản", "who": "", "land": "",

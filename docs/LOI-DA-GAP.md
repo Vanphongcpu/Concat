@@ -11,6 +11,9 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 Áp dụng cho **mọi lần dựng**, kể cả bản thử dựng từ nhánh. Chưa đủ các ô này thì chưa dựng và chưa đẩy lên `main`.
 Soát xong thì ghi một đoạn "Bản N (ngày/tháng/năm): ..." ngay dưới đây: đạt gì, chưa thử gì. Thiếu đoạn này GitHub không cho ra file cài (`scripts/ci/soat_so.py`).
 
+Bản 43 (02/01/2027): **chưa soát xong, chưa dựng**. Nấc 1, chỉ lập bảng, không đổi cách chọn hình. Phần lõi đạt 424 bài kiểm tra; phần app và bài thử bấm nút thật đang chạy.
+**Chưa thử**: AI thật, nên chưa biết bảng xếp loại đúng bao nhiêu câu.
+
 Bản 42 (01/01/2027): kiểm tra mã đạt hết (417 phần lõi, 369 phần app, cả trên GitHub). Bài thử thường chạy trọn với mã cuối: chỉ hỏng mục TinyASR (bản gỡ lỗi quá chậm cho hạn 300 giây, như bản 39 đến 41, chờ Windows xác nhận).
 Bài thử soi được: phút đầu của mọi bài không có ảnh, không có tấm chữ, không đoạn nào trống; kênh yêu thích đi trước, nhật ký có bảng kênh; chữ khoét ảnh không vẽ nữa dù AI xin; Claude giả soát bài và lấy lại cảnh cũ.
 Bài dài với shop im 6 lần, rớt dây và YouTube chặn đạt hết: 62/62 đoạn có cảnh, 32 phút (41 % tấm chữ vì kho giả ít hình). Bài thử bắt được hai lỗi của chính bản này, đã sửa, ghi ở mục "Bản 42" dưới.
@@ -428,6 +431,15 @@ Thêm nhiều luật chặt một lúc mà không đo riêng từng luật thì 
 - **Dấu "nên xem lại" làm cảnh đúng bị coi là chưa chắc** (bắt được khi thử bản 42, đã sửa). Cảnh làm mờ logo phải mang dấu này, mà lúc đầu dấu được gắn bằng cách hạ `sure`. Vì thế cảnh không được xếp xuống ngay, và Claude soát bài không dùng nó thay cảnh sai.
   Nay `sure` chỉ nói hình có đúng không, còn `blurred` nói có chỗ làm mờ cần người xem. Kiểm tra: `nothing_that_stands_still_is_put_into_the_first_minute`, và `thu_app.py --review`.
 - **Kênh yêu thích bị app tự bỏ** sau hai lượt không có gì, và video của họ rơi khỏi danh sách vì chỉ được hỏi ở một trong ba câu tìm. Nay không kênh nào bị bỏ hẳn. Kiểm tra: `every_favourite_channel_has_its_turn...`, `a_favourite_channel_goes_first_and_not_for_ever`.
+
+## Đo bản 42 trên bài Cuba (02/01/2027)
+
+Người chấm là chat khác, đọc nhật ký và xem video. Lần đầu chấm 60 %, người dùng chỉ ra lỗi chữ nên chấm lại còn 53 %.
+
+- **Tấm chữ tăng từ 17 lên 29 %, nền mờ giống hệt nhau** (lỗi của bản 42, chưa sửa). Thiếu ảnh thì app lấy cảnh đoạn khác làm mờ rồi lót dưới chữ: 10 tấm chung một cảnh lính tập trận. Bài thử chỉ xem "có gì đó phía sau chữ", không xem có nhận ra hình hay có lặp không.
+- **Chữ trên tấm sai** (chưa sửa): mất chữ đầu ("hệ song phương", mất "quan"), ngắt giữa từ ("cuộc khủng / hoảng"), lặp ở hai tấm liền nhau, chép nguyên lời đọc. Đoạn 21 đã có câu AI viết gọn nhưng bỏ vì thiếu ảnh chân dung.
+- **Đúng người mà bị loại vì khác ngày** (đoạn 21). Chủ tịch Cuba phát biểu, chấm 80 điểm, loại vì "wrong time", thay bằng 15 giây chữ. Bản 43 cho nới ngày với người phát biểu thông thường.
+- **Phút đầu có lỗ 6,4 giây** (đoạn 5): thử 13 cảnh, loại cả 13. Luật phút đầu cấm ảnh và chữ nên không còn gì để lấp. Bản 43 viết sẵn bậc thay thế (trang báo, bên ra tay) để không rơi vào chỗ này.
 
 ## Cách làm việc
 
