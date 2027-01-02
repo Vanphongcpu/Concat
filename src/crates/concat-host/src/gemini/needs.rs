@@ -570,9 +570,10 @@ impl Table {
         let mut page = String::from(
             "<!DOCTYPE html>\n<html lang=\"vi\"><head><meta charset=\"utf-8\"><title>Bảng hình cần tìm</title><style>\
             body{font:15px/1.5 system-ui,sans-serif;margin:24px auto;max-width:1200px;padding:0 16px;color:#222;background:#fff}\
-            table{border-collapse:collapse;width:100%;margin-bottom:28px}td,th{border:1px solid #ccc;padding:8px;vertical-align:top;text-align:left}\
+            table{border-collapse:collapse;table-layout:fixed;width:100%;margin-bottom:28px}td,th{border:1px solid #ccc;padding:8px;vertical-align:top;text-align:left}\
             th{background:#f2f2f2}.tu_do{background:#f3f8f3}ol{margin:0;padding-left:20px}small{color:#666}.sua{color:#a33}\
-            h2{font-size:18px;margin-bottom:4px}</style></head><body>\n<h1>Bảng hình cần tìm</h1>\n",
+            h2{font-size:18px;margin-bottom:4px}\
+            th:nth-child(1){width:52px}th:nth-child(3){width:140px}th:nth-child(4){width:190px}th:nth-child(5){width:38%}</style></head><body>\n<h1>Bảng hình cần tìm</h1>\n",
         );
         page.push_str(&format!(
             "<p>{} câu, {} chuyện. {core} câu phải đúng hình, {free} câu tự do. Máy sửa lại {mended} câu (chữ đỏ).</p>\n\

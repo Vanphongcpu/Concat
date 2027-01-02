@@ -197,9 +197,9 @@ def gemini(port, log):
             # to find out which of those are not.
             listed = question.rsplit("CÁC CÂU CẦN XẾP LOẠI:", 1)[1]
             return "NEEDS", [
-                {"n": int(n), "loai": "tu_do" if int(n) % 3 == 0 else "su_kien", "who": "", "land": "Nhật Bản", "event": "chuyến thăm",
+                {"n": int(n), "loai": "tu_do" if int(n) % 3 == 2 else "su_kien", "who": "", "land": "Nhật Bản", "event": "chuyến thăm",
                  "thing": "", "when": "", "giu_ngay": False, "vi_sao": "thử",
-                 "bac": [{"kieu": "khong_khi" if int(n) % 3 == 0 else "dung", "see": "đoàn Nhật Bản thăm Việt Nam", "vi": "đoàn Nhật Bản", "en": "Japan delegation"}]}
+                 "bac": [{"kieu": "khong_khi" if int(n) % 3 == 2 else "dung", "see": "đoàn Nhật Bản thăm Việt Nam", "vi": "đoàn Nhật Bản", "en": "Japan delegation"}]}
                 for n in re.findall(r"^\[(\d+)\] \(chuyện ", listed, re.M)
             ]
         if "CÁC KHỐI:" in question:
