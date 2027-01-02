@@ -13,7 +13,7 @@ Soát xong thì ghi một đoạn "Bản N (ngày/tháng/năm): ..." ngay dướ
 
 Bản 43 (02/01/2027): nấc 1, chỉ lập bảng, không đổi cách chọn hình. Kiểm tra mã đạt hết (424 phần lõi, 369 phần app).
 Bài thử bấm nút thật (`thu_app.py --needs`) đạt hết: bảng đủ mọi câu, câu có con số mà AI xếp tự do thì máy đổi lại, từ khóa của bảng tách sẵn không lẫn vào, không tìm và không cắt gì, bảng tự mở trong trình duyệt.
-Mục mới này cũng nằm cuối bài thử trên Windows. Các bài thử cũ của app **chưa chạy lại ở máy**, để lượt Windows chạy trọn. Bản 42 đã đo: 53 %.
+Mục mới này cũng nằm cuối bài thử trên Windows. Thử cài trên Windows (lượt dựng 43): đạt hết 239 mục, chạy trọn cả các bài thử cũ. Bản 42 đã đo: 53 %.
 **Chưa thử**: AI thật, nên chưa biết bảng xếp loại đúng bao nhiêu câu.
 
 Bản 42 (01/01/2027): kiểm tra mã đạt hết (417 phần lõi, 369 phần app, cả trên GitHub). Bài thử thường chạy trọn với mã cuối: chỉ hỏng mục TinyASR (bản gỡ lỗi quá chậm cho hạn 300 giây, như bản 39 đến 41, chờ Windows xác nhận).
