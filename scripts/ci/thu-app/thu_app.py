@@ -1294,8 +1294,18 @@ def first_minute(text):
         check(not lost, f"phút đầu không đoạn nào mất lượt vì chọn nhầm ảnh {sorted(lost)}")
 
 
+def clear_behind(text):
+    """What words stand on is a picture somebody can make out. That there is
+    something behind them was held to be enough, and it was a blur."""
+    seen = len(re.findall("behind its words the scene of .*as it is", text))
+    blurred = len(re.findall("behind its words the scene of .*out of focus", text))
+    nothing = len(re.findall("nothing behind its words", text))
+    check(not blurred and not nothing, f"nền tấm chữ nhìn ra hình: {seen} nền rõ từ cảnh của bài, {blurred} nền mờ, {nothing} nền trống")
+
+
 def journal(text, whole=True):
     first_minute(text)
+    clear_behind(text)
     check("panicked" not in text, "nhật ký không có sập")
     bad = re.findall(r"^.* ERROR .*$", text, re.M)
     check(not bad, f"nhật ký không có lỗi nặng {bad[:3] if bad else ''}")

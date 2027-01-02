@@ -2116,7 +2116,8 @@ fn stood_behind(
             if !cut.is_file() {
                 return None;
             }
-            let part = [0.5, 0.2, 0.8][clear.unwrap_or_default().min(2)];
+            let parts = [0.5, 0.2, 0.8, 0.35, 0.65];
+            let part = parts[clear.unwrap_or_default() % parts.len()];
             concat_host::media::still_at(&cut.to_string_lossy(), each * part, wide).ok()?
         }
     };
@@ -2126,6 +2127,20 @@ fn stood_behind(
     };
     made.map_err(|why| log::warn!("footage: nothing to put behind words: {why}"))
         .ok()
+}
+
+/// In which order scenes are to stand behind words, the nearest first, by how
+/// many times each did: which, and whether it is to be seen as it is. Those
+/// that did not stand there often, then the others again, the least seen
+/// first. Only where not one of them can be had is it out of focus: nobody
+/// takes that for a picture, and it came back from version to version.
+fn behind_in_turn(times: &[usize]) -> Vec<(usize, bool)> {
+    let (mut again, fresh): (Vec<_>, Vec<_>) =
+        (0..times.len()).partition(|nth| times[*nth] >= BEHIND);
+    again.sort_by_key(|nth| times[*nth]);
+    (fresh.into_iter().chain(again).map(|nth| (nth, true)))
+        .chain((0..times.len()).map(|nth| (nth, false)))
+        .collect()
 }
 
 /// Which parts of what is `placed` are words or a drawing that a film would
@@ -4068,8 +4083,8 @@ impl Sieve<'_> {
     /// What is behind words where no photograph of it is to be had: a scene
     /// that was right for another passage, to be seen as it is. Of its own
     /// country sooner than of one that is not known, the nearest first, and
-    /// never of another country or of somebody else. Each is behind a few at
-    /// the most; where all of them were, it is out of focus and dark.
+    /// never of another country or of somebody else. Each is behind a few
+    /// before any is behind more.
     fn ground(&self, asker: &Asker, task: &Task) -> Vec<Video> {
         /// How many of them, for a passage of several parts.
         const MOST: usize = 2;
@@ -4096,48 +4111,54 @@ impl Sieve<'_> {
             }
         }
         there.sort_by_key(|(far, ..)| *far);
+        let name = |one: &Chosen| format!("{} {:.1}", one.details.video.id, one.at);
+        let times: Vec<usize> = {
+            let held = self.grounds.lock().unwrap_or_else(PoisonError::into_inner);
+            (there.iter())
+                .map(|(_, _, one, _)| held.get(&name(one)).copied().unwrap_or_default())
+                .collect()
+        };
         let mut found: Vec<Video> = Vec::new();
-        for clear in [true, false] {
-            for (_, from, one, each) in &there {
-                if found.len() >= if clear { MOST } else { 1 } {
-                    break;
-                }
-                let name = format!("{} {:.1}", one.details.video.id, one.at);
-                let times = {
-                    let held = self.grounds.lock().unwrap_or_else(PoisonError::into_inner);
-                    held.get(&name).copied().unwrap_or_default()
-                };
-                if clear && times >= BEHIND {
-                    continue;
-                }
-                let Some(url) = stood_behind(asker, one, *each, &name, clear.then_some(times))
-                else {
-                    continue;
-                };
-                *(self.grounds.lock())
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .entry(name)
-                    .or_default() += 1;
-                log::info!(
-                    "footage: passage {}: behind its words the scene of passage {from}, {}",
-                    task.id,
-                    if clear { "as it is" } else { "out of focus" }
-                );
-                let video = &one.details.video;
-                found.push(Video {
-                    id: format!("g{}", video.id),
-                    title: video.title.clone(),
-                    channel: video.channel.clone(),
-                    still: Some(footage::Still {
-                        url,
-                        page: one.details.page(one.at),
-                        license: (video.still.as_ref())
-                            .map_or_else(|| "YouTube".to_owned(), |still| still.license.clone()),
-                        ..footage::Still::default()
-                    }),
-                    ..Video::default()
-                });
+        for (nth, clear) in behind_in_turn(&times) {
+            if found.len() >= if clear { MOST } else { 1 } {
+                break;
             }
+            let (_, from, one, each) = &there[nth];
+            let name = name(one);
+            let Some(url) = stood_behind(asker, one, *each, &name, clear.then_some(times[nth]))
+            else {
+                continue;
+            };
+            *(self.grounds.lock())
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(name)
+                .or_default() += 1;
+            log::info!(
+                "footage: passage {}: behind its words the scene of passage {from}, {}",
+                task.id,
+                if clear { "as it is" } else { "out of focus" }
+            );
+            let video = &one.details.video;
+            found.push(Video {
+                id: format!("g{}", video.id),
+                title: video.title.clone(),
+                channel: video.channel.clone(),
+                still: Some(footage::Still {
+                    url,
+                    page: one.details.page(one.at),
+                    license: (video.still.as_ref())
+                        .map_or_else(|| "YouTube".to_owned(), |still| still.license.clone()),
+                    ..footage::Still::default()
+                }),
+                ..Video::default()
+            });
+        }
+        if found.is_empty() {
+            log::warn!(
+                "footage: passage {}: nothing behind its words, of {} scenes",
+                task.id,
+                there.len()
+            );
         }
         found
     }
@@ -9258,6 +9279,24 @@ mod tests {
         assert!(somebody_else("Donald Trump", "Pete Hegseth"));
         assert!(!somebody_else("Donald Trump", "donald trump, Pete Hegseth"));
         assert!(!somebody_else("Donald Trump", "") && !somebody_else("", ""));
+    }
+
+    #[test]
+    fn words_stand_on_what_is_seen_however_many_of_them_there_are() {
+        // Three scenes for ten passages of words: a clear one comes first for
+        // each, and none is much oftener there than another.
+        let mut times = [0; 3];
+        for _ in 0..10 {
+            let (nth, clear) = behind_in_turn(&times)[0];
+            assert!(clear, "{times:?}");
+            times[nth] += 1;
+        }
+        assert_eq!(times.iter().max(), Some(&4));
+        assert_eq!(
+            behind_in_turn(&[2, 0]),
+            [(1, true), (0, true), (0, false), (1, false)]
+        );
+        assert!(behind_in_turn(&[]).is_empty());
     }
 
     #[test]
