@@ -15,10 +15,11 @@ Bản 43 đã bỏ theo lời người dùng; [docs/BAN-43-THUAT-TOAN.md](docs/B
 1. Trước khi sửa, nói với người dùng: đang ở bản mấy, bản nào đã đo và kết quả ra sao, lỗi cũ nào liên quan, định đổi gì.
 2. Người dùng hỏi thì chỉ trả lời, chưa sửa gì.
 3. Mỗi bản chỉ một thay đổi chính về cách chọn hình, ghi trước mong con số nào tốt lên. Sửa lỗi nhỏ đi kèm thì được.
-4. Đo xong bản này trên bài thật mới làm bản sau. Mốc so là bản 28: 61 % đoạn dùng được ngay. Kém hơn thì bàn với người dùng việc quay lại.
-5. Lỗi đã sửa phải có bài kiểm tra tự động, hoặc ghi rõ vì sao không có. Không bỏ hay nới bài kiểm tra để cho đạt.
-6. Báo thật: đã kiểm tra gì, chưa kiểm tra gì. Bài thử đạt chưa có nghĩa là hình chọn đúng.
-7. Trước **mọi** lần dựng, kể cả bản thử: soát mục "Soát trước mỗi lần dựng" trong LOI-DA-GAP.md và cập nhật cả ba sổ. Người dùng đồng ý mới dựng bản chính thức từ `main`.
+4. Cách chọn cảnh mới phải tự thử trước, nhiều phương án trên cùng dữ liệu, theo [scripts/thu-thuat-toan/DOC.md](scripts/thu-thuat-toan/DOC.md): tìm vì sao tăng giảm, tối ưu tiếp, đủ thuyết phục mới đề nghị người dùng cài. Mục tiêu trên 70 % dùng ngay, cả số đoạn lẫn số giây.
+5. Đo xong bản này trên bài thật mới làm bản sau. Mốc so là bản 28: 61 % đoạn dùng được ngay. Kém hơn thì bàn với người dùng việc quay lại.
+6. Lỗi đã sửa phải có bài kiểm tra tự động, hoặc ghi rõ vì sao không có. Không bỏ hay nới bài kiểm tra để cho đạt.
+7. Báo thật: đã kiểm tra gì, chưa kiểm tra gì. Bài thử đạt chưa có nghĩa là hình chọn đúng.
+8. Trước **mọi** lần dựng, kể cả bản thử: soát mục "Soát trước mỗi lần dựng" trong LOI-DA-GAP.md và cập nhật cả ba sổ. Người dùng đồng ý mới dựng bản chính thức từ `main`.
 
 GitHub tự chặn: kiểm tra mã hỏng hoặc sổ thiếu thì không ra file cài (`.github/workflows/kiem-tra.yml`). Soát sổ trước ở máy: `python3 scripts/ci/soat_so.py`.
 

@@ -433,6 +433,32 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
 - [ ] (Đề xuất, chờ người dùng chốt) Cảnh model việc thường loại mà còn lưỡng lự thì cho model việc khó xem lại: `checked` nay chỉ xem lại cảnh được cho qua. Kết quả thi: kimi loại
       nhầm 5 trong 10 cảnh đúng, gpt-6-sol 2. Đo trên bài thật trước, vì tốn thêm token
 
+## Thử thuật toán không cần cài app (người dùng chốt 02/01/2027)
+
+Mục tiêu trên 70 % dùng ngay, cả số đoạn lẫn số giây; chính xác, nhanh, ít token. Cách làm và cách đọc số: [DOC.md](../scripts/thu-thuat-toan/DOC.md).
+
+- [x] Hàm chia cảnh tách riêng (`auto/dealing.rs`), app và bộ thử dùng chung. Cách chọn của app không đổi.
+- [x] App ghi mọi ứng viên, kể cả cái bị loại và lý do (`auto/record.rs`, thư mục `ban-ghi`).
+- [x] So nhiều cách một lệnh, tính cả số đoạn và số giây; trang chấm giấu tên; nhãn dùng lại.
+- [ ] **Có bản ghi thật đầu tiên**: cần một lần chạy bài thật bằng bản có phần ghi. Chưa có thì mọi số dưới đây chỉ để định hướng.
+- [ ] Giữ riêng một bài chưa từng xem để đo lần cuối.
+- [ ] Ảnh đầu, giữa, cuối của từng cảnh cắt: nay chỉ ghi tên tệp cắt, ảnh vẫn theo ô "giữ hình đã soát".
+- [ ] Cách `chung` (chọn cho cả bài, hai đoạn biết nhường nhau, cho nối liền, số lượt mỗi video theo độ dài bài) đưa vào app sau khi hơn trên bản ghi thật.
+
+Thấy được khi thử (bài gieo và 4 bài dựng tay, **không phải điểm của app**):
+
+| Thay đổi | 4 bài dựng tay: giây dùng ngay (trần 56 %) | Bài gieo, ba mức khó | Kết luận |
+|---|---|---|---|
+| Như app | 45,3 % | mốc | |
+| Cho hai khúc của một video nối liền, bỏ chừa 4 giây | 48,3 % | +1 đến +4 điểm | Giữ |
+| Cho một video dùng nhiều lượt hơn ở bài dài | 49,9 % | 0 đến +1 | Giữ, đi cùng nối liền |
+| Một khúc dài tới 40 giây | 46,8 % | -2 đến -3 điểm giây | Bỏ |
+| Chọn chung cả bài, biết nhường nhau (`chung`) | 52,0 % | đoạn +3 đến +8, giây +1 đến +5 | Tốt nhất, chờ bản ghi thật |
+| Bộ chọn GPT 45 | 42,7 % | giây -3 đến -5 điểm | Không lấy |
+
+Việc đáng làm trước, theo mức ảnh hưởng trong bài gieo mức khó như bản 42: nhiều ứng viên đúng hơn (từ 22 lên 40 % ứng viên đúng thì +18 điểm), AI soát đúng hơn
+(+3 đến +9 điểm), rồi mới tới cách chia (+1 đến +3 điểm). Ở bản 42 thật, tấm chữ làm hỏng 31 % thời lượng, hình lệch ý 16 %, chỗ trống 2 %: bản 44 đã nhắm vào tấm chữ.
+
 ## Lỗi chưa sửa xong
 
 - [ ] `Can't write packet with unknown timestamp` khi chép nguyên cảnh YouTube (bản 27: 6 lần). App có đường dự phòng nên cảnh vẫn ra, chỉ chậm hơn. `+igndts`

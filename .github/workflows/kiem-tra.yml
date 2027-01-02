@@ -8,7 +8,7 @@ name: Kiểm tra
 on:
   push:
     branches: ["claude/**"]
-    paths: ["src/**", "scripts/ci/**", ".github/workflows/kiem-tra.yml"]
+    paths: ["src/**", "scripts/ci/**", "scripts/thu-thuat-toan/**", ".github/workflows/kiem-tra.yml"]
   workflow_call:
     inputs:
       ref:
@@ -41,6 +41,9 @@ jobs:
           fetch-depth: 0
       - name: Bài kiểm của phép soát
         run: python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+      # Cần rustc, máy của GitHub có sẵn.
+      - name: Bài kiểm của bộ thử thuật toán
+        run: python3 -m unittest discover -s scripts/thu-thuat-toan
       - name: Chữ trong app
         run: python3 scripts/locales.py --check
       - name: Sổ lỗi và sổ tiến độ

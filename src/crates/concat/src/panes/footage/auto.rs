@@ -48,6 +48,11 @@ use concat_host::stock::Item;
 use super::script::{Asker, Find, Papers, ScriptMsg, Sought};
 use super::{AppDirs, Failed, Path, PathBuf, t, tf, the_kit, video_words};
 
+mod dealing;
+mod record;
+
+use dealing::{Held, Rules, often};
+
 /// How many passages go through together: one question to Gemini each.
 const BATCH: usize = 20;
 /// The most videos read for one passage, two at a time.
@@ -105,7 +110,7 @@ const SIGNS: f64 = 0.34;
 /// length, down to this pace.
 pub(super) const SLOWEST: f64 = 0.55;
 /// How far apart two scenes of one video are kept.
-const APART: f64 = 4.0;
+const APART: f64 = Rules::NOW.apart;
 /// How many passages photographs are looked for at once.
 const PICTURED: usize = 8;
 /// How many scenes are held against pictures in one question, and the most
@@ -141,11 +146,10 @@ const WIDTHS: (u32, u32) = (900, 1600);
 /// How many photographs are looked at for a topic.
 const PHOTOS: usize = 15;
 /// What a scene is worth that nothing else need be looked for.
-const PLENTY: i32 = 74;
-/// How long one stretch of a video stays up where nothing asks for less,
-/// and at the most; and how long one is good for that nobody watched.
-const STRETCH: f64 = 12.0;
-const LONGEST: f64 = 20.0;
+const PLENTY: i32 = Rules::NOW.plenty;
+/// How long one stretch of a video stays up where nothing asks for less, and
+/// how long one is good for that nobody watched.
+const STRETCH: f64 = Rules::NOW.stretch;
 const UNWATCHED: f64 = 8.0;
 /// How many scenes are cut and looked at together: no more, so that the
 /// first are on the timeline soon.
@@ -200,17 +204,14 @@ const WHOLE: f64 = -1.0;
 /// And how many questions in a row Google may be too busy for.
 const BUSY: usize = 6;
 /// What a film is worth less where one like it is up already.
-const AGAIN: i32 = 25;
+const AGAIN: i32 = Rules::NOW.again;
 /// And a photograph that would be the third picture in a row not to move.
-const THIRD: i32 = 15;
+const THIRD: i32 = Rules::NOW.third;
 /// And one of a video that this passage has turned down, for each time.
 const AFRESH: i32 = 15;
 /// How many scenes a video may have given already for what is left of it to
 /// stand in for a passage it was not found for.
 const LENT: usize = 1;
-/// How many scenes a video may give of which nobody says that they are the
-/// very thing.
-const LIKE: usize = 2;
 /// How many passages are to find the same fault in a video for it to be the
 /// video's: one may be wrong about it.
 const WITNESSES: usize = 2;
@@ -801,7 +802,7 @@ impl Offered {
 
     /// Whether it is a library's film of what the one called `title` is of.
     fn like_film(&self, title: &str) -> bool {
-        matches!(&self.shot, Shot::Film(item, _) if alike(&item.title, title))
+        matches!(&self.shot, Shot::Film(item, _) if dealing::alike(&item.title, title))
     }
 
     /// How long it may go on for.
@@ -817,7 +818,31 @@ impl Offered {
     /// What it is worth to be up for `each` seconds: where it is shorter
     /// something else comes into it.
     fn worth_for(&self, each: f64) -> i32 {
-        self.worth - ((each - 0.7 - self.reach()).max(0.0) * 4.0) as i32
+        dealing::worth_for(&Rules::NOW, self.worth, self.reach(), each)
+    }
+
+    fn kind(&self) -> dealing::Kind {
+        match &self.shot {
+            Shot::Tube(chosen) if chosen.still() => dealing::Kind::Still,
+            Shot::Tube(_) => dealing::Kind::Video,
+            Shot::Film(..) => dealing::Kind::Film,
+        }
+    }
+
+    /// As it is dealt out.
+    fn clip(&self) -> dealing::Clip {
+        let (id, at) = self.place();
+        dealing::Clip {
+            id: id.to_owned(),
+            at,
+            reach: self.reach(),
+            worth: self.worth,
+            kind: self.kind(),
+            title: match &self.shot {
+                Shot::Film(item, _) => item.title.clone(),
+                Shot::Tube(_) => String::new(),
+            },
+        }
     }
 
     /// Whose it is, and where in it.
@@ -829,30 +854,10 @@ impl Offered {
     }
 }
 
-/// Whether two films of a library are of one thing, by what they are
-/// labelled: the same keyboard typed on twice is seen to be.
-fn alike(one: &str, other: &str) -> bool {
-    let labels = |title: &str| -> HashSet<String> {
-        (title.to_lowercase().split(|c: char| !c.is_alphanumeric()))
-            .filter(|word| word.chars().count() > 2)
-            .map(str::to_owned)
-            .collect()
-    };
-    let (one, other) = (labels(one), labels(other));
-    let least = one.len().min(other.len());
-    least >= 2 && one.intersection(&other).count() * 2 > least
-}
-
-type Held = HashMap<String, Vec<(f64, f64)>>;
 type Used = Mutex<Held>;
 
 fn lock(used: &Used) -> MutexGuard<'_, Held> {
     used.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Whether another piece of video `id` is one more than `most`.
-fn often(held: &Held, id: &str, most: usize) -> bool {
-    held.get(id).map_or(0, Vec::len) >= most
 }
 
 /// Takes back that `at` in video `id` was taken.
@@ -865,9 +870,8 @@ fn released(held: &mut Held, id: &str, at: f64) {
 }
 
 /// Whether nothing of `each` seconds from there was taken before.
-fn free(held: &Held, (id, at): (&str, f64), each: f64) -> bool {
-    (held.get(id).into_iter().flatten())
-        .all(|(from, to)| at >= to + APART || at + each + APART <= *from)
+fn free(held: &Held, place: (&str, f64), each: f64) -> bool {
+    dealing::free(&Rules::NOW, held, place, each)
 }
 
 impl Topic {
@@ -1114,6 +1118,16 @@ fn by_sight(
     let _told = Told(asker.times.clone());
     described(asker, about, &mut tasks);
     halted(asker)?;
+    let _record = record::begin(
+        &asker.dirs.data.join("ban-ghi"),
+        about,
+        &tasks,
+        serde_json::json!({
+            "chuyen": asker.story, "gemini_xem_phim": !asker.gemini.iter().all(gemini::Key::is_relayed),
+            "kenh": asker.channels, "anh": asker.stills, "tat_ca_giay": asker.told,
+            "chi_hon": asker.better,
+        }),
+    );
     let whole: f64 = tasks.iter().map(|task| task.sought.seconds).sum();
     // The same search is made once, whoever asks.
     let searched = Mutex::new(HashMap::new());
@@ -3007,6 +3021,7 @@ impl Sieve<'_> {
                 task.id
             );
         }
+        record::settled(task, &settled);
         let mut now = Came::default();
         now.add(task.sought.seconds, &settled);
         if !matches!(settled, Settled::Nothing) {
@@ -3996,6 +4011,10 @@ impl Sieve<'_> {
         }
         self.doing(tf("footage.doLook", &[&few.len(), &shown.len()]));
         let scenes: Vec<gemini::Needed> = few.iter().map(|one| needed(&one.task)).collect();
+        record::shown(
+            &few.iter().map(|one| one.task.id).collect::<Vec<_>>(),
+            &sources,
+        );
         let fits = gemini::seen(&asker.gemini, self.brief(), &scenes, &shown, &asker.stop);
         halted(asker)?;
         let fits = match fits {
@@ -4511,6 +4530,12 @@ impl Sieve<'_> {
             }
             let needed: Vec<gemini::Needed> =
                 (few.iter()).map(|nth| needed(&scenes[*nth].task)).collect();
+            record::shown(
+                &few.iter()
+                    .map(|nth| scenes[*nth].task.id)
+                    .collect::<Vec<_>>(),
+                &sources,
+            );
             let found = gemini::seen(&asker.gemini, self.brief(), &needed, &shown, &asker.stop);
             halted(asker)?;
             let found = match found {
@@ -4846,6 +4871,10 @@ impl Sieve<'_> {
                     Ok(found) => {
                         self.turned.store(0, Ordering::Relaxed);
                         self.busy.store(0, Ordering::Relaxed);
+                        record::shown(
+                            &scenes.iter().map(|one| one.task.id).collect::<Vec<_>>(),
+                            &lot.iter().cloned().map(Source::Tube).collect::<Vec<_>>(),
+                        );
                         for (nth, one) in lot.iter().enumerate() {
                             let all = found.iter().flatten().filter(|one| one.film == nth);
                             remember(self.reader.dirs, &one.details.video.id, all);
@@ -5368,6 +5397,10 @@ impl Sieve<'_> {
             return Ok(vec![Vec::new(); scenes.len()]);
         }
         let needed: Vec<gemini::Needed> = scenes.iter().map(|one| needed(&one.task)).collect();
+        record::shown(
+            &scenes.iter().map(|one| one.task.id).collect::<Vec<_>>(),
+            &sources,
+        );
         let found = gemini::seen(&asker.gemini, self.brief(), &needed, &shown, &asker.stop);
         halted(asker)?;
         let found = match found {
@@ -5623,6 +5656,10 @@ impl Sieve<'_> {
         let mut offered: Vec<Vec<Offered>> = vec![Vec::new(); few.len()];
         self.doing(tf("footage.doLook", &[&few.len(), &shown.len()]));
         let needed: Vec<gemini::Needed> = few.iter().map(|one| needed(&one.task)).collect();
+        record::shown(
+            &few.iter().map(|one| one.task.id).collect::<Vec<_>>(),
+            &sources,
+        );
         let found = gemini::seen(&asker.gemini, self.brief(), &needed, &shown, &asker.stop);
         halted(asker)?;
         match found {
@@ -5924,6 +5961,7 @@ impl Sieve<'_> {
                                 if fresh {
                                     super::forget_cut(&path);
                                 }
+                                record::dropped(task, &few[*nth].offered[*at], "khung hẹp");
                                 reasons.insert((*nth, *at), clock::Why::Spoilt);
                                 turned.insert((*nth, *at));
                                 continue;
@@ -5957,6 +5995,7 @@ impl Sieve<'_> {
                                     );
                                     reasons.insert((*nth, *at), clock::Why::Double);
                                     self.double(task.id, &one.offered[*at].shot, place);
+                                    record::dropped(task, &one.offered[*at], "trùng hình");
                                     if fresh {
                                         super::forget_cut(&path);
                                     }
@@ -5984,6 +6023,8 @@ impl Sieve<'_> {
                             }
                         }
                         Err(Some(why)) => {
+                            let one = &few[*nth];
+                            record::dropped(&one.open.task, &one.offered[*at], "không cắt được");
                             log::info!(
                                 "footage: passage {}: {} would not be cut: {why}",
                                 few[*nth].open.task.id,
@@ -6158,6 +6199,16 @@ impl Sieve<'_> {
                             one.offered[place.1].place().0,
                             if said.ok { "will do" } else { "will not do" },
                             said.seen
+                        );
+                        record::judged(
+                            &one.open.task,
+                            &one.offered[place.1],
+                            (work.iter())
+                                .find(|(nth, at, ..)| (*nth, *at) == *place)
+                                .map_or(0.0, |(.., span)| span.1 - span.0),
+                            &said,
+                            reasons.get(place).map(|why| why.told()),
+                            path,
                         );
                         // A favourite channel's film with another house's mark
                         // on it may be claimed by that one.
@@ -6677,6 +6728,7 @@ impl Sieve<'_> {
                 (self.tell)(found);
             }
         }
+        record::searched(&topic.scenes, &videos);
         topic.videos = videos;
         Ok(())
     }
@@ -6992,11 +7044,13 @@ fn drawn_here(card: Card, title: String, whose: &str, page: &str) -> Details {
 /// Whether each scene has all it is to be shown by, and one more to fall
 /// back on.
 fn served(scenes: &[Open], offered: &[Vec<Offered>]) -> bool {
-    scenes.iter().zip(offered).all(|(one, offered)| {
-        let each = one.task.each();
-        let good = offered.iter().filter(|one| one.worth_for(each) >= PLENTY);
-        good.count() > one.task.shots
-    })
+    let scenes: Vec<(f64, usize)> = (scenes.iter())
+        .map(|one| (one.task.each(), one.task.shots))
+        .collect();
+    let offered: Vec<Vec<(i32, f64)>> = (offered.iter())
+        .map(|offered| offered.iter().map(|one| (one.worth, one.reach())).collect())
+        .collect();
+    dealing::served(&Rules::NOW, &scenes, &offered)
 }
 
 /// Where what was seen in a video is kept for another time.
@@ -7079,49 +7133,25 @@ fn windows(open: &Open, stretch: &gemini::Stretch, seen: &Arc<Seen>, slowly: boo
     } else {
         stretch.to
     };
-    // A second is as near as it is told: what was before may still be up.
-    let mut at = if stretch.from > 0.5 {
-        stretch.from + 0.8
-    } else {
-        stretch.from
-    };
-    let each = open.task.each();
     let source = Source::Tube(Arc::clone(seen));
-    let mut found = Vec::new();
-    while found.len() < 4 && to - at >= 3.0 && (found.is_empty() || to - at >= each * 0.7) {
-        let spot = Spot {
-            at,
-            until: to,
-            slow: slowly && stretch.calm,
-        };
-        match weigh(open, &stretch.fit, &source, Some(spot)) {
-            Some(one) => found.push(one),
-            None => break,
-        }
-        at += each + APART + 0.5;
-    }
-    found
+    (dealing::moments(&Rules::NOW, (stretch.from, to), open.task.each()).into_iter())
+        .map_while(|at| {
+            let spot = Spot {
+                at,
+                until: to,
+                slow: slowly && stretch.calm,
+            };
+            weigh(open, &stretch.fit, &source, Some(spot))
+        })
+        .collect()
 }
 
-/// How many pieces a passage is shown in, by what there is for it: as many
-/// as leave each some ten seconds, one where one will do for all of it, or
-/// more where they are short.
+/// How many pieces a passage is shown in, by what there is for it.
 fn pieces(task: &Task, offered: &[Offered]) -> usize {
-    let seconds = task.sought.seconds;
-    let usual = (seconds / STRETCH).ceil().clamp(1.0, 4.0) as usize;
-    let least = (seconds / LONGEST).ceil().clamp(1.0, 4.0) as usize;
-    let enough = |count: &usize| {
-        let each = seconds / *count as f64;
-        let long = (offered.iter()).filter(|one| {
-            one.reach() >= each - 0.7 && (*count == 1 || matches!(one.shot, Shot::Tube(_)))
-        });
-        long.count() >= *count
-    };
-    std::iter::once(usual)
-        .chain((least..usual).rev())
-        .chain(usual + 1..=4)
-        .find(enough)
-        .unwrap_or(usual)
+    let long: Vec<(f64, dealing::Kind)> = (offered.iter())
+        .map(|one| (one.reach(), one.kind()))
+        .collect();
+    dealing::pieces(&Rules::NOW, task.sought.seconds, &long)
 }
 
 impl Topic {
@@ -7562,9 +7592,28 @@ fn is_wrong(wrong: &[(i32, String, f64)], id: i32, (video, at): (&str, f64)) -> 
 /// video is called; it is to be filmed, and nobody presenting; and it
 /// is to be sharp, which was seen to when it was read.
 fn weigh(open: &Open, fit: &gemini::Fit, source: &Source, spot: Option<Spot>) -> Option<Offered> {
+    let came = weighed(open, fit, source, spot);
+    record::weighed(open, fit, source, spot, &came);
+    came.ok()
+}
+
+/// [`weigh`], or why it may not.
+fn weighed(
+    open: &Open,
+    fit: &gemini::Fit,
+    source: &Source,
+    spot: Option<Spot>,
+) -> Result<Offered, &'static str> {
+    const LOST: &str = "không có khung đó";
     let task = &open.task;
-    if !fit.clean || fit.fit < FITS || !fit.right {
-        return None;
+    if !fit.right {
+        return Err("sai người, việc hay nơi");
+    }
+    if !fit.clean {
+        return Err("không sạch");
+    }
+    if fit.fit < FITS {
+        return Err("điểm thấp");
     }
     // Another time of the same thing is another thing.
     let other = |told: &str| {
@@ -7586,14 +7635,14 @@ fn weigh(open: &Open, fit: &gemini::Fit, source: &Source, spot: Option<Spot>) ->
     let mut known = true;
     let shot = match source {
         Source::Films(items) => {
-            let item = items.get(fit.frame)?;
+            let item = items.get(fit.frame).ok_or(LOST)?;
             // Nobody in a library's film has a name, and nothing in it is what
             // happened.
             if task.sort == Sort::Event
                 || !task.who.trim().is_empty() && !task.common
                 || !nations(&item.title)
             {
-                return None;
+                return Err("phim kho không thay được");
             }
             // Free for anyone to use: first where only the kind matters.
             worth += if open.near == Near::Kind { 8 } else { 0 };
@@ -7603,9 +7652,15 @@ fn weigh(open: &Open, fit: &gemini::Fit, source: &Source, spot: Option<Spot>) ->
             )
         }
         Source::Stills(items) => {
-            let (item, size) = items.get(fit.frame)?;
-            if !fit.right || size.0 < WIDTHS.0 || !nations(&item.title) || other(&item.title) {
-                return None;
+            let (item, size) = items.get(fit.frame).ok_or(LOST)?;
+            if size.0 < WIDTHS.0 {
+                return Err("ảnh nhỏ");
+            }
+            if !nations(&item.title) {
+                return Err("sai nước");
+            }
+            if other(&item.title) {
+                return Err("khác lần");
             }
             let press = item.source == concat_host::stock::Source::Press;
             why = if press {
@@ -7638,7 +7693,7 @@ fn weigh(open: &Open, fit: &gemini::Fit, source: &Source, spot: Option<Spot>) ->
                 Near::Kind => why = format!("{why} · {}", t("footage.fitKind")),
             }
             Shot::Tube(Chosen {
-                details: Arc::new(photograph(item)?),
+                details: Arc::new(photograph(item).ok_or(LOST)?),
                 at: 0.0,
                 until: 0.0,
                 sure: fit.fit >= SURELY && known && open.near == Near::Same,
@@ -7648,7 +7703,10 @@ fn weigh(open: &Open, fit: &gemini::Fit, source: &Source, spot: Option<Spot>) ->
         Source::Tube(seen) => {
             let (at, until) = match spot {
                 Some(spot) => (spot.at, spot.until),
-                None => (*seen.sheet.as_ref()?.moments.get(fit.frame)?, 0.0),
+                None => {
+                    let sheet = seen.sheet.as_ref().ok_or(LOST)?;
+                    (*sheet.moments.get(fit.frame).ok_or(LOST)?, 0.0)
+                }
             };
             let video = &seen.details.video;
             let around: Vec<String> = seen.said.iter().map(|said| said.around(at)).collect();
@@ -7658,8 +7716,11 @@ fn weigh(open: &Open, fit: &gemini::Fit, source: &Source, spot: Option<Spot>) ->
                 seen.details.about,
                 around.join(" ")
             );
-            if !nations(&told) || other(&called(&seen.details)) {
-                return None;
+            if !nations(&told) {
+                return Err("sai nước");
+            }
+            if other(&called(&seen.details)) {
+                return Err("khác lần");
             }
             let heard = (seen.said.iter()).find_map(|said| said.speaks(&task.who, at, 30.0));
             let named = || {
@@ -7705,22 +7766,14 @@ fn weigh(open: &Open, fit: &gemini::Fit, source: &Source, spot: Option<Spot>) ->
             })
         }
     };
-    Some(Offered {
+    Ok(Offered {
         shot,
         worth,
         what: fit.what.clone(),
     })
 }
 
-/// What each scene is given, by its places in what it was `offered`: dealt
-/// out for all of them together. The one that stands to lose most by
-/// waiting chooses first, a video used before is worth less each time, and
-/// less still beside the scene it was used in. What is given is noted in
-/// `used`.
-///
-/// Photographs are for `left` seconds in all, the last of them for a little
-/// more where that is what it takes: one is not left up for two. And rather
-/// one than two in a row.
+/// What each scene is given, as [`dealing::dealt`] has it.
 fn dealt(
     scenes: &[Open],
     offered: &[Vec<Offered>],
@@ -7728,119 +7781,22 @@ fn dealt(
     left: &mut f64,
     often_at: usize,
 ) -> Vec<Vec<usize>> {
-    let mut given: Vec<Vec<usize>> = vec![Vec::new(); scenes.len()];
-    let most = scenes.iter().map(|one| one.task.shots.max(1)).max();
-    for turn in 0..most.unwrap_or(0) {
-        let mut waiting: Vec<usize> = (0..scenes.len())
-            .filter(|nth| turn < scenes[*nth].task.shots.max(1))
-            // Another scene only for one that has its first.
-            .filter(|nth| given[*nth].len() == turn)
-            .collect();
-        while !waiting.is_empty() {
-            let room = *left;
-            // What is only like it is not all over the place.
-            let most_of = |nth: usize| match scenes[nth].near {
-                Near::Same => often_at,
-                Near::Akin | Near::Kind => often_at.min(LIKE),
-            };
-            let ranked = |nth: usize| -> Vec<(i32, usize)> {
-                let each = scenes[nth].task.each();
-                let beside = |id: &str| {
-                    [nth.checked_sub(1), Some(nth + 1)]
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|other| Some((other, given.get(other)?)))
-                        .any(|(other, held)| {
-                            held.iter().any(|at| offered[other][*at].place().0 == id)
-                        })
-                };
-                let mut found: Vec<(i32, usize)> = (offered[nth].iter().enumerate())
-                    .filter(|(at, one)| {
-                        !given[nth].contains(at)
-                            && free(used, one.place(), each)
-                            && !often(used, one.place().0, most_of(nth))
-                            && one.reach() >= each * 0.5
-                            && (!one.still() || room > 0.5)
-                            // Found for another passage and named for this
-                            // one: for the first minute it is none at all.
-                            && !(scenes[nth].task.moves && one.still())
-                    })
-                    .map(|(at, one)| {
-                        let id = one.place().0;
-                        let before = used.get(id).map_or(0, Vec::len) as i32;
-                        let mut worth = one.worth_for(each) - before * 4;
-                        if beside(id) {
-                            worth -= 4;
-                        }
-                        let again = (given.iter().zip(offered)).any(|(held, offered)| {
-                            held.iter().any(|at| match &offered[*at].shot {
-                                Shot::Film(item, _) => one.like_film(&item.title),
-                                Shot::Tube(_) => false,
-                            })
-                        });
-                        if again {
-                            worth -= AGAIN;
-                        }
-                        let stills = given[nth].iter().filter(|at| offered[nth][**at].still());
-                        if one.still() {
-                            worth -= 9 * stills.count() as i32;
-                            // Nor a third in a row over passages.
-                            let is = |by: isize| {
-                                (nth.checked_add_signed(by))
-                                    .filter(|other| {
-                                        (scenes.get(*other)).is_some_and(|other| {
-                                            other.task.id == scenes[nth].task.id + by as i32
-                                        })
-                                    })
-                                    .is_some_and(|other| {
-                                        !given[other].is_empty()
-                                            && (given[other].iter())
-                                                .all(|at| offered[other][*at].still())
-                                    })
-                            };
-                            if is(-1) && is(-2) || is(-1) && is(1) || is(1) && is(2) {
-                                worth -= THIRD;
-                            }
-                        }
-                        // One story from one video hangs together.
-                        if given[nth]
-                            .iter()
-                            .any(|at| offered[nth][*at].place().0 == id)
-                        {
-                            worth += 8;
-                        }
-                        (worth, at)
-                    })
-                    .collect();
-                found.sort_by_key(|(worth, at)| (std::cmp::Reverse(*worth), *at));
-                found
-            };
-            let next = (waiting.iter().enumerate())
-                .map(|(place, nth)| {
-                    let found = ranked(*nth);
-                    let first = found.first().copied();
-                    let lose = match (first, found.get(1)) {
-                        (Some(first), Some(second)) => first.0 - second.0,
-                        (Some(_), None) => 1000,
-                        (None, _) => 2000,
-                    };
-                    (lose, std::cmp::Reverse(place), first)
-                })
-                .max_by_key(|(lose, place, _)| (*lose, *place));
-            let Some((_, std::cmp::Reverse(place), first)) = next else {
-                break;
-            };
-            let nth = waiting.remove(place);
-            if let Some((_, at)) = first {
-                let (id, from) = offered[nth][at].place();
-                let each = scenes[nth].task.each();
-                (used.entry(id.to_owned()).or_default()).push((from, from + each));
-                if offered[nth][at].still() {
-                    *left -= each;
-                }
-                given[nth].push(at);
-            }
-        }
+    let wanted: Vec<dealing::Scene> = (scenes.iter())
+        .map(|one| dealing::Scene {
+            id: one.task.id,
+            seconds: one.task.sought.seconds,
+            shots: one.task.shots,
+            same: one.near == Near::Same,
+            moves: one.task.moves,
+        })
+        .collect();
+    let clips: Vec<Vec<dealing::Clip>> = (offered.iter())
+        .map(|offered| offered.iter().map(Offered::clip).collect())
+        .collect();
+    let before = record::is_on().then(|| (used.clone(), *left));
+    let given = dealing::dealt(&Rules::NOW, &wanted, &clips, used, left, often_at);
+    if let Some(before) = before {
+        record::dealt(&wanted, &clips, &before, often_at, &given);
     }
     given
 }
@@ -8091,6 +8047,7 @@ fn place(
 
 #[cfg(test)]
 mod tests {
+    use super::dealing::alike;
     use super::*;
 
     #[test]

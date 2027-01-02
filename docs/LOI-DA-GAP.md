@@ -466,6 +466,10 @@ Người chấm là chat khác, đọc nhật ký và xem video. Lần đầu ch
 
 - (Bản 35 đến 37) Bản 36 và 37 dựng xong mà sổ tiến độ vẫn dừng ở bản 35; bản 37 gộp bốn việc, sửa 37 tệp, không ghi dòng nào vào sổ. Vì sao: danh sách soát chỉ buộc khi đẩy lên
   `main`, mà bản thử dựng từ nhánh; GitHub cũng không chạy kiểm tra mã. Nay `kiem-tra.yml` chạy ở mọi lần dựng, hỏng thì không có file cài. Kiểm tra: `scripts/ci/test_soat_so.py`.
+- (02/01/2027) Từ bản 31 đến 44 mỗi ý tưởng chọn cảnh phải dựng app rồi người dùng chạy 25 phút mới biết hơn hay kém; cảnh bị loại không được giữ nên không thử lại được.
+  Nay app ghi hết vào `ban-ghi`, thử lại bằng `scripts/thu-thuat-toan`. Lúc dựng bộ thử gặp bốn bẫy làm số đẹp giả: cắt khúc dựng tay lùi thêm 0,8 giây như lời AI;
+  bài gieo dễ hơn thật (45 % cảnh bị loại, bản 42 thật là 83 %); tính luôn phần kéo quá khúc đúng; lấy bài mỗi đoạn một ứng viên làm độ chính xác.
+  Kiểm tra: `scripts/thu-thuat-toan/test_thu.py`.
 - Chat mới mở từ `main` tưởng bản mới nhất là 31, trong khi nhánh `claude/ban-21` đã tới 36. Phải xem nhánh mới nhất trước khi nói đang ở bản nào.
 - Phần ghi chú của một kho khác lẫn vào sổ, nói kho này riêng tư trong khi nó công khai. Chép sổ giữa hai kho thì đọc lại từng dòng.
 

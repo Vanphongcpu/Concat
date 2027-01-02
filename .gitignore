@@ -61,3 +61,7 @@ desktop.ini
 
 # Audits are working notes for whoever runs them, not part of the source
 audit/
+
+# Recorded runs, narrations and marks the ways to choose scenes are tried on:
+# the user's own, and this repository is public.
+/kho-thu/
