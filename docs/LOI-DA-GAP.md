@@ -14,7 +14,8 @@ Soát xong thì ghi một đoạn "Bản N (ngày/tháng/năm): ..." ngay dướ
 Bản 44 (02/01/2027): kiểm tra mã đạt hết trên GitHub (phần lõi và phần app). Bài thử thường với mã cuối đạt 224 mục, hỏng đúng một mục tải TinyASR vì máy dựng cắt mạng; chạy riêng có mạng thì TinyASR đạt cả hai kiểu.
 Bài dài đạt hết: 62/62 đoạn có cảnh, 35 phút, 48 nền chữ mượn từ cảnh của bài đều rõ, không nền mờ hay trống (tấm chữ 42,5 % vì kho giả ít hình). Đã mở ảnh tấm chữ ra xem: nhận ra được hình, đọc được chữ.
 Nền tấm con số bị khâu vẽ làm nhòe được thấy nhờ mở ảnh ra xem, không phải nhờ bài thử. Dựng app chồng lên ba lượt thử thì hết bộ nhớ: chờ thử xong mới dựng.
-**Chưa thử**: AI và YouTube thật. Bài thử thường có tích không có chỗ nào cần "video thay tấm chữ", nên phần đó mới có bài kiểm tra mã. Nền chữ là hình của đoạn khác nên có thể không khớp câu đang đọc.
+Dựng và cài trên máy Windows của GitHub: bài thử đạt hết. Bài dài có tích, chạy riêng bằng dịch vụ giả: 40/40 đoạn có cảnh, 16 nền chữ đều rõ, video thay tấm chữ ở 3 trong 10 chỗ.
+**Chưa thử**: AI và YouTube thật. Nền chữ là hình của đoạn khác nên có thể không khớp câu đang đọc.
 
 Bản 43 (02/01/2027): nấc 1, chỉ lập bảng, không đổi cách chọn hình. Kiểm tra mã đạt hết (424 phần lõi, 369 phần app).
 Bài thử bấm nút thật (`thu_app.py --needs`) đạt hết: bảng đủ mọi câu, câu có con số mà AI xếp tự do thì máy đổi lại, từ khóa của bảng tách sẵn không lẫn vào, không tìm và không cắt gì, bảng tự mở trong trình duyệt.

@@ -19,7 +19,7 @@ class Chia(unittest.TestCase):
     def test_moi_cach_khong_chong_va_khong_keo_anh_qua_muoi_giay(self):
         ca = bai((8, [hinh("a", 0, 30), hinh("b", 0, 12, 80)]), (12, [hinh("a", 0, 30)]),
                  (18, [hinh("x", 0, 0, 95, "anh")]), (10, [hinh("a", 0, 30, 85), hinh("c", 5, 40, 60)]))
-        for cach in ("doi-cho", "chung"):
+        for cach in ("doi-cho", "chung", "chung-ky"):
             chon = thu.chia(cach, [ca])[0]
             diem = thu.cham_ca(ca, chon, {})
             self.assertEqual(diem["trung"], 0, cach)
@@ -28,8 +28,9 @@ class Chia(unittest.TestCase):
 
     def test_nhuong_canh_hiem_cho_cau_can_no(self):
         ca = bai((8, [hinh("buc", 0, 12, 98), hinh("phong", 0, 8, 85)]), (12, [hinh("buc", 0, 12, 98)]))
-        chon = thu.chia("chung", [ca])[0]
-        self.assertEqual([chon[1][0][0], chon[2][0][0]], [1, 0])
+        for cach in ("chung", "chung-ky"):
+            chon = thu.chia(cach, [ca])[0]
+            self.assertEqual([chon[1][0][0], chon[2][0][0]], [1, 0])
 
     def test_hai_khuc_sat_nhau_cua_mot_video_duoc_dung(self):
         ca = bai((10, [hinh("a", 0, 20)]), (10, [hinh("a", 0, 20)]))

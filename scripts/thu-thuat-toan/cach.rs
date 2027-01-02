@@ -38,6 +38,8 @@ pub struct Case {
 /// A piece given: which of its stretches, and from when.
 pub type Piece = (usize, f64);
 
+/// What a cut more is to be worth: some two seconds of what it shows.
+const CUT: f64 = 150.0;
 const UNWATCHED: f64 = 8.0;
 const STILL: f64 = 9.0;
 const STILL_MOST: f64 = 10.0;
@@ -50,7 +52,7 @@ pub const ALL: [&str; 9] = [
     "noi-nhieu",
     "doi-cho",
     "chung",
-    "chung-dai",
+    "chung-ky",
     "gpt45",
 ];
 
@@ -72,7 +74,6 @@ pub fn deal(way: &str, case: &Case) -> Option<Vec<Vec<Piece>>> {
         stretch: 20.0,
         ..now
     };
-    let both = Rules { apart: 0.0, ..long };
     Some(match way {
         "app" => as_the_app(&now, case, false, case.often),
         "noi" => as_the_app(&touch, case, false, case.often),
@@ -80,9 +81,11 @@ pub fn deal(way: &str, case: &Case) -> Option<Vec<Vec<Piece>>> {
         "nhieu-lan" => as_the_app(&now, case, false, often(case)),
         "noi-nhieu" => as_the_app(&touch, case, false, often(case)),
         // The app's rules, and only who gives way to whom is new.
-        "doi-cho" => together(&now, case, case.often),
-        "chung" => together(&touch, case, often(case)),
-        "chung-dai" => together(&both, case, often(case)),
+        "doi-cho" => together(&now, case, case.often, 0.0),
+        "chung" => together(&touch, case, often(case), 0.0),
+        // And what is just let through is worth next to nothing: a model turns
+        // most of that down, or lets what is wrong by.
+        "chung-ky" => together(&touch, case, often(case), 45.0),
         "gpt45" => as_gpt45(case),
         _ => return None,
     })
@@ -205,9 +208,15 @@ struct Table<'a> {
     case: &'a Case,
     often: usize,
     given: Vec<Vec<Piece>>,
+    /// What a stretch is worth that is as good as none, of a hundred.
+    least: f64,
 }
 
 impl Table<'_> {
+    fn value(&self, stretch: &Stretch) -> f64 {
+        ((f64::from(stretch.worth) - self.least) * 100.0 / (100.0 - self.least)).max(3.0)
+    }
+
     /// The moments taken but for those of passage `but`.
     fn taken(&self, id: &str, but: usize) -> Vec<(f64, f64)> {
         let mut found = self.case.used.get(id).cloned().unwrap_or_default();
@@ -312,7 +321,7 @@ impl Table<'_> {
                     let (from, reach) = self.place(stretch, each, &taken[at])?;
                     // What is not right is worth nothing, and takes from what is.
                     let right = reach.min(each);
-                    let worth = right * f64::from(stretch.worth)
+                    let worth = right * self.value(stretch)
                         - (each - right) * 60.0
                         - (each - self.rules.longest).max(0.0) * 40.0;
                     (worth > 0.0).then_some((worth, at, from))
@@ -336,8 +345,7 @@ impl Table<'_> {
                     break;
                 }
             }
-            // A cut more is to be worth it: some two seconds of what it shows.
-            worth -= 150.0 * (shots - 1) as f64;
+            worth -= CUT * (shots - 1) as f64;
             if given.len() == shots && worth > found.0 {
                 found = (worth, given);
             }
@@ -358,24 +366,25 @@ impl Table<'_> {
                     _ => UNWATCHED,
                 };
                 let right = reach.min(each);
-                right * f64::from(stretch.worth)
+                right * self.value(stretch)
                     - (each - right) * 60.0
                     - (each - self.rules.longest).max(0.0) * 40.0
             })
             .sum();
-        all - 150.0 * given.len().saturating_sub(1) as f64
+        all - CUT * given.len().saturating_sub(1) as f64
     }
 }
 
 /// All passages at once: the one with the least to choose among first, and then
 /// each gives way to another where both together are worth more for it.
-fn together(rules: &Rules, case: &Case, often: usize) -> Vec<Vec<Piece>> {
+fn together(rules: &Rules, case: &Case, often: usize, least: f64) -> Vec<Vec<Piece>> {
     let count = case.wanted.len();
     let mut table = Table {
         rules,
         case,
         often,
         given: vec![Vec::new(); count],
+        least,
     };
     let mut order: Vec<usize> = (0..count).collect();
     order.sort_by_key(|nth| (case.wanted[*nth].all.len(), *nth));
