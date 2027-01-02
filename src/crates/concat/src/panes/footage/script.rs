@@ -43,14 +43,6 @@ pub enum ScriptMsg {
     SplitStop,
     /// Gemini's answer, and the asking it is to.
     Cut(u64, gemini::Split),
-    /// What each sentence needs written down in a page to read, or that
-    /// stopped: nothing is looked for yet.
-    Needs,
-    /// That it is known, asked with that stop.
-    NeedsTold(
-        Arc<AtomicBool>,
-        Result<gemini::needs::Table, gemini::Trouble>,
-    ),
     /// What YouTube is searched in: a place in [`TONGUES`].
     TonguePicked(i32),
     ChannelAdded(String),
@@ -570,8 +562,6 @@ pub struct Script {
     /// Gemini being asked: which asking, and its stop.
     cut: u64,
     cutting: Option<Arc<AtomicBool>>,
-    /// What each sentence needs being asked, and its stop.
-    needing: Option<Arc<AtomicBool>>,
     /// Who cut the passages, and why not Gemini.
     note: String,
     /// The passages are being chosen for: how many are done, of how many.
@@ -770,7 +760,6 @@ impl FootagePane {
             return;
         }
         self.stop_cutting();
-        self.stop_needing();
         self.stop_review();
         self.stop_looking();
         self.stop_laying();
@@ -1098,7 +1087,12 @@ impl FootagePane {
                 {
                     let same = chosen.details.video.id == was
                         && (chosen.at - passage.at).abs() < 0.05
-                        && more.len() == passage.more.len();
+                        && more.len() == passage.more.len()
+                        // One of its later parts may be another.
+                        && (more.iter().zip(&passage.more)).all(|(one, held)| {
+                            one.details.video.id == held.details.video.id
+                                && (one.at - held.at).abs() < 0.05
+                        });
                     passage.note = chosen.why;
                     passage.unsure = !chosen.sure || auto::blurred(&chosen.details.video);
                     passage.spares = spares.into_iter().map(shot).collect();
@@ -1265,16 +1259,6 @@ impl FootagePane {
                 }
             }
             ScriptMsg::SplitStop => self.stop_cutting(),
-            ScriptMsg::Needs if self.script.needing.is_some() => self.stop_needing(),
-            ScriptMsg::Needs => self.needs(studio),
-            ScriptMsg::NeedsTold(stop, told) => {
-                // Of a project closed since, or stopped: to nobody.
-                if !(self.script.needing.as_ref()).is_some_and(|now| Arc::ptr_eq(now, &stop)) {
-                    return;
-                }
-                self.script.needing = None;
-                self.needs_told(told, studio);
-            }
             ScriptMsg::Cut(cut, split) => {
                 if cut != self.script.cut {
                     return;
@@ -1540,81 +1524,6 @@ impl FootagePane {
                 studio.handle(Msg::Footage(FootageMsg::Script(msg)));
             },
         );
-    }
-
-    /// What each sentence is to be shown by, asked and written down: for the
-    /// user to read, while how scenes are chosen stays as it is.
-    fn needs(&mut self, studio: &mut Studio) {
-        let keys = studio.prefs.gemini();
-        let mut text = self.script.text.clone();
-        if script::written(&text) {
-            // What is said alone: the words to look for stand beside it.
-            let said: Vec<String> = (script::passages(&text).into_iter())
-                .map(|passage| passage.text)
-                .collect();
-            text = said.join("\n");
-        }
-        if text.trim().is_empty() {
-            studio.notify(&t("footage.scriptEmpty"), true);
-            return;
-        }
-        if keys.is_empty() {
-            let why = if studio.prefs.ai_keys.is_empty() {
-                t("footage.geminiNoKey")
-            } else {
-                t("footage.keysOff")
-            };
-            studio.notify(&tf("footage.needsNot", &[&why]), true);
-            return;
-        }
-        let stop = Arc::new(AtomicBool::new(false));
-        self.script.needing = Some(Arc::clone(&stop));
-        let held = Arc::clone(&stop);
-        apart(
-            move || {
-                let _patient = concat_host::gap::patient(&held);
-                gemini::needs::needs(&keys, &text, &held)
-            },
-            move |studio, told| {
-                let msg = ScriptMsg::NeedsTold(stop, told);
-                studio.handle(Msg::Footage(FootageMsg::Script(msg)));
-            },
-        );
-    }
-
-    fn stop_needing(&mut self) {
-        if let Some(stop) = self.script.needing.take() {
-            stop.store(true, Ordering::Relaxed);
-        }
-    }
-
-    fn needs_told(
-        &mut self,
-        told: Result<gemini::needs::Table, gemini::Trouble>,
-        studio: &mut Studio,
-    ) {
-        let table = match told {
-            Ok(table) => table,
-            Err(why) => {
-                studio.notify(&tf("footage.needsNot", &[&gemini_words(&why)]), true);
-                return;
-            }
-        };
-        let home = self.script.home.as_ref().map(PathBuf::from);
-        let Some(home) = home.or_else(|| self.dirs.as_ref().map(|dirs| dirs.data.clone())) else {
-            return;
-        };
-        let path = home.join("bang-hinh-can-tim.html");
-        if let Err(error) = std::fs::write(&path, table.page()) {
-            studio.notify(&tf("footage.needsNot", &[&error]), true);
-            return;
-        }
-        let (core, free, _) = table.counted();
-        let at = path.display().to_string();
-        studio.notify(&tf("footage.needsDone", &[&core, &free, &at]), false);
-        if let Err(error) = crate::platform::open_link(&at) {
-            log::warn!("footage: {at} did not open: {error}");
-        }
     }
 
     /// An answer still to come is to nobody.
@@ -2798,7 +2707,6 @@ impl FootagePane {
         page.set_request(script::request(&script.text).into());
         page.set_open_passage(script.open);
         page.set_cutting(script.cutting.is_some());
-        page.set_needing(script.needing.is_some());
         page.set_script_note(script.note.as_str().into());
         page.set_tongue(tongue_of(studio) as i32);
         let channels: Vec<SharedString> = (studio.prefs.footage_channels.iter())
@@ -2877,6 +2785,8 @@ fn task_of(passage: &Passage, nth: usize, begins: f64) -> auto::Task {
         block: passage.block.clone(),
         begun: passage.begun.clone(),
         not: Vec::new(),
+        beside: String::new(),
+        by_story: false,
     }
 }
 

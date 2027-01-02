@@ -84,6 +84,23 @@ const SMALL: usize = 46;
 /// seconds: with eight one of fifteen was left with nothing at all.
 const LINES: usize = 14;
 
+/// Whether `before` and `after` are the two halves of one word: written apart,
+/// with nothing to tell that they are, "co | quan" came on two lines. The most
+/// common of them are in a list; what is not there is parted as before.
+fn one_word(before: &str, after: &str) -> bool {
+    static HELD: std::sync::LazyLock<std::collections::HashSet<&str>> =
+        std::sync::LazyLock::new(|| include_str!("../assets/tu-ghep.txt").lines().collect());
+    // A comma after the first ends it.
+    if before.ends_with(|c: char| !c.is_alphanumeric()) {
+        return false;
+    }
+    let bare = |word: &str| {
+        word.trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase()
+    };
+    HELD.contains(format!("{} {}", bare(before), bare(after)).as_str())
+}
+
 /// What it costs to end a line with `before` and to begin one with `after`:
 /// nothing where a part of a sentence begins, and most within a name, a
 /// number, or after "of".
@@ -97,6 +114,9 @@ fn apart(before: &str, after: &str) -> f64 {
         OPENS.split_whitespace().any(|one| one == word)
     };
     let number = before.starts_with(|c: char| c.is_ascii_digit());
+    if one_word(before, after) {
+        return 150.0;
+    }
     if capital(before) && capital(after) || number || opens(before) {
         60.0
     } else if opens(after) {
@@ -166,7 +186,14 @@ fn clauses(text: &str) -> Vec<&str> {
         let end = at + c.len_utf8();
         let after = text[end..].chars().next();
         let number = before.is_ascii_digit() && after.is_some_and(|c| c.is_ascii_digit());
-        if ",.;:!?…–".contains(c) && !number {
+        // A dash between two names makes one of them.
+        let next = text[end..].trim_start().chars().next();
+        let name = c == '–'
+            && next.is_some_and(char::is_uppercase)
+            && (text[..at].split_whitespace().next_back())
+                .and_then(|word| word.chars().next())
+                .is_some_and(char::is_uppercase);
+        if ",.;:!?…–".contains(c) && !number && !name {
             found.push(&text[from..end]);
             from = end;
         }
@@ -490,7 +517,15 @@ impl Card {
                 break;
             };
             let words: Vec<String> = lines[at].split_whitespace().map(str::to_owned).collect();
-            let (one, other) = words.split_at(words.len().div_ceil(2));
+            // Near the middle, and not within a word.
+            let middle = words.len() as f64 / 2.0;
+            let cost = |at: &usize| {
+                apart(&words[*at - 1], &words[*at]) + (*at as f64 - middle).abs() * 12.0
+            };
+            let middle = (1..words.len())
+                .min_by(|one, other| cost(one).total_cmp(&cost(other)))
+                .unwrap_or(1);
+            let (one, other) = words.split_at(middle);
             lines[at] = one.join(" ");
             lines.insert(at + 1, other.join(" "));
         }
@@ -1082,6 +1117,8 @@ fn broken(text: &str, count: usize) -> Option<Vec<String>> {
             // it is a good place, whatever is before it.
             let cost = if POINTS.contains(&before) {
                 0.0
+            } else if one_word(before, after) {
+                apart(before, after)
             } else if apart("", after) == 0.0 {
                 apart(before, after).min(5.0)
             } else {
@@ -2197,6 +2234,47 @@ mod tests {
             height: high,
             rgb,
         }
+    }
+
+    /// Each of these came on two lines in front of somebody.
+    #[test]
+    fn no_word_is_parted_in_two() {
+        const SAID: [&str; 6] = [
+            "Tổng thống nhận thấy cơ quan lễ tân đã chuẩn bị chu đáo cho đoàn khách quý từ phương xa",
+            "An ninh hàng hải và pháp luật trên biển là điều nhân dân hai nước quan tâm sâu sắc nhất",
+            "Hai bên luyện tập ứng phó sự cố tràn dầu và cứu nạn theo chiều sâu hợp tác quốc phòng",
+            "Quan hệ song phương rơi xuống đáy kể từ sau cuộc khủng hoảng tên lửa lịch sử năm đó",
+            "Nước này là nhà cung cấp nhiên liệu lớn thứ ba cho hòn đảo đang thiếu điện trầm trọng",
+            "Vô hiệu hóa và phá hủy toàn bộ kho vũ khí tấn công có số lượng rất lớn tại địa điểm này",
+        ];
+        let whole = |lines: &[String], what: &str| {
+            for pair in lines.windows(2) {
+                let before = pair[0].split_whitespace().next_back().unwrap_or_default();
+                let after = pair[1].split_whitespace().next().unwrap_or_default();
+                assert!(!one_word(before, after), "{what}: {lines:?}");
+            }
+        };
+        for said in SAID {
+            let words: Vec<&str> = said.split_whitespace().collect();
+            for most in [34, 22, 14] {
+                whole(&parted(&words, most), "parted");
+            }
+            for count in [2, 3] {
+                whole(&broken(said, count).expect("lines"), "broken");
+            }
+            for count in 2..=4 {
+                let card = Card::Lines {
+                    head: String::new(),
+                    lines: vec![said.to_owned()],
+                };
+                let lines: Vec<String> = card.split(count).iter().map(Card::told).collect();
+                whole(&lines, "split");
+            }
+        }
+        assert!(one_word("Cơ", "quan,") && !one_word("cơ,", "quan"));
+        // Two names with a dash between are one.
+        let port = "Tàu cập bến Nhà Rồng – Khánh Hội sáng nay – một tin vui";
+        assert_eq!(clauses(port).len(), 2, "{:?}", clauses(port));
     }
 
     #[test]

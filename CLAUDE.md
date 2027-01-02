@@ -8,7 +8,7 @@
 - [docs/TIEN-DO.md](docs/TIEN-DO.md): đã làm đến bản nào, kết quả đo từng bản.
 - [docs/CAN-LAM.md](docs/CAN-LAM.md): việc chưa làm và các luật dựng hình người dùng đã dặn.
 
-Làm bản 43 thì đọc thêm [docs/BAN-43-THUAT-TOAN.md](docs/BAN-43-THUAT-TOAN.md): thuật toán chọn hình mới đã bàn với người dùng.
+Bản 43 đã bỏ theo lời người dùng; [docs/BAN-43-THUAT-TOAN.md](docs/BAN-43-THUAT-TOAN.md) giữ để tham khảo.
 
 ## Cách làm việc
 

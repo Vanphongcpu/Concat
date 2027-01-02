@@ -435,6 +435,17 @@ Thêm nhiều luật chặt một lúc mà không đo riêng từng luật thì 
   Nay `sure` chỉ nói hình có đúng không, còn `blurred` nói có chỗ làm mờ cần người xem. Kiểm tra: `nothing_that_stands_still_is_put_into_the_first_minute`, và `thu_app.py --review`.
 - **Kênh yêu thích bị app tự bỏ** sau hai lượt không có gì, và video của họ rơi khỏi danh sách vì chỉ được hỏi ở một trong ba câu tìm. Nay không kênh nào bị bỏ hẳn. Kiểm tra: `every_favourite_channel_has_its_turn...`, `a_favourite_channel_goes_first_and_not_for_ever`.
 
+## Đo bản 42 có tích "Chia bài theo chuyện" (bài Cuba và bài DFEE, 02/01/2027; sửa ở bản 44, chưa đo lại)
+
+- **Loại oan vì cờ nước khách** (DFEE: 16 lần "another's flag", 12 lần oan). Đoạn chỉ ghi "Việt Nam" nên tàu Ấn Độ treo cờ Ấn Độ bị loại. Nay mỗi đoạn biết cả các nước cùng trong sự kiện: nước đi đôi ở cột quốc gia của đoạn khác, hoặc được nhắc chung câu từ 2 lần. Chỉ có cờ nước khách thì nơi chốn phải là nước của đoạn. Kiểm tra: `who_is_in_the_event_as_well_is_known_to_every_passage`, `who_came_on_a_visit_brings_a_flag_along`.
+- **Loại vì khác ngày dù chỉ là người đang nói** (Cuba: 11 "wrong time", 13 "taken for true"). Nay ở mức B, C: người nói, họp, trụ sở, tàu, phố được lấy ngày khác; bom đạn, cháy, đổ nát, thương vong, bắt giữ, biểu tình phải đúng vụ. AI không trả lời câu này thì coi là phải đúng vụ. Kiểm tra: `who_speaks_may_speak_on_another_day_and_no_bomb_may_fall_on_one`.
+- **Loại vì giống cảnh đã dùng** (Cuba 34, DFEE 20). Nay có tích thì cùng người, cùng tàu được trở lại khi cách ít nhất 3 đoạn, tối đa 3 lần; đúng khoảnh khắc đó thì vẫn cấm. Ngưỡng "đúng khoảnh khắc" (giống từ 0,93) là **con số đoán, chưa đo**. Kiểm tra: `in_the_way` trong bài kiểm tra cảnh giống nhau.
+- **Chuỗi dài toàn chữ** (Cuba 83 giây, DFEE 45 giây). Nay chọn xong cả bài, tấm chữ nào đứng ngay sau ảnh hay chữ thì thử thay bằng đoạn khác của video đã dùng, vẫn soát như mọi cảnh. Lời báo về kịch bản cũ bị bỏ qua khi chỉ phần sau của đoạn đổi, nay so cả phần sau. Kiểm tra: `words_after_what_stands_still_give_way_to_a_film`.
+- **Nền tấm chữ mờ, dùng chung** (một nền cho 7 tấm). Nay nền là hình rõ đã đạt của đoạn gần nhất, mỗi hình lót tối đa 2 đoạn, bỏ cảnh của người khác; hết thì mới dùng nền mờ. Kiểm tra: `what_one_says_is_not_written_over_another`, và bài thử app đếm nền rõ, nền mờ.
+- **Ngắt giữa từ** ("khủng / hoảng", "cơ / quan"). Nay có bảng từ ghép thông dụng `assets/tu-ghep.txt`; từ không có trong bảng vẫn có thể bị ngắt. Kiểm tra: `no_word_is_parted_in_two`.
+- **Hai tấm liền nhau lặp chữ.** Nay tấm sau lặp từ 4 chữ liền của tấm đầu thì cả đoạn dùng lời đọc chia phần. Kiểm tra: `nobody_reads_the_same_words_on_two_cards`.
+- **Lượt "duyệt cả bài" đọc tên video chứ không xem hình** nên chấm không đáng tin: chưa sửa.
+
 ## Đo bản 42 trên bài Cuba (02/01/2027)
 
 Người chấm là chat khác, đọc nhật ký và xem video. Lần đầu chấm 60 %, người dùng chỉ ra lỗi chữ nên chấm lại còn 53 %.

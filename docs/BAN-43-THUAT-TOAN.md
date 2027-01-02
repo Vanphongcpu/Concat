@@ -1,6 +1,7 @@
 # Bản 43: chọn hình theo câu chuyện
 
-Soạn 01/01/2027, sau buổi trao đổi với người dùng. Bản 42 đã đo: 53 %. Nấc 1 đã viết mã, các nấc sau thì chưa.
+Soạn 01/01/2027, sau buổi trao đổi với người dùng. Bản 42 đã đo: 53 %.
+**Người dùng bảo bỏ bản 43 ngày 02/01/2027**: nấc 1 đã gỡ ở bản 44, tài liệu giữ để tham khảo.
 Mục nào ghi "đề nghị" là ý của người soạn, người dùng chưa chốt từng con số.
 
 ## Nguyên tắc

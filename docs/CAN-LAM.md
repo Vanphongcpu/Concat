@@ -442,11 +442,19 @@ Bớt cảnh cắt xong lại bỏ (bản 27: gần hết là sai lần, sai ý,
 - [ ] Ảnh Pixabay chỉ rộng 1280, hơi mờ ở 1080p
 - [ ] Wikimedia có lần trả 0 kết quả, chưa rõ vì sao
 
+## Bản 44 (người dùng chốt 02/01/2027: bỏ bản 43, đi tiếp cách "tích" của bản 42)
+
+- [x] (44, chờ đo) Nước khách trong sự kiện; người phát biểu khác ngày; cùng người trở lại sau 3 đoạn; video thay chữ đứng liền nhau; nền chữ rõ; không ngắt giữa từ
+- [ ] Người dùng chạy bài Cuba và bài DFEE có tích, chấm như lần trước. Hơn ở cả hai bài thì mới bàn việc tích sẵn
+- [ ] Lượt "duyệt cả bài" phải xem hình, không chỉ đọc tên video
+- [ ] Trang báo mở bài đứng 16,5 giây (Cuba có tích): cho động hoặc cắt ngắn
+
 ## Bản 43 (người dùng dặn nhớ làm, sau khi đo bản 42)
 
 Đề bài đầy đủ: [BAN-43-THUAT-TOAN.md](BAN-43-THUAT-TOAN.md). Đọc hết trước khi viết mã, thử từng nấc đã ghi trong đó.
+**02/01/2027: người dùng bảo bỏ bản 43.** Nút của nấc 1 đã gỡ ở bản 44. Các việc dưới đây chỉ làm khi người dùng bảo lại.
 
-- [x] (43, chờ người dùng xem bảng) Nấc 1: chia chuyện, xếp loại từng câu, viết sẵn các bậc, in ra bảng. Chưa đụng tới cách chọn hình
+- [x] (43, đã gỡ ở bản 44) Nấc 1: chia chuyện, xếp loại từng câu, viết sẵn các bậc, in ra bảng. Chưa đụng tới cách chọn hình
 - [ ] Nấc 2: chỉ làm khi bảng của nấc 1 đã được người dùng đồng ý
 - [ ] Lỗi tấm chữ của bản 42: nền mờ dùng chung, chữ cụt đầu, ngắt giữa từ, lặp, chép lời đọc (ghi ở LOI-DA-GAP.md)
 - [ ] Chọn hình theo câu chuyện: tìm video xương sống, lập kho cảnh một lần, rồi chia cảnh cho lời đọc

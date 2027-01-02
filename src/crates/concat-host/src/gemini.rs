@@ -30,7 +30,6 @@ use crate::motion::Moving;
 use crate::press::Piece;
 use crate::script::{self, Block, Claim, Level, Passage, Sort, Unit};
 
-pub mod needs;
 mod story;
 pub mod v31;
 
@@ -2742,6 +2741,9 @@ pub struct Needed {
     /// How near it is to be to the very thing, in steps, where that is told:
     /// `see` is the first of them.
     pub block: Option<Block>,
+    /// The other countries of the same event, a comma between two: their
+    /// flags and uniforms are there by right.
+    pub beside: String,
 }
 
 /// How pictures are weighed against scenes that are told in steps; nothing
@@ -2754,7 +2756,9 @@ fn steps(scenes: &[Needed]) -> &'static str {
      cùng đề tài; C không khí, bối cảnh. Hình đúng với MỘT mức được ghi là dùng được; xét hình theo lời tả của chính mức đó, đừng \
      đòi mức B, C phải là đúng việc trong lời đọc. Chấm \"fit\" theo mức: A 80 đến 100, B 68 đến 82, C 60 đến 70; không khớp mức nào \
      thì dưới 40. Mức nào không ghi thì không được dùng. Mọi mức đều phải đúng người, đúng nước đã ghi, và không trái ý câu. Người \
-     đang NÓI VỀ một việc không phải là hình của chính việc đó.\n"
+     đang NÓI VỀ một việc không phải là hình của chính việc đó.\n\
+     Ở mức B và C, NGƯỜI phát biểu, họp báo, gặp nhau, đi lại, hay trụ sở, tàu, phố xá thì quay DỊP KHÁC vẫn dùng được, miễn đúng \
+     người, đúng vật. Còn bom đạn, cháy nổ, đổ nát, thương vong, bắt giữ, thiên tai, biểu tình thì phải là của đúng vụ đó.\n"
 }
 
 /// Who chooses pictures for `scenes`: the strong ones for those by which the
@@ -2938,6 +2942,12 @@ impl Needed {
         }
         if !self.nation.is_empty() {
             told.push_str(&format!("  Phải đúng nước: {}\n", self.nation));
+        }
+        if !self.beside.is_empty() {
+            told.push_str(&format!(
+                "  Cùng trong sự kiện này: {}. Người, tàu, cờ của nước đó có mặt là đúng, không phải nhầm nước.\n",
+                self.beside
+            ));
         }
         if !self.never.is_empty() {
             told.push_str(&format!("  Không được thấy: {}\n", self.never));
@@ -4404,6 +4414,8 @@ pub struct Verdict {
     /// Good enough to stand behind words, whether it is the thing or not:
     /// nothing is wrong with it that is of who, where or what sense.
     pub ground: bool,
+    /// It is not of one day: another of the same people or thing will do.
+    pub other_day: bool,
 }
 
 /// What may be wrong with a picture that only stands behind words.
@@ -4443,6 +4455,7 @@ impl Verdict {
             aged: false,
             belied: false,
             ground: ok,
+            other_day: false,
         }
     }
 }
@@ -4649,8 +4662,10 @@ fn checked_at(
              nhiều mức thì ghi mức cao nhất. Cảnh không ghi mức thì \"A\".\n\
              - \"misleads\": true nếu câu là lời cáo buộc, giả định hay phủ định mà hình làm người xem tưởng việc đó có thật; hoặc hình là \
              người đang nói về một việc mà bị dùng như hình của chính việc đó. Còn lại thì false.\n\
-             Rồi \"thing\", \"deed\", \"level\", \"sense\" xét theo lời tả của đúng mức đã ghi ở \"step\". Người, nước, thời điểm thì mức nào cũng \
-             phải đúng.\n",
+             - \"harm\": true nếu TRONG HÌNH thấy bom đạn, cháy nổ, đổ nát, thương vong, bắt giữ, thiên tai hay biểu tình. Người đứng nói, \
+             họp, tàu, phố xá bình thường thì false.\n\
+             Rồi \"thing\", \"deed\", \"level\", \"sense\" xét theo lời tả của đúng mức đã ghi ở \"step\". Người và nước thì mức nào cũng phải \
+             đúng. \"time\": mức A phải đúng dịp; mức B, C chỉ false khi \"harm\" là true mà là vụ khác, hoặc phim quay từ thời khác hẳn.\n",
         );
     }
     let mut parts = vec![json!({"text": question})];
@@ -4698,8 +4713,9 @@ fn checked_at(
     if stepped {
         piece["properties"]["step"] = json!({"type": "string", "enum": ["A", "B", "C", "none"]});
         piece["properties"]["misleads"] = json!({"type": "boolean"});
+        piece["properties"]["harm"] = json!({"type": "boolean"});
         if let Some(needed) = piece["required"].as_array_mut() {
-            needed.extend([json!("step"), json!("misleads")]);
+            needed.extend([json!("step"), json!("misleads"), json!("harm")]);
         }
     }
     let asked = Value::Array(parts);
@@ -4725,7 +4741,7 @@ fn checked_at(
         one.sure = sure;
         let shown = format!("{} {}", one.reads, scene.from);
         let other = other_time(&format!("{} {}", scene.text, scene.who), &shown);
-        if let Some(why) = other.filter(|_| scene.event) {
+        if let Some(why) = other.filter(|_| scene.event && !one.other_day) {
             one.ok = false;
             one.elsewhen = true;
             one.seen = format!("{}, another time: {why}", one.seen);
@@ -4789,15 +4805,19 @@ fn against(entry: &Value, scene: &Needed) -> (Vec<&'static str>, bool) {
         .join(", ");
     let flags = script::nations(&flags);
     let ours = |held: &[&str]| held.iter().any(|one| need.contains(one));
+    let told = whole(entry["where"].as_str().unwrap_or_default()).to_lowercase();
+    let place = script::nations(&told);
+    // Who came on a visit brings a flag along. By itself it is right only
+    // where the picture tells that it is here.
+    let guests = script::nations(&scene.beside);
     // Many flags in a row are of a meeting of many.
     let stranger = scene.event
         && flags.len() < 4
-        && (flags.iter()).any(|one| *one != HOME && !need.contains(one));
-    if stranger || !flags.is_empty() && !ours(&flags) {
+        && (flags.iter()).any(|one| *one != HOME && !need.contains(one) && !guests.contains(one));
+    let visit = ours(&place) && flags.iter().any(|one| guests.contains(one));
+    if stranger || !flags.is_empty() && !ours(&flags) && !visit {
         wrong.push("another's flag");
     }
-    let told = whole(entry["where"].as_str().unwrap_or_default()).to_lowercase();
-    let place = script::nations(&told);
     let west = |one: &&str| WEST.contains(one);
     let far = ["phương tây", "châu âu", "âu mỹ"]
         .iter()
@@ -4848,6 +4868,14 @@ fn verdict(entry: &Value, scene: &Needed) -> Option<Verdict> {
     // steps those are was settled before anything was seen.
     let step = entry["step"].as_str().unwrap_or("A").trim();
     let mut beside = String::new();
+    // Who speaks is who they are on any day, and so is a ship or a street; a
+    // fire, a wreck or a crowd is that of one day only. Where nobody said
+    // which it is, it is held to the day.
+    let other_day = scene.block.is_some() && ["B", "C"].contains(&step) && is("harm", false);
+    let eased = other_day && is("time", false);
+    if eased {
+        wrong.retain(|one| *one != "time");
+    }
     if let Some(block) = &scene.block {
         let there = match step {
             "A" => true,
@@ -4858,7 +4886,7 @@ fn verdict(entry: &Value, scene: &Needed) -> Option<Verdict> {
         if !there {
             wrong.push("none of what it may be");
         }
-        if is("misleads", true) {
+        if is("misleads", true) && !other_day {
             wrong.push("taken for true");
         }
         beside = format!("{} {}", block.near, block.around());
@@ -4930,7 +4958,9 @@ fn verdict(entry: &Value, scene: &Needed) -> Option<Verdict> {
         ground: behind(&wrong),
         nearly: small && fit >= 80.0,
         elsewhen: wrong.contains(&"time"),
-        ok: ok && wrong.is_empty() && fit >= 60.0,
+        // What was turned down for its day alone is right.
+        ok: (ok || eased || other_day && is("misleads", true)) && wrong.is_empty() && fit >= 60.0,
+        other_day,
         seen,
         reads,
         logo: edge(entry["logo"].as_str().unwrap_or_default()),
@@ -6352,6 +6382,7 @@ mod tests {
                 logo,
                 whose: String::new(),
                 ground: !seen.contains("wrong"),
+                other_day: false,
                 seen,
                 band: None,
                 cuts: false,
@@ -6706,31 +6737,6 @@ mod tests {
     }
 
     #[test]
-    fn what_each_sentence_needs_is_told_before_anything_is_looked_for() {
-        let count = script::pieces(SCRIPT).len();
-        let needed = |n: usize| {
-            json!({"n": n, "loai": "vat_noi", "who": "", "land": "Mỹ", "event": "", "thing": "tàu sân bay",
-                "when": "", "giu_ngay": false, "vi_sao": "", "bac": [
-                    {"kieu": "khac_ngay", "see": "tàu sân bay Mỹ dịp khác", "vi": "tàu sân bay Mỹ", "en": "US carrier"}]})
-        };
-        let (at, asked) = server(vec![
-            cut_by_story(count),
-            says((1..=3).map(needed).collect()),
-        ]);
-        let stop = AtomicBool::new(false);
-        let table = needs::needs_at(&at, &["needs-key".into()], SCRIPT, &stop).expect("told");
-        let words =
-            |text: &str| -> Vec<String> { text.split_whitespace().map(str::to_owned).collect() };
-        let back: Vec<&str> = table.said.iter().map(|one| one.text.as_str()).collect();
-        assert_eq!(words(&back.join(" ")), words(SCRIPT), "not a word is lost");
-        assert_eq!(table.stories.len(), 1);
-        assert!(table.said.iter().all(|one| one.steps.len() == 2), "{table:?}");
-        let asked = asked.lock().expect("held");
-        assert_eq!(asked.len(), 2);
-        assert!(asked[1].contains("CÁC CÂU CẦN XẾP LOẠI"));
-    }
-
-    #[test]
     fn where_nobody_cuts_a_story_it_is_cut_as_it_always_was() {
         let stop = AtomicBool::new(false);
         let as_before = split(&[], SCRIPT, false, &stop);
@@ -6789,6 +6795,70 @@ mod tests {
         let told = event.told();
         assert!(told.contains("Mức B: đường phố") && !told.contains("Mức C"));
         assert!(!plain.told().contains("Mức"));
+    }
+
+    /// A ship at a visit was turned down twelve times for her own flag.
+    #[test]
+    fn who_came_on_a_visit_brings_a_flag_along() {
+        let visit = Needed {
+            nation: "Việt Nam".into(),
+            beside: "Ấn Độ".into(),
+            event: true,
+            ..Needed::default()
+        };
+        let ok = |flags: &[&str], place: &str, scene: &Needed| {
+            let told = json!({"ok": true, "fit": 90, "flags": flags, "where": place, "made": "filmed", "bad": ""});
+            verdict(&told, scene).expect("said").ok
+        };
+        assert!(ok(&["Việt Nam", "Ấn Độ"], "Việt Nam", &visit));
+        assert!(ok(&["Ấn Độ"], "Việt Nam", &visit));
+        assert!(!ok(&["Ấn Độ"], "không rõ", &visit), "it may be at home");
+        assert!(!ok(&["Ấn Độ"], "Ấn Độ", &visit));
+        assert!(!ok(&["Việt Nam", "Trung Quốc"], "Việt Nam", &visit));
+        let alone = Needed {
+            beside: String::new(),
+            ..visit.clone()
+        };
+        assert!(!ok(&["Việt Nam", "Ấn Độ"], "Việt Nam", &alone));
+        assert!(visit.told().contains("Cùng trong sự kiện này: Ấn Độ"));
+        assert!(!alone.told().contains("Cùng trong sự kiện"));
+    }
+
+    /// The same man at another desk was looked for, found, and turned down
+    /// for its being another day.
+    #[test]
+    fn who_speaks_may_speak_on_another_day_and_no_bomb_may_fall_on_one() {
+        let scene = Needed {
+            text: "Ông Hegseth tuyên bố cứng rắn.".into(),
+            event: true,
+            block: Some(Block {
+                kind: script::Kind::Speech,
+                near: "Pete Hegseth phát biểu".into(),
+                ..Block::default()
+            }),
+            ..Needed::default()
+        };
+        let said = |step: &str, harm: Option<bool>, other: &[(&str, bool)]| {
+            let mut told = json!({"as_seen": "ông Hegseth", "thing": "yes", "deed": "none", "fit": 75, "ok": false,
+                "step": step, "misleads": true, "time": false, "where": "không rõ", "flags": []});
+            if let Some(harm) = harm {
+                told["harm"] = json!(harm);
+            }
+            for (key, value) in other {
+                told[*key] = json!(value);
+            }
+            verdict(&told, &scene).expect("told")
+        };
+        let right = said("B", Some(false), &[]);
+        assert!(right.ok && right.other_day && !right.elsewhen);
+        assert!(!said("B", Some(true), &[]).ok, "another strike");
+        assert!(!said("B", None, &[]).ok, "nobody said");
+        assert!(!said("A", Some(false), &[]).ok, "the very speech");
+        assert!(!said("B", Some(false), &[("sense", false)]).ok);
+        assert!(!said("B", Some(false), &[("old", true)]).ok);
+        // Turned down by who looked for no reason that is told.
+        assert!(!said("B", Some(false), &[("time", true), ("misleads", false)]).ok);
+        assert!(steps(&[scene]).contains("DỊP KHÁC"));
     }
 
     #[test]

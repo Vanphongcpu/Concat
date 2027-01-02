@@ -1515,7 +1515,7 @@ pub fn said(details: &Details, wanted: &[(Tongue, String)]) -> Option<f64> {
 const STRETCH: f64 = 12.0;
 
 /// `text` in words, small, each letter written one way.
-pub(crate) fn heard(text: &str) -> Vec<String> {
+pub fn heard(text: &str) -> Vec<String> {
     use unicode_normalization::UnicodeNormalization;
     let text: String = text.to_lowercase().nfc().collect();
     text.split(|c: char| !c.is_alphanumeric())

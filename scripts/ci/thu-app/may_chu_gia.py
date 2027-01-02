@@ -192,16 +192,6 @@ def gemini(port, log):
             return "CUT", [{"blocks": blocks, "events": [
                 {"id": n + 1, "name": name, "source": source, "vi": name, "en": "Japan Vietnam", "wide": "Japan Vietnam relations", "stock": "japan flag"}
                 for n, (name, source) in enumerate(events)]}]
-        if "CÁC CÂU CẦN XẾP LOẠI:" in question:
-            # Every third is told to be free, whatever it speaks of: the app is
-            # to find out which of those are not.
-            listed = question.rsplit("CÁC CÂU CẦN XẾP LOẠI:", 1)[1]
-            return "NEEDS", [
-                {"n": int(n), "loai": "tu_do" if int(n) % 3 == 2 else "su_kien", "who": "", "land": "Nhật Bản", "event": "chuyến thăm",
-                 "thing": "", "when": "", "giu_ngay": False, "vi_sao": "thử",
-                 "bac": [{"kieu": "khong_khi" if int(n) % 3 == 2 else "dung", "see": "đoàn Nhật Bản thăm Việt Nam", "vi": "đoàn Nhật Bản", "en": "Japan delegation"}]}
-                for n in re.findall(r"^\[(\d+)\] \(chuyện ", listed, re.M)
-            ]
         if "CÁC KHỐI:" in question:
             return "TELL", [
                 {"n": int(n), "A": "hai đoàn bắt tay", "B": "đoàn Nhật Bản ở dịp khác", "C": "cờ Nhật Bản", "who": "", "land": "",
@@ -355,7 +345,9 @@ def gemini(port, log):
             seen = ["sáu mươi tỷ" in one and "(kênh" in one for one in told]
             if any(films):
                 WORDED["left"] = max(0, left - 1)
-            steps = lambda n: {"step": "B" if n % 2 and n < len(told) and "Mức B" in told[n] else "A", "misleads": False} if '"step"' in question else {}
+            # Of another day, and nothing that harms: right at that step.
+            near = lambda n: n % 2 and n < len(told) and "Mức B" in told[n]
+            steps = lambda n: {"step": "B" if near(n) else "A", "misleads": bool(near(n)), "harm": False, "time": not near(n)} if '"step"' in question else {}
             return "CHECK", [
                 {**steps(n), "n": n + 1, "as_seen": "hai đoàn", "reads": "", "named": "", "thing": "yes", "deed": "none", "fit": 80, "ok": not (n < len(told) and (re.search(WRONG, told[n]) or n < len(seen) and seen[n] or covered[n])), "logo": "top-right" if n == 0 else "none",
                  "band": "bottom" if left and films[n] else "none", "size": 14 if left and films[n] else 0, "cuts": left > 1}

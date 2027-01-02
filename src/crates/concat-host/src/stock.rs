@@ -1137,6 +1137,27 @@ pub fn ground(dirs: &AppDirs, name: &str, frame: &Frame) -> Result<String, Strin
     Ok(url)
 }
 
+/// `frame` as it is, kept among the small pictures to stand behind words: the
+/// address it goes by there. `name` tells it from others.
+pub fn clear(dirs: &AppDirs, name: &str, frame: &Frame) -> Result<String, String> {
+    let url = format!("ground:clear {name}");
+    let folder = folder(dirs).join("thumbs");
+    let path = folder.join(format!("{:016x}.img", crate::media::fnv1a(url.as_bytes())));
+    if path.is_file() {
+        return Ok(url);
+    }
+    let size = (frame.width(), frame.height());
+    let rgba = frame.pixels();
+    if size.0 == 0 || size.1 == 0 || rgba.len() != (size.0 * size.1 * 4) as usize {
+        return Err("no picture".to_owned());
+    }
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let partial = path.with_extension(format!("{:?}.part", std::thread::current().id()));
+    crate::drawn::kept(&partial, rgba, size)?;
+    std::fs::rename(&partial, &path).map_err(|error| error.to_string())?;
+    Ok(url)
+}
+
 /// Deletes the small pictures and light copies no one has looked at for a
 /// fortnight, and downloads left half done. What was fetched to be used
 /// stays: it is on the shelf.
