@@ -180,6 +180,8 @@ const BREATH: i32 = 3;
 /// So alike that it is the same moment, put up by another channel. Nobody
 /// measured this one: two moments of one speech are below it, a copy above.
 const ONE_MOMENT: f32 = 0.93;
+/// Goes up when words over a photograph are drawn another way.
+const DRAWN: u32 = 44;
 /// How many passages one scene stands behind the words of.
 const BEHIND: usize = 2;
 /// How many parts that are words give way to films once all is chosen.
@@ -6948,7 +6950,9 @@ fn carded(card: Card, photos: &[Video]) -> Details {
     if let Some((photo, still)) = stills.next() {
         let more: Vec<String> = stills.map(|(_, still)| still.url.clone()).collect();
         let video = &mut made.video;
-        let told = format!("{}{}{}", video.id, still.url, more.concat());
+        // With how they are drawn: of the same words over the same photograph
+        // the file of an earlier version would be taken as it is.
+        let told = format!("{}{}{} {DRAWN}", video.id, still.url, more.concat());
         let mark = concat_host::media::fnv1a(told.as_bytes());
         video.id = format!("b{:010x}", mark & 0xff_ffff_ffff);
         // Whose the photograph is goes with it.

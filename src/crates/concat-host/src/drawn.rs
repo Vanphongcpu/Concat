@@ -1483,6 +1483,17 @@ fn listed(
     Ok(())
 }
 
+/// How much quieter than it was taken a photograph is behind words: behind a
+/// number, which is in the middle of it, darker, and never out of focus. It was
+/// until version 43, and the right photograph was there and nobody saw it.
+fn quiet(number: bool) -> &'static str {
+    if number {
+        "hue=s=0.8,format=gbrp,colorchannelmixer=rr=0.5:gg=0.52:bb=0.55"
+    } else {
+        "hue=s=0.85,format=gbrp,colorchannelmixer=rr=0.92:gg=0.92:bb=0.92"
+    }
+}
+
 /// A few large words, over a photograph where there is one.
 fn written(
     film: &mut Film,
@@ -1627,19 +1638,10 @@ fn written(
             let name = photo.to_string_lossy();
             let moving = crate::footage::moving(&name, size, None, lines, frames);
             let stack = stacked(film, &layers, seconds);
-            // A little quieter than it was taken; behind a number only just
-            // there.
             // Seen to once, on the photograph the camera goes over, which is
             // three times as large: on every frame of it that took a fifth of
             // the time it takes to draw one of these.
-            let quiet = if number {
-                let far = f64::from(high) * 0.014 * 3.0;
-                format!(
-                    "gblur=sigma={far:.1},hue=s=0.7,format=gbrp,colorchannelmixer=rr=0.3:gg=0.32:bb=0.36"
-                )
-            } else {
-                "hue=s=0.85,format=gbrp,colorchannelmixer=rr=0.92:gg=0.92:bb=0.92".to_owned()
-            };
+            let quiet = quiet(number);
             let (still, camera) =
                 (moving.rsplit_once("format=yuv444p,zoompan")).ok_or("the camera does not move")?;
             film.filter = format!(
@@ -2602,6 +2604,21 @@ mod tests {
 
     /// The colour in the middle and at the edges of a card with nothing behind
     /// it, for each way it is made up: white it was, once.
+    /// The right photograph was there, and put out of focus as it was drawn.
+    #[test]
+    fn a_photograph_behind_words_is_to_be_seen() {
+        for number in [false, true] {
+            let how = quiet(number);
+            assert!(!how.contains("blur"), "{how}");
+            let left = how
+                .split("rr=")
+                .nth(1)
+                .and_then(|one| one.split(':').next());
+            let left: f64 = left.expect("red").parse().expect("how much");
+            assert!(left >= 0.45, "{how}");
+        }
+    }
+
     #[test]
     fn no_card_is_white() {
         let folder = std::env::temp_dir().join(format!("concat-dusk-{}", std::process::id()));
