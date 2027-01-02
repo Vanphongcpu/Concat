@@ -11,7 +11,9 @@ Kho này công khai: không ghi khóa, tên máy, đường dẫn máy hay nội
 Áp dụng cho **mọi lần dựng**, kể cả bản thử dựng từ nhánh. Chưa đủ các ô này thì chưa dựng và chưa đẩy lên `main`.
 Soát xong thì ghi một đoạn "Bản N (ngày/tháng/năm): ..." ngay dưới đây: đạt gì, chưa thử gì. Thiếu đoạn này GitHub không cho ra file cài (`scripts/ci/soat_so.py`).
 
-Bản 43 (02/01/2027): **chưa soát xong, chưa dựng**. Nấc 1, chỉ lập bảng, không đổi cách chọn hình. Phần lõi đạt 424 bài kiểm tra; phần app và bài thử bấm nút thật đang chạy.
+Bản 43 (02/01/2027): nấc 1, chỉ lập bảng, không đổi cách chọn hình. Kiểm tra mã đạt hết (424 phần lõi, 369 phần app).
+Bài thử bấm nút thật (`thu_app.py --needs`) đạt hết: bảng đủ mọi câu, câu có con số mà AI xếp tự do thì máy đổi lại, từ khóa của bảng tách sẵn không lẫn vào, không tìm và không cắt gì, bảng tự mở trong trình duyệt.
+Mục mới này cũng nằm cuối bài thử trên Windows. Các bài thử cũ của app **chưa chạy lại ở máy**, để lượt Windows chạy trọn. Bản 42 đã đo: 53 %.
 **Chưa thử**: AI thật, nên chưa biết bảng xếp loại đúng bao nhiêu câu.
 
 Bản 42 (01/01/2027): kiểm tra mã đạt hết (417 phần lõi, 369 phần app, cả trên GitHub). Bài thử thường chạy trọn với mã cuối: chỉ hỏng mục TinyASR (bản gỡ lỗi quá chậm cho hạn 300 giây, như bản 39 đến 41, chờ Windows xác nhận).
@@ -411,6 +413,7 @@ Thêm nhiều luật chặt một lúc mà không đo riêng từng luật thì 
 - Bài thử đặt tên một mục theo điều chưa thật sự làm ("hết hạn mức" mà chưa bấm nút soát) thì đạt vẫn là chưa thử. Mỗi mục phải có dấu vết riêng trong nhật ký hay tệp.
 - Nhật ký tách chữ trước dấu hai chấm thành một cột: dò `review: 57 %` không bao giờ thấy, phải dò `57 % right`.
 - `cargo fmt` hay đụng tệp không liên quan: trả lại trước khi ghi.
+- Hai lượt dựng chồng nhau thì hết bộ nhớ, lượt sau hỏng mà tệp app cũ vẫn còn: thử nhầm app cũ (gặp ở bản 43). Dựng không xong thì dừng, đừng chép app đi thử.
 - Máy dựng 15 GB: dựng crate `concat` với `-j2`, một lệnh một lúc; nhiều hơn thì hết bộ nhớ và rustc bị ngắt (SIGKILL).
 
 ## Bản 42: thấy ở bài Cuba của bản 41, đã sửa, chưa đo lại
