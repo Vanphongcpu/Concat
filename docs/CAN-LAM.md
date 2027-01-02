@@ -445,20 +445,20 @@ Mục tiêu trên 70 % dùng ngay, cả số đoạn lẫn số giây; chính x�
 - [ ] Ảnh đầu, giữa, cuối của từng cảnh cắt: nay chỉ ghi tên tệp cắt, ảnh vẫn theo ô "giữ hình đã soát".
 - [ ] Cách `chung-ky` (chọn cho cả bài, hai đoạn biết nhường nhau, cho nối liền, số lượt mỗi video theo độ dài bài) đưa vào app sau khi hơn trên bản ghi thật.
 
-Thấy được khi thử (bài gieo và 4 bài dựng tay, **không phải điểm của app**):
+Thấy được khi thử (bài gieo và 4 bài dựng tay, **không phải điểm của app**). Chênh so với app, điểm phần trăm, đoạn / giây:
 
-| Thay đổi | 4 bài dựng tay: giây dùng ngay (trần 56 %) | Bài gieo, ba mức khó | Kết luận |
-|---|---|---|---|
-| Như app | 45,3 % | mốc | |
-| Cho hai khúc của một video nối liền, bỏ chừa 4 giây | 48,3 % | +1 đến +4 điểm | Giữ |
-| Cho một video dùng nhiều lượt hơn ở bài dài | 49,9 % | 0 đến +1 | Giữ, đi cùng nối liền |
-| Một khúc dài tới 40 giây | 46,8 % | -2 đến -3 điểm giây | Bỏ |
-| Chọn chung cả bài, biết nhường nhau (`chung`) | 52,0 % | đoạn +3 đến +8, giây +1 đến +5 | Giữ |
-| Như trên, và coi trọng điểm cao hơn (`chung-ky`) | 52,0 % | đoạn +3 đến +9, giây +2 đến +7 | Tốt nhất, chờ bản ghi thật |
-| Bộ chọn GPT 45 | 42,7 % | giây -3 đến -5 điểm | Không lấy |
+| Thay đổi | 4 bài dựng tay: giây dùng ngay (trần 56 %) | Gieo dễ | Gieo vừa | Gieo khó như bản 42, AI chỉ xem ảnh | Kết luận |
+|---|---|---|---|---|---|
+| Như app | 45,3 % | mốc | mốc | mốc | |
+| Hai khúc của một video được nối liền, bỏ chừa 4 giây | 48,3 % | +2,6 / +2,7 | +1,7 / +1,4 | ngang | Giữ |
+| Thêm: bài dài thì một video được dùng nhiều lượt hơn | 51,2 % | +5,5 / +5,4 | +3,1 / +2,8 | ngang | Giữ |
+| Một khúc dài tới 40 giây | 46,8 % | -0,8 / -4,0 | -0,3 / -3,7 | ngang | Bỏ |
+| Chọn chung cả bài, biết nhường nhau (`chung`) | 52,0 % | +8,8 / +5,6 | +4,8 / +0,8 | ngang | Thua `chung-ky` |
+| Như trên, và coi trọng điểm cao hơn (`chung-ky`) | 52,0 % | +11,1 / +8,0 | +6,7 / +2,3 | +3,2 / 0, cắt ít hơn 13 % | Tốt nhất, chờ bản ghi thật |
+| Bộ chọn GPT 45 | 42,7 % | +0,6 / -3,1 | -7,1 / -10,0 | -12,6 / -12,1 | Không lấy |
 
-Việc đáng làm trước, theo mức ảnh hưởng trong bài gieo mức khó như bản 42: nhiều ứng viên đúng hơn (từ 22 lên 40 % ứng viên đúng thì +18 điểm), AI soát đúng hơn
-(+3 đến +9 điểm), rồi mới tới cách chia (+2 đến +3 điểm). Ở bản 42 thật, tấm chữ làm hỏng 31 % thời lượng, hình lệch ý 16 %, chỗ trống 2 %: bản 44 đã nhắm vào tấm chữ.
+**Riêng cách chia cảnh không đưa bản 42 lên 70 % được**: ở mức khó, số giây không tăng. Phải có nhiều ứng viên đúng hơn và AI soát đúng hơn, rồi mới tới cách chia.
+Ở bản 42 thật, tấm chữ làm hỏng 31 % thời lượng, hình lệch ý 16 %, chỗ trống 2 %: bản 44 đã nhắm vào tấm chữ, chưa đo.
 
 ## Lỗi chưa sửa xong
 

@@ -38,8 +38,14 @@ pub struct Case {
 /// A piece given: which of its stretches, and from when.
 pub type Piece = (usize, f64);
 
-/// What a cut more is to be worth: some two seconds of what it shows.
-const CUT: f64 = 150.0;
+/// What a cut more is to be worth: some four seconds of what it shows. Each is
+/// one more that the model may turn down, and the passage with it.
+const CUT: f64 = 300.0;
+/// What a second is worth past the end of what is right, and past what is known
+/// of a video nobody watched: it may well go on, it is looked at once it is cut,
+/// and a passage with nothing is lost for certain.
+const WRONG: f64 = -60.0;
+const UNKNOWN: f64 = 20.0;
 const UNWATCHED: f64 = 8.0;
 const STILL: f64 = 9.0;
 const STILL_MOST: f64 = 10.0;
@@ -59,7 +65,11 @@ pub const ALL: [&str; 9] = [
 /// How often one video may be used: three times in five minutes, as the app has
 /// it, and more in a longer narration. By hand it was up to six in fifteen.
 fn often(case: &Case) -> usize {
-    let whole: f64 = case.wanted.iter().map(|one| one.seconds).sum();
+    // Of all of it: what has its scenes already is no longer among the wanted.
+    let whole = case.wanted.iter().map(|one| one.seconds).sum::<f64>()
+        + (case.used.values().flatten())
+            .map(|(from, to)| to - from)
+            .sum::<f64>();
     case.often.max((whole / 100.0).round() as usize).min(8)
 }
 
@@ -202,6 +212,14 @@ fn as_gpt45(case: &Case) -> Vec<Vec<Piece>> {
     .collect()
 }
 
+fn past(stretch: &Stretch) -> f64 {
+    if stretch.kind == Kind::Video && stretch.to <= stretch.from {
+        UNKNOWN
+    } else {
+        WRONG
+    }
+}
+
 /// What one passage is given, where the others keep theirs.
 struct Table<'a> {
     rules: &'a Rules,
@@ -312,17 +330,11 @@ impl Table<'_> {
                 .filter(|(_, stretch)| {
                     stretch.kind != Kind::Still || !one.moves && each <= STILL_MOST
                 })
-                .filter(|(_, stretch)| {
-                    stretch.kind != Kind::Video
-                        || stretch.to > stretch.from
-                        || each <= UNWATCHED + 4.0
-                })
                 .filter_map(|(at, stretch)| {
                     let (from, reach) = self.place(stretch, each, &taken[at])?;
                     // What is not right is worth nothing, and takes from what is.
                     let right = reach.min(each);
-                    let worth = right * self.value(stretch)
-                        - (each - right) * 60.0
+                    let worth = right * self.value(stretch) + (each - right) * past(stretch)
                         - (each - self.rules.longest).max(0.0) * 40.0;
                     (worth > 0.0).then_some((worth, at, from))
                 })
@@ -366,8 +378,7 @@ impl Table<'_> {
                     _ => UNWATCHED,
                 };
                 let right = reach.min(each);
-                right * self.value(stretch)
-                    - (each - right) * 60.0
+                right * self.value(stretch) + (each - right) * past(stretch)
                     - (each - self.rules.longest).max(0.0) * 40.0
             })
             .sum();

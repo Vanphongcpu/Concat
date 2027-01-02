@@ -62,8 +62,14 @@ def chia(cach, cac_ca):
     return tat
 
 
+# Cái AI đã soát và loại trong lần chạy thật thì mọi cách đều không được lấy lại.
+TIN_SOAT = True
+
+
 def con_lai(doan):
-    return [c for c in doan["co"] if c.get("gia") is not None]
+    """Những ứng viên thuật toán được chọn trong đó."""
+    return [c for c in doan["co"] if c.get("gia") is not None
+            and not (TIN_SOAT and c.get("soat") and not any(x["duoc"] for x in c["soat"]))]
 
 
 def dai_dung(c, tu):
@@ -74,6 +80,13 @@ def dai_dung(c, tu):
 
 
 # --- chấm ------------------------------------------------------------------
+
+def dai_that(c, tu, moi):
+    """Trong `moi` giây cắt từ `tu`, hình đúng được mấy giây. Bài gieo biết cả phần AI không nói tới."""
+    if c.get("duoi"):
+        return moi
+    return min(moi, max(c.get("het", 0) - tu, 0) if "het" in c else dai_dung(c, tu))
+
 
 def khoa(loi):
     return hashlib.sha256(re.sub(r"\W+", " ", loi.lower()).strip().encode()).hexdigest()[:12]
@@ -113,8 +126,7 @@ def cham_ca(ca, chon, nhan):
         tot, hinh = bool(duoc), []
         for thu, tu in duoc:
             c = co[thu]
-            # Bài gieo biết cả phần đuôi, quá chỗ AI nói, có còn đúng hay không.
-            vung = moi if c.get("duoi") else min(moi, dai_dung(c, tu))
+            vung = dai_that(c, tu, moi)
             if vung >= moi - VUA_DU:
                 vung = moi
             ra["qua_dai"] += moi - vung
@@ -163,6 +175,20 @@ def in_bang(dau, cac_dong):
         print("  " + "  ".join(x.ljust(r) for x, r in zip(d, rong)))
 
 
+def app_dat(ca):
+    """Lần chạy thật app đã đặt gì, gồm cả trang báo và tấm chữ: hai thứ này không qua khâu chia cảnh."""
+    if ca["loai"] != "that":
+        return
+    giay = {}
+    for d in ca["cac_doan"]:
+        cac = d["app_dat"] or [{"loai": "trống"}]
+        for c in cac:
+            giay[c["loai"]] = giay.get(c["loai"], 0) + d["giay"] / len(cac)
+    tong = sum(giay.values())
+    print(f"\n{ca['ten']}: bản {ca['ban']}, {ca['giay_chay'] / 60:.1f} phút, {ca['token']} token; app đã đặt "
+          + ", ".join(f"{k} {100 * g / tong:.0f} %" for k, g in sorted(giay.items(), key=lambda x: -x[1])))
+
+
 def doc_ca(kho, loc=""):
     return [json.loads(p.read_text(encoding="utf-8")) for p in sorted((kho / "ca").glob("*.json")) if loc in p.stem]
 
@@ -174,6 +200,7 @@ def chay(kho, loc="", cach=None, trang=None):
     cach = cach or cac_cach()
     tat = {c: [cham_ca(ca, chon, nhan) for ca, chon in zip(cac_ca, chia(c, cac_ca))] for c in cach}
     for thu, ca in enumerate(cac_ca):
+        app_dat(ca)
         in_bang(f"{ca['ten']} ({ca['loai']})", [dong_bang(c, cong([tat[c][thu]])) for c in cach])
     for loai in sorted({ca["loai"] for ca in cac_ca}):
         o = [i for i, ca in enumerate(cac_ca) if ca["loai"] == loai]
@@ -235,6 +262,8 @@ def tu_ban_ghi(tep):
             moi = {"nguon": u["nguon"], "tu": u["tu"], "den": u.get("den", 0), "gia": u.get("gia"),
                    "loai": u.get("loai") or nguon.get(u["nguon"], {}).get("loai", "video"),
                    "ten": nguon.get(u["nguon"], {}).get("ten", ""), "thay": u.get("thay", ""), "diem": u["diem"]}
+            if moi["loai"] == "kho" and u.get("dai"):
+                moi["den"] = u["dai"]
             if u.get("bo"):
                 moi["bo"] = u["bo"]
             if cu:
@@ -246,15 +275,17 @@ def tu_ban_ghi(tep):
         for (ma, id_), cac_lan in soat.items():
             if ma == d["doan"]:
                 for c in co.values():
-                    if c["nguon"] == id_:
+                    trong = [x for x in cac_lan if c["tu"] - 1 <= x["tu"] <= max(c["den"], c["tu"] + 1)]
+                    if c["nguon"] == id_ and trong:
                         c["soat"] = [{k: x.get(k) for k in ("tu", "giay", "duoc", "diem", "thay", "bo", "tep")}
-                                     for x in cac_lan]
+                                     for x in trong]
         cac.append({**{k: d.get(k) for k in ("doan", "giay", "loi", "can_thay", "ai", "nuoc", "cam", "loai", "khoi")},
                     "dung": dung.get(d["doan"], True), "dong": d.get("phut_dau", False), "co": list(co.values()),
                     "app_dat": dat.get(d["doan"], [])})
     ten = f"{bai['luc']}-{re.sub(r'[^a-z0-9]+', '-', khong_dau(bai['ve']).lower())[:30].strip('-')}"
     return {"ten": ten, "loai": "that", "ban": bai.get("lan_dung") or bai["ban"], "cach": bai["cach"], "token": token,
-            "giay_chay": giay, "anh_con": bai["cach"]["anh"] * bai["cach"]["tat_ca_giay"], "moi_video": 3,
+            "giay_chay": giay, "anh_con": bai["cach"]["anh"] * bai["cach"]["tat_ca_giay"], 
+            "moi_video": max([v["moi_video"] for v in chia_], default=3),
             "cac_doan": [d for d in cac if d["giay"]], "cac_lan_chia": chia_}
 
 
@@ -339,8 +370,9 @@ def xem_ban(kho):
 
 # --- bài giả lập: chỉ để soi thuật toán, không phải điểm của app -------------
 
-# Phần ứng viên đúng trong những cái AI đưa lên, và điểm trung bình AI cho cái đúng, cái sai.
-MUC = {"de": (0.60, 84, 62), "vua": (0.40, 82, 66), "nhu-ban-42": (0.22, 80, 70)}
+# Phần ứng viên đúng trong những cái AI đưa lên, điểm trung bình AI cho cái đúng, cái sai, và phần video AI
+# chỉ xem ảnh chứ không xem cả phim: khóa của shop thì video nào cũng vậy, như lần đo bản 42.
+MUC = {"de": (0.60, 84, 62, 0.0), "vua": (0.40, 82, 66, 0.5), "nhu-ban-42": (0.22, 80, 70, 1.0)}
 
 
 # AI soát cảnh đã cắt: cho qua cái đúng, và cho qua nhầm cái sai.
@@ -352,7 +384,7 @@ def gia_lap(kho, hat, so_bai, muc="vua"):
 
     Mức gieo theo số đo thật của bản 42: cắt 152, loại 126. Điểm của AI có nhiễu.
     """
-    phan_dung, cao, thap = MUC[muc]
+    phan_dung, cao, thap, chi_anh = MUC[muc]
     that = [ca for ca in doc_ca(kho, "filmora-")]
     khuc = [d["co"][0]["den"] - d["co"][0]["tu"] for ca in that for d in ca["cac_doan"]
             if d["co"][0].get("goc") == "video"]
@@ -385,8 +417,12 @@ def gia_lap(kho, hat, so_bai, muc="vua"):
                 dung = r.random() < p
                 diem = r.gauss(cao if dung else thap, 9)
                 if diem >= 45 and r.random() < 0.85:
-                    co.append({"nguon": id_, "tu": tu, "den": den, "gia": int(min(99, diem)), "loai": "video",
-                               "duoi": r.random() < 0.5, "that": "dung" if dung else "thay"})
+                    c_ = {"nguon": id_, "tu": tu, "den": den, "gia": int(min(99, diem)), "loai": "video",
+                          "duoi": r.random() < 0.5, "that": "dung" if dung else "thay"}
+                    if random.Random(f"{hat}-{thu}-{id_}").random() < chi_anh:
+                        # AI chỉ thấy một khung: biết một giây, không biết hình còn đúng tới bao giờ.
+                        c_.update(tu=round(r.uniform(tu, max(tu, den - 4)), 1), den=0.0, het=den)
+                    co.append(c_)
             for a in range(r.choice((0, 0, 1, 2))):
                 dung = r.random() < min(0.5, phan_dung)
                 co.append({"nguon": f"d{thu_d}a{a}", "tu": 0.0, "den": 0.0, "loai": "anh",
@@ -404,7 +440,7 @@ def soat_lai(cach, cac_ca, hat, vong=6):
         k = (ca["ten"], d["doan"], c["nguon"], c["tu"], round(tu))
         if k not in r_:
             r = random.Random(f"{hat}-{k}")
-            tron = c.get("duoi") or dai_dung(c, tu) >= moi - VUA_DU
+            tron = dai_that(c, tu, moi) >= moi - VUA_DU
             r_[k] = r.random() < SOAT[not (c["that"] == "dung" and tron)]
         return r_[k]
     goc = [json.loads(json.dumps(ca)) for ca in cac_ca]
@@ -516,6 +552,7 @@ def main():
     c = v.add_parser("chay", help="so mọi cách trên mọi bài trong kho")
     c.add_argument("--loc", default="", help="chỉ bài có chữ này trong tên")
     c.add_argument("--cach", nargs="+")
+    c.add_argument("--khong-tin-soat", action="store_true", help="cho chọn lại cả cảnh AI đã soát và loại")
     c.add_argument("--trang", help="viết trang HTML so hai cách đầu, giấu tên")
     g = v.add_parser("gia-lap", help="bài gieo, biết trước đáp án; chỉ để soi thuật toán")
     g.add_argument("--hat", default="1")
@@ -539,6 +576,7 @@ def main():
         for tep in a.tep:
             nhap_bao_cao(a.kho, tep)
     elif a.viec == "chay":
+        globals()["TIN_SOAT"] = not a.khong_tin_soat
         chay(a.kho, a.loc, a.cach, a.trang)
     elif a.viec == "gia-lap":
         globals()["SOAT"] = a.soat

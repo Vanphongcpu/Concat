@@ -30,6 +30,9 @@ Cần Python 3.9+ và Rust. Thử riêng bộ này: `python3 -m unittest discove
 | `dung-tay` (Filmora) | Luật của app có chặn cách dựng của người không | Chọn đúng hay sai: mỗi đoạn chỉ có một ứng viên |
 | `gia-lap` | Cách nào chịu được thiếu hình, tranh nhau hình | **Không bao giờ** là điểm của app |
 
+Cảnh AI đã soát và loại trong lần chạy thật thì không cách nào được lấy lại; thêm `--khong-tin-soat` để thử cả chúng. Trang báo và tấm chữ không qua khâu
+chia cảnh nên các đoạn đó hiện là trống ở mọi cách; dòng đầu của mỗi bài cho biết app đã đặt gì.
+
 Mẫu số luôn gồm cả chỗ trống và chỗ chưa chấm. Một đoạn chỉ đạt khi mọi giây của nó đều dùng ngay.
 
 ## Luật khi làm thuật toán mới

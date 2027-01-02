@@ -37,6 +37,16 @@ class Chia(unittest.TestCase):
         self.assertEqual(thu.chia("app", [ca])[0][2], [], "app còn chừa bốn giây")
         self.assertTrue(all(thu.chia("chung", [ca])[0].values()))
 
+    def test_canh_ai_chi_xem_anh_van_duoc_dung_cho_doan_dai(self):
+        # Khóa của shop không xem được phim: cảnh nào cũng chỉ biết một giây. App chịu tới 16 giây rồi soát lại.
+        ca = bai((12.2, [hinh("a", 38, 0, 80)]))
+        for cach in ("app", "chung", "chung-ky"):
+            self.assertEqual(len(thu.chia(cach, [ca])[0][1]), 1, cach)
+        # Đoạn 17 giây mà chỉ có một cảnh như vậy thì vẫn cắt thử, không bỏ trống.
+        ca = bai((17, [hinh("a", 38, 0, 70)]))
+        for cach in ("app", "chung", "chung-ky"):
+            self.assertEqual(len(thu.chia(cach, [ca])[0][1]), 1, cach)
+
     def test_nhan_khong_lot_vao_thuat_toan(self):
         ca = bai((8, [hinh("a", 0, 30, that="thay"), hinh("b", 0, 12, 80, that="dung")]))
         doi = json.loads(json.dumps(ca))
@@ -86,7 +96,10 @@ class BanGhi(unittest.TestCase):
                          [("a", 3.8, 86, None), ("b", 7, None, "sai nước")])
         self.assertEqual(co[0]["soat"][0]["thay"], "wrong time")
         self.assertEqual(ca["ten"], "9-cuba-dem")
-        self.assertEqual(thu.chia("chung", [ca])[0][5][0][0], 0)
+        self.assertEqual(thu.chia("chung", [ca])[0][5], [], "AI đã soát và loại")
+        thu.TIN_SOAT = False
+        self.addCleanup(setattr, thu, "TIN_SOAT", True)
+        self.assertEqual(thu.chia("chung", [ca])[0][5][0][0], 0, "muốn thử lại cả cái bị loại thì được")
 
 
 if __name__ == "__main__":

@@ -736,6 +736,7 @@ def out_of_reach(logs):
 
 def kept_looks(data):
     """What was looked over last, with its pictures."""
+    written_down(data)
     kept = sorted((data / "soat-hinh").glob("*/soat.jsonl"))
     lines = [json.loads(line) for line in read(kept[-1]).splitlines()] if kept else []
     check(lines and all((kept[-1].parent / one["picture"]).is_file() for one in lines), f"lưu {len(lines)} hình đã soát, kèm lời chấm")
@@ -1302,6 +1303,23 @@ def clear_behind(text):
     blurred = len(re.findall("behind its words the scene of .*out of focus", text))
     nothing = len(re.findall("nothing behind its words", text))
     check(not blurred and not nothing, f"nền tấm chữ nhìn ra hình: {seen} nền rõ từ cảnh của bài, {blurred} nền mờ, {nothing} nền trống")
+
+
+def written_down(data):
+    """Every run is written down for `scripts/thu-thuat-toan`, what was turned down as well."""
+    told = []
+    for path in sorted((data / "ban-ghi").glob("*.jsonl")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                told.append(json.loads(line))
+            except ValueError:
+                pass  # the app was closed in the middle of it
+    of = {}
+    for one in told:
+        of.setdefault(one["viec"], []).append(one)
+    check(all(of.get(one) for one in ("bai", "tim", "xem", "ung-vien", "chia", "soat", "dat")),
+          f"bản ghi có đủ các khâu {({name: len(all_) for name, all_ in of.items()})}")
+    check(any(not one["duoc"] for one in of.get("soat", [])), "bản ghi giữ cả cảnh bị loại")
 
 
 def journal(text, whole=True):
